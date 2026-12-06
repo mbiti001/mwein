@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-const mocks = vi.hoisted(() => ({ permission: vi.fn(), transaction: vi.fn(), replay: vi.fn(), saveReplay: vi.fn(), invoice: vi.fn(), existing: vi.fn(), shift: vi.fn(), sequence: vi.fn(), payment: vi.fn(), update: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ permission: vi.fn(), transaction: vi.fn(), replay: vi.fn(), saveReplay: vi.fn(), invoice: vi.fn(), existing: vi.fn(), shift: vi.fn(), sequence: vi.fn(), payment: vi.fn(), update: vi.fn(), audit: vi.fn(), queue: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ requirePermission: mocks.permission }));
 vi.mock("@/lib/audit", () => ({ appendAudit: mocks.audit }));
 vi.mock("@/lib/db", () => ({ db: { $transaction: mocks.transaction } }));
@@ -16,13 +16,13 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.permission.mockResolvedValue(actor);
   mocks.replay.mockResolvedValue(null); mocks.existing.mockResolvedValue(null);
-  mocks.invoice.mockResolvedValue({ id: invoiceId, visitId: "visit", currency: "KES", items: [{ quantity: 1, unitPrice: 100 }], payments: [], claims: [], visit: { facility: { code: "MMS" }, orders: [], encounters: [] } });
+  mocks.invoice.mockResolvedValue({ id: invoiceId, visitId: "visit", currency: "KES", items: [{ quantity: 1, unitPrice: 100 }], payments: [], claims: [], visit: { facility: { code: "MMS" }, orders: [], encounters: [], priority: "ROUTINE", visitType: "WALK_IN", clinic: "Outpatient", status: "AWAITING_PAYMENT" } });
   mocks.sequence.mockResolvedValue({ nextValue: 2n });
   mocks.payment.mockResolvedValue({ ...body.payment, reference: "SYNTHETIC-RECEIPT-PAY" });
   mocks.transaction.mockImplementation(async callback => callback({
     paymentRequest: { findUnique: mocks.replay, create: mocks.saveReplay },
     invoice: { findFirst: mocks.invoice, update: mocks.update }, payment: { findFirst: mocks.existing, create: mocks.payment },
-    cashierShift: { findFirst: mocks.shift }, referenceSequence: { upsert: mocks.sequence },
+    cashierShift: { findFirst: mocks.shift }, referenceSequence: { upsert: mocks.sequence }, queueEntry: { updateMany: mocks.queue },
   }));
 });
 describe("payment replay protection", () => {
@@ -156,5 +156,32 @@ describe("payment replay protection", () => {
     const response = await request({ ...input, amount: 10 });
     expect(response.status).toBe(201);
     expect((await response.json()).balance).toBe(0);
+  });
+});
+
+describe("cash pay-before-service collection", () => {
+  const medicineOrder = { type: "MEDICATION", status: "REQUESTED", quotedUnitPrice: 5, prescription: { quantity: 10, dispensedQuantity: null } };
+  const midVisit = (overrides: object = {}) => ({ id: invoiceId, visitId: "visit", currency: "KES", items: [{ serviceCode: "CONSULT-OUTPATIENT", quantity: 1, unitPrice: 100 }], payments: [], claims: [], visit: { facility: { code: "MMS" }, orders: [medicineOrder], encounters: [], priority: "ROUTINE", visitType: "WALK_IN", clinic: "Outpatient", status: "AWAITING_PHARMACY", ...overrides } });
+  it("collects the quoted value of prescribed medicine in advance and releases the cashier task", async () => {
+    mocks.invoice.mockResolvedValue(midVisit());
+    const response = await request({ ...input, amount: 150 });
+    expect(response.status).toBe(201);
+    expect(mocks.queue).toHaveBeenCalledWith({ where: { visitId: "visit", servicePoint: "BILLING", status: { in: ["WAITING", "CALLED", "IN_PROGRESS"] } }, data: expect.objectContaining({ status: "COMPLETED" }) });
+  });
+  it("refuses more than the consultation, charges and medicine still to be supplied", async () => {
+    mocks.invoice.mockResolvedValue(midVisit());
+    expect((await request({ ...input, amount: 150.01 })).status).toBe(422);
+    expect(mocks.payment).not.toHaveBeenCalled();
+  });
+  it("keeps the cashier task while part of the advance is still due", async () => {
+    mocks.invoice.mockResolvedValue(midVisit());
+    expect((await request({ ...input, amount: 120 })).status).toBe(201);
+    expect(mocks.queue).not.toHaveBeenCalled();
+  });
+  it("takes no medicine advance for emergency visits", async () => {
+    mocks.invoice.mockResolvedValue(midVisit({ priority: "EMERGENCY" }));
+    expect((await request({ ...input, amount: 150 })).status).toBe(422);
+    expect((await request({ ...input, amount: 100, idempotencyKey: "33333333-3333-4333-8333-333333333333", externalReference: "SYNTHETIC-REF-2" })).status).toBe(201);
+    expect(mocks.queue).not.toHaveBeenCalled();
   });
 });

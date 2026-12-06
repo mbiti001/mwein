@@ -1,5 +1,6 @@
 import { directIssueConversion, prescriptionCalculation, readPrescribingDefaults } from "@/lib/prescribing-defaults";
 import { ensureServiceTask } from "@/lib/visit-handoff";
+import { prepaymentApplies } from "@/lib/prepayment";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -83,6 +84,7 @@ export async function POST(
             patient: { include: { allergies: { where: { active: true } } } },
             orders: { include: { laboratory: true, imaging: true, prescription: true, invoiceItems: true } },
             dispositionRecord: true,
+            coverages: { where: { active: true }, select: { id: true } },
           },
         });
         if (!visit)
@@ -420,6 +422,9 @@ export async function POST(
             await ensureServiceTask(tx, visit, "LABORATORY");
           if (input.data.imaging.length)
             await ensureServiceTask(tx, visit, "IMAGING");
+          // Cash patients pay before laboratory work: send them to the cashier now.
+          if (input.data.labs.length && prepaymentApplies(visit, visit.coverages.length))
+            await ensureServiceTask(tx, visit, "BILLING");
           await appendAudit(tx, {
             userId: user.id,
             action: "INVESTIGATIONS_SUBMITTED",
@@ -626,6 +631,9 @@ export async function POST(
             const allergy = visit.patient.allergies.find(record => normalizeMedicationConcept(record.substance).includes(medicationConceptId) || medicationConceptId.includes(normalizeMedicationConcept(record.substance)));
             if (allergy) warnings.push(`Allergy warning: ${item.genericName} may match recorded allergy ${allergy.substance}.`);
           }
+          // Cash patients pay before medicines are supplied: send them to the cashier now.
+          if (input.data.submit && prepaymentApplies(visit, visit.coverages.length))
+            await ensureServiceTask(tx, visit, "BILLING");
           await appendAudit(tx, {
             userId: user.id,
             sessionId: user.sessionId,
