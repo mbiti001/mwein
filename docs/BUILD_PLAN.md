@@ -407,6 +407,38 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
   - **The ANC contact schedule** stays unconfigured. It needs the current Kenyan schedule verified and clinically approved (§12, §20). Until then, next-contact dates are the clinician's own follow-up dates.
   - **Appointment reminders** for ANC: the existing appointment module and consent-gated reminders apply.
   - **Ultrasound re-dating** with the original estimate retained.
-  - **Linkage to delivery and PNC records** through `PatientRelationship`.
+  - ~~Linkage to delivery and PNC records~~: built in §17.
   - **The MOH ANC register export (MOH 405)** needs verified forms and KHIS mapping.
   - **Investigation and preventive-care tracking** beyond the existing assessment text fields.
+
+## 17. Implemented: delivery record, newborn linkage and postnatal register (Phase 2, second slice)
+
+- Migration `20261210090000_delivery_pnc_linkage` (additive; rollback in its `ROLLBACK.md`):
+  - `PregnancyEpisode` gains mode of delivery, place of delivery, live births and stillbirths.
+  - New tables `PregnancyNewborn` (a baby's own patient record linked to the delivery) and `PncContact` (a postnatal visit linked to the delivery).
+- **Delivery details.** Closing a pregnancy as delivered now needs:
+  - the mode: spontaneous vaginal, assisted vaginal, caesarean, or not known;
+  - the place: this facility, another health facility, home, or before arrival;
+  - live births and stillbirths (0–10 each, at least one birth).
+  Other outcomes cannot carry delivery details. A database CHECK enforces the same rules.
+- **Mother and baby keep separate records** (MWEIN_HMIS §6). `POST /api/anc/episodes/[id]/newborns` (needs `encounter.write`) links a baby's existing patient record to the delivery and records the `MOTHER_OF` relationship. The link is refused when:
+  - the pregnancy is not delivered;
+  - the baby is the mother;
+  - the baby belongs to another facility;
+  - the baby's date of birth is more than a day from the delivery date;
+  - more babies would be linked than live births.
+  A repeat link is answered as already linked. Links cannot be changed or deleted. Audit event `NEWBORN_LINKED_TO_DELIVERY`.
+- **PNC contacts.** An MCH/PNC assessment whose review type is a mother, newborn, or mother-and-newborn postnatal review is linked to the latest delivery of that patient (as mother or as a linked baby). Audit event `PNC_CONTACT_LINKED`.
+  - Each person's contacts are numbered separately, so mother and baby are documented and billed at their own visits.
+  - Child-welfare reviews are not counted as postnatal contacts.
+  - The database refuses a contact for a person who is not the mother or a linked baby.
+- The MCH/PNC screen shows a delivery banner: date and day postpartum, mode, place, births, and the mother or linked babies. A new PNC assessment pre-fills the delivery date from it.
+- **Postnatal register.** `GET /api/pnc/register` (needs `clinical.summary.read`; reads are audited as `PNC_REGISTER`) is the dedicated postnatal register (§6). It has two views:
+  - deliveries in the last 12 months, with babies still to link, postnatal contacts and the next contact;
+  - every postnatal attendance, including those whose delivery date was only recorded at the visit.
+- **Not built, and why:**
+  - **The PNC contact schedule.** It needs the current Kenyan schedule verified and clinically approved (§12, §20). Until then, next-contact dates are the clinician's own follow-up dates.
+  - **Recording a delivery for a mother with no ANC record here.** Today a delivery is recorded only by closing an ANC pregnancy. A mother who comes only for PNC is listed under attendances using the delivery date recorded at the visit.
+  - **The MOH postnatal register export and KHIS mapping** need verified forms and approved indicators.
+  - **Immunization and child welfare (CWC)** with the KEPI schedule.
+  - **Labour and delivery (maternity) documentation** itself.

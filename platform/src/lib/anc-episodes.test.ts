@@ -58,13 +58,29 @@ describe("register flags use only what clinicians recorded", () => {
 
 describe("closing a pregnancy", () => {
   it("needs a date for dated outcomes and an explanation for others", () => {
-    expect(closeEpisodeSchema.safeParse({ outcome: "DELIVERED", outcomeDate: "2026-12-01" }).success).toBe(true);
-    expect(closeEpisodeSchema.safeParse({ outcome: "DELIVERED" }).success).toBe(false);
+    expect(closeEpisodeSchema.safeParse({ outcome: "DELIVERED", outcomeDate: "2026-12-01", delivery: { mode: "SPONTANEOUS_VAGINAL", place: "THIS_FACILITY", liveBirths: 1, stillbirths: 0 } }).success).toBe(true);
+    expect(closeEpisodeSchema.safeParse({ outcome: "DELIVERED", delivery: { mode: "SPONTANEOUS_VAGINAL", place: "THIS_FACILITY", liveBirths: 1, stillbirths: 0 } }).success).toBe(false);
     expect(closeEpisodeSchema.safeParse({ outcome: "PREGNANCY_LOSS" }).success).toBe(false);
     expect(closeEpisodeSchema.safeParse({ outcome: "LOST_TO_FOLLOW_UP", note: "short" }).success).toBe(false);
     expect(closeEpisodeSchema.safeParse({ outcome: "LOST_TO_FOLLOW_UP", note: "Three calls, no answer" }).success).toBe(true);
     expect(closeEpisodeSchema.safeParse({ outcome: "ENTERED_IN_ERROR" }).success).toBe(false);
-    expect(closeEpisodeSchema.safeParse({ outcome: "DELIVERED", outcomeDate: "2026-12-01", extra: 1 }).success).toBe(false);
+    expect(closeEpisodeSchema.safeParse({ outcome: "DELIVERED", outcomeDate: "2026-12-01", delivery: { mode: "SPONTANEOUS_VAGINAL", place: "THIS_FACILITY", liveBirths: 1, stillbirths: 0 }, extra: 1 }).success).toBe(false);
     expect(closeEpisodeSchema.safeParse({ outcome: "MISCARRIAGE", outcomeDate: "2026-12-01" }).success).toBe(false);
+  });
+});
+
+describe("delivery details", () => {
+  const delivered = (delivery: unknown) => closeEpisodeSchema.safeParse({ outcome: "DELIVERED", outcomeDate: "2026-12-01", delivery });
+  it("are required for a delivery and refused for other outcomes", () => {
+    expect(closeEpisodeSchema.safeParse({ outcome: "DELIVERED", outcomeDate: "2026-12-01" }).success).toBe(false);
+    expect(closeEpisodeSchema.safeParse({ outcome: "TRANSFERRED_OUT", outcomeDate: "2026-12-01", delivery: { mode: "SPONTANEOUS_VAGINAL", place: "THIS_FACILITY", liveBirths: 1, stillbirths: 0 } }).success).toBe(false);
+  });
+  it("accept twins and a stillbirth but not an empty or unknown delivery", () => {
+    expect(delivered({ mode: "CAESAREAN", place: "OTHER_HEALTH_FACILITY", liveBirths: 2, stillbirths: 0 }).success).toBe(true);
+    expect(delivered({ mode: "NOT_KNOWN", place: "HOME", liveBirths: 0, stillbirths: 1 }).success).toBe(true);
+    expect(delivered({ mode: "SPONTANEOUS_VAGINAL", place: "HOME", liveBirths: 0, stillbirths: 0 }).success).toBe(false);
+    expect(delivered({ mode: "BREECH", place: "HOME", liveBirths: 1, stillbirths: 0 }).success).toBe(false);
+    expect(delivered({ mode: "SPONTANEOUS_VAGINAL", place: "HOSPITAL", liveBirths: 1, stillbirths: 0 }).success).toBe(false);
+    expect(delivered({ mode: "SPONTANEOUS_VAGINAL", place: "HOME", liveBirths: 1.5, stillbirths: 0 }).success).toBe(false);
   });
 });

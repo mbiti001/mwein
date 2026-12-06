@@ -63,7 +63,7 @@ test("recording an outcome asks for what the outcome needs and closes the pregna
   await row.getByRole("button", { name: "Record outcome" }).click();
   const form = page.getByRole("form", { name: "Record pregnancy outcome for Synthetic Amani Mother" });
   await expect(form.getByLabel("Date of outcome *")).toBeVisible();
-  await form.getByRole("combobox").selectOption("LOST_TO_FOLLOW_UP");
+  await form.getByRole("combobox").first().selectOption("LOST_TO_FOLLOW_UP");
   await expect(form.getByLabel("Date of outcome *")).toHaveCount(0);
   await form.getByLabel("Note *").fill("Three tracing calls unanswered");
   await form.getByRole("button", { name: "Close pregnancy" }).click();

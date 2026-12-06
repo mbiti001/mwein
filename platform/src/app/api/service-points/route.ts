@@ -21,6 +21,7 @@ import { nextEncounterTime } from "@/lib/consultation-revision";
 import { assessmentAuditFingerprint } from "@/lib/assessment-audit";
 import { captureAssessmentRevision, retainedAssessmentVersion } from "@/lib/assessment-history-capture";
 import { ancEpisodeForVisit, linkAncAssessment } from "@/lib/anc-episodes-db";
+import { linkPncAssessment, pncContextForVisit } from "@/lib/pnc-db";
 
 const serviceCode = z.enum([
   "ANC",
@@ -102,10 +103,14 @@ export async function GET(request: Request) {
       const ancEpisode = careServiceForClinic(visit.clinic)?.code === "ANC"
         ? await ancEpisodeForVisit(db, user.facilityId, visit.id, visit.patientId, dateInTimeZone(new Date(), user.facility.timezone))
         : null;
-      await recordDisclosure(user, "SERVICE_POINTS", [visit.id, ...relationships.map(item => item.id), ...addenda.items.map(item => item.id), ...(ancEpisode ? [ancEpisode.id] : [])]);
+      const pncContext = careServiceForClinic(visit.clinic)?.code === "MCH_PNC"
+        ? await pncContextForVisit(db, user.facilityId, visit.id, visit.patientId, dateInTimeZone(new Date(), user.facility.timezone))
+        : null;
+      await recordDisclosure(user, "SERVICE_POINTS", [visit.id, ...relationships.map(item => item.id), ...addenda.items.map(item => item.id), ...(ancEpisode ? [ancEpisode.id] : []), ...(pncContext ? [pncContext.episodeId] : [])]);
       return privateJson({
         addenda,
         ancEpisode,
+        pncContext,
         record: visit.encounters[0]?.servicePointRecord || null,
         assessmentRevision: assessmentRevision(visit.id, visit.encounters[0], visit.encounters[0]?.servicePointRecord),
         encounterStatus: visit.encounters[0]?.status || null,
@@ -356,8 +361,17 @@ export async function POST(request: Request) {
         beforeHash,
         afterHash: assessmentAuditFingerprint(user.facilityId, visit.id, record),
       });
+      if (profile.code === "MCH_PNC") {
+        const episodeId = await linkPncAssessment(tx, { facilityId: user.facilityId, visitId: visit.id, patientId: visit.patientId, data: assessmentData });
+        if (episodeId)
+          await appendAudit(tx, {
+            userId: user.id, action: "PNC_CONTACT_LINKED", facilityId: user.facilityId, sessionId: user.sessionId,
+            entityType: "PregnancyEpisode", entityId: episodeId, reason: "Postnatal assessment linked to its delivery",
+          });
+      }
       const ancEpisode = profile.code === "ANC" ? await ancEpisodeForVisit(tx, user.facilityId, visit.id, visit.patientId, today) : null;
-      return { record, capturedRevision, ancEpisode, assessmentRevision: assessmentRevision(visit.id, encounter, record), warnings: validation.warnings.map((issue) => issue.message) };
+      const pncContext = profile.code === "MCH_PNC" ? await pncContextForVisit(tx, user.facilityId, visit.id, visit.patientId, today) : null;
+      return { record, capturedRevision, ancEpisode, pncContext, assessmentRevision: assessmentRevision(visit.id, encounter, record), warnings: validation.warnings.map((issue) => issue.message) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return privateJson(result);
   } catch (error) {

@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import { jsonRequest } from "@/lib/client-http";
 import { useWorklist } from "@/lib/use-worklist";
-import { EPISODE_OUTCOMES, episodeOutcomeLabels, type EpisodeOutcome, type RegisterView } from "@/lib/anc-episodes";
+import { DELIVERY_MODES, DELIVERY_PLACES, deliveryModeLabels, deliveryPlaceLabels, EPISODE_OUTCOMES, episodeOutcomeLabels, type EpisodeOutcome, type RegisterView } from "@/lib/anc-episodes";
 
 type Patient = { id: string; patientNumber: string; fullName: string };
 type ActiveRow = {
@@ -44,6 +44,10 @@ export default function AncRegister({ permissions, onRecord }: { permissions: st
     try {
       await jsonRequest(`/api/anc/episodes/${row.id}`, { method: "POST", body: JSON.stringify({
         outcome, outcomeDate: String(form.get("outcomeDate") || "") || undefined, note: String(form.get("note") || "").trim() || undefined,
+        delivery: outcome === "DELIVERED" ? {
+          mode: form.get("deliveryMode"), place: form.get("deliveryPlace"),
+          liveBirths: Number(form.get("liveBirths")), stillbirths: Number(form.get("stillbirths")),
+        } : undefined,
       }) }, "The pregnancy outcome could not be saved");
       setNotice(`Outcome recorded for ${row.patient.fullName}: ${episodeOutcomeLabels[outcome].toLowerCase()}. The pregnancy is closed.`);
       setClosing(null);
@@ -95,6 +99,13 @@ export default function AncRegister({ permissions, onRecord }: { permissions: st
             {canClose && closing === row.id && <form className="followUpBooking ancOutcomeForm" aria-label={`Record pregnancy outcome for ${row.patient.fullName}`} onSubmit={event => void close(event, row)}>
               <label>Outcome *<select value={outcome} onChange={event => setOutcome(event.target.value as EpisodeOutcome)}>{EPISODE_OUTCOMES.map(item => <option key={item} value={item}>{episodeOutcomeLabels[item]}</option>)}</select></label>
               {["DELIVERED", "PREGNANCY_LOSS", "TRANSFERRED_OUT"].includes(outcome) && <label>Date of outcome *<input type="date" name="outcomeDate" required max={data.today} /></label>}
+              {outcome === "DELIVERED" && <fieldset className="ancDeliveryFields"><legend>Delivery</legend>
+                <label>Mode of delivery *<select name="deliveryMode" required defaultValue=""><option value="" disabled>Select mode</option>{DELIVERY_MODES.map(item => <option key={item} value={item}>{deliveryModeLabels[item]}</option>)}</select></label>
+                <label>Place of delivery *<select name="deliveryPlace" required defaultValue=""><option value="" disabled>Select place</option>{DELIVERY_PLACES.map(item => <option key={item} value={item}>{deliveryPlaceLabels[item]}</option>)}</select></label>
+                <label>Live births *<input type="number" name="liveBirths" required min={0} max={10} step={1} defaultValue={1} inputMode="numeric" /></label>
+                <label>Stillbirths *<input type="number" name="stillbirths" required min={0} max={10} step={1} defaultValue={0} inputMode="numeric" /></label>
+                <small>Link each baby's own patient record from the Postnatal register after the baby is registered.</small>
+              </fieldset>}
               <label>Note{["LOST_TO_FOLLOW_UP", "ENTERED_IN_ERROR"].includes(outcome) ? " *" : ""}<textarea name="note" maxLength={500} minLength={["LOST_TO_FOLLOW_UP", "ENTERED_IN_ERROR"].includes(outcome) ? 10 : undefined} required={["LOST_TO_FOLLOW_UP", "ENTERED_IN_ERROR"].includes(outcome)} placeholder={outcome === "LOST_TO_FOLLOW_UP" ? "Tracing attempts and their result" : outcome === "ENTERED_IN_ERROR" ? "Why this pregnancy record was opened in error" : "Optional"} /></label>
               {closeError && <p role="alert">{closeError}</p>}
               <small>Closing is final. The next ANC assessment for this patient will register a new pregnancy.</small>

@@ -26,15 +26,46 @@ const DATED_OUTCOMES = new Set<EpisodeOutcome>(["DELIVERED", "PREGNANCY_LOSS", "
 /** Outcomes that need a written explanation. */
 const EXPLAINED_OUTCOMES = new Set<EpisodeOutcome>(["LOST_TO_FOLLOW_UP", "ENTERED_IN_ERROR"]);
 
+export const DELIVERY_MODES = ["SPONTANEOUS_VAGINAL", "ASSISTED_VAGINAL", "CAESAREAN", "NOT_KNOWN"] as const;
+export type DeliveryMode = (typeof DELIVERY_MODES)[number];
+export const deliveryModeLabels: Record<DeliveryMode, string> = {
+  SPONTANEOUS_VAGINAL: "Spontaneous vaginal",
+  ASSISTED_VAGINAL: "Assisted vaginal (vacuum or forceps)",
+  CAESAREAN: "Caesarean section",
+  NOT_KNOWN: "Not known (no record of the birth)",
+};
+export const DELIVERY_PLACES = ["THIS_FACILITY", "OTHER_HEALTH_FACILITY", "HOME", "BEFORE_ARRIVAL"] as const;
+export type DeliveryPlace = (typeof DELIVERY_PLACES)[number];
+export const deliveryPlaceLabels: Record<DeliveryPlace, string> = {
+  THIS_FACILITY: "This facility",
+  OTHER_HEALTH_FACILITY: "Another health facility",
+  HOME: "Home",
+  BEFORE_ARRIVAL: "On the way, before arrival",
+};
+
+const birthCount = z.number().int().min(0).max(10);
+
 export const closeEpisodeSchema = z.object({
   outcome: z.enum(EPISODE_OUTCOMES),
   outcomeDate: z.iso.date().optional(),
   note: z.string().trim().max(500).optional(),
+  delivery: z.object({
+    mode: z.enum(DELIVERY_MODES),
+    place: z.enum(DELIVERY_PLACES),
+    liveBirths: birthCount,
+    stillbirths: birthCount,
+  }).strict().optional(),
 }).strict().superRefine((value, context) => {
   if (DATED_OUTCOMES.has(value.outcome) && !value.outcomeDate)
     context.addIssue({ code: "custom", path: ["outcomeDate"], message: `Enter the date of the outcome (${episodeOutcomeLabels[value.outcome].toLowerCase()}).` });
   if (EXPLAINED_OUTCOMES.has(value.outcome) && (value.note?.length ?? 0) < 10)
     context.addIssue({ code: "custom", path: ["note"], message: "Explain the outcome in at least 10 characters." });
+  if (value.outcome === "DELIVERED" && !value.delivery)
+    context.addIssue({ code: "custom", path: ["delivery"], message: "Enter the mode and place of delivery and the number of live births and stillbirths." });
+  if (value.outcome === "DELIVERED" && value.delivery && value.delivery.liveBirths + value.delivery.stillbirths < 1)
+    context.addIssue({ code: "custom", path: ["delivery", "liveBirths"], message: "A delivery has at least one live birth or stillbirth." });
+  if (value.outcome !== "DELIVERED" && value.delivery)
+    context.addIssue({ code: "custom", path: ["delivery"], message: "Delivery details belong only to a delivered pregnancy." });
 });
 
 export type EpisodeRegistration = {
