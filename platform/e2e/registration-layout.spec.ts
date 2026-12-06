@@ -6,22 +6,26 @@ test("registration groups related fields horizontally and retains route-specific
   await page.goto("/");
   await page.getByRole("button", { name: "Registration", exact: true }).click();
   const form = page.getByRole("form", { name: "Patient registration" });
-  for (const [selector, count] of [[".registrationNames", 3], [".registrationDemographics", 4], [".registrationLocation", 4], [".registrationConsents", 3]] as const) {
+  for (const [selector, count] of [[".registrationNames", 3], [".registrationDemographics", 4], [".registrationLocation", 2], [".registrationConsents", 3]] as const) {
     const positions = await form.locator(`${selector}>label`).evaluateAll(elements => elements.map(el => el.getBoundingClientRect().y));
     expect(positions).toHaveLength(count);
     expect(new Set(positions).size).toBe(1);
   }
+  // Optional details stay folded away until reception needs them.
+  await expect(page.getByLabel("National ID")).toBeHidden();
+  await form.getByText("More details (optional)").click();
+  await expect(page.getByLabel("SHA number")).toBeVisible();
   await page.getByLabel("First name *").fill("Synthetic");
   await page.getByLabel("Middle name").fill("Layout");
   await page.getByLabel("Surname *").fill("Reviewer");
   await form.screenshot({ path: testInfo.outputPath("registration-desktop.png") });
-  await page.getByLabel("Registration route").selectOption("GUARDIAN_ASSISTED");
+  await page.getByLabel("Who is giving the details?").selectOption("GUARDIAN_ASSISTED");
   await expect(page.getByLabel("Representative name *")).toBeVisible();
   await expect(page.getByLabel("Representative phone *")).toHaveAttribute("required", "");
-  await page.getByLabel("Registration route").selectOption("EMERGENCY_UNKNOWN");
+  await page.getByLabel("Who is giving the details?").selectOption("EMERGENCY_UNKNOWN");
   await expect(page.getByLabel("Emergency registration reason *")).toBeVisible();
   await expect(page.getByLabel("Consent to treatment")).not.toHaveAttribute("required", "");
-  await page.getByLabel("Registration route").selectOption("STANDARD");
+  await page.getByLabel("Who is giving the details?").selectOption("STANDARD");
   await expect(page.getByLabel("Consent to treatment *")).toHaveAttribute("required", "");
   await expect(page.getByLabel("Consent to electronic record *")).toHaveAttribute("required", "");
   await expect(page.getByLabel("Consent to appointment messages")).not.toHaveAttribute("required", "");

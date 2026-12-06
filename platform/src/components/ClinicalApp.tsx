@@ -986,16 +986,13 @@ function PatientRegister({
       <header>
         <div>
           <p className="eyebrow">Reception</p>
-          <h1>Reception · Patient registration</h1>
-          <p>
-            Find an existing patient or register a new patient, then continue to
-            clinic check-in.
-          </p>
+          <h1>Patient registration</h1>
+          <p>Search first so the patient is not registered twice. Then check them in.</p>
         </div>
       </header>
       <section className="card search">
         <label>
-          Find an existing patient
+          Step 1 · Search first: is the patient already registered?
           <input
             value={patientQuery}
             onChange={(e) => search(e.target.value)}
@@ -1004,6 +1001,7 @@ function PatientRegister({
         </label>
         {patientSearch.loading && <p role="status">Searching patients…</p>}
         {patientSearch.error && <p role="alert">{patientSearch.error}</p>}
+        {patientQuery.trim().length >= 2 && !patientSearch.loading && !patientSearch.error && !patients.length && <p className="registrationHint">No match. Register the patient below.</p>}
         {patients.map((p) => (
           <button
             className="patientResult"
@@ -1022,33 +1020,35 @@ function PatientRegister({
       </section>
       <form className="card registrationForm" aria-label="Patient registration" onSubmit={submit}>
         <header className="registrationHeading"><div>
-          <h2>Register a new patient</h2>
-          <p>Required fields are marked with an asterisk.</p>
+          <h2>Step 2 · Register a new patient</h2>
+          <p>Fill the fields marked *. The rest can be added later.</p>
         </div>
-        <label>Registration route
+        <label>Who is giving the details?
           <select name="registrationMode" value={registrationMode} onChange={(event) => setRegistrationMode(event.target.value)}>
-            <option value="STANDARD">Patient provides identity and consent</option>
-            <option value="GUARDIAN_ASSISTED">Parent, guardian or representative</option>
-            <option value="EMERGENCY_UNKNOWN">Emergency unidentified patient</option>
+            <option value="STANDARD">The patient</option>
+            <option value="GUARDIAN_ASSISTED">A parent, guardian or helper</option>
+            <option value="EMERGENCY_UNKNOWN">Emergency: patient cannot be identified</option>
           </select>
         </label>
         </header>
         {error && <div className="alert" role="alert">{error}</div>}
-        {registrationMode === "EMERGENCY_UNKNOWN" && <div className="wide notice">Create a restricted temporary identity without inventing a name, age, phone or consent. Reconcile identity as soon as clinically safe.</div>}
-        <fieldset className="registrationSection"><legend>Patient details</legend>
+        {registrationMode === "EMERGENCY_UNKNOWN" && <div className="wide notice">Leave unknown details blank. Do not guess a name, age, phone or consent. Update the record as soon as it is safe.</div>}
+        <fieldset className="registrationSection"><legend>Name</legend>
         <div className="registrationFields registrationNames">
         <label>First name {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="givenName" required={registrationMode !== "EMERGENCY_UNKNOWN"} autoComplete="given-name" /></label>
         <label>Middle name<input name="middleName" autoComplete="additional-name" /></label>
         <label>Surname {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="familyName" required={registrationMode !== "EMERGENCY_UNKNOWN"} autoComplete="family-name" /></label>
         </div>
+        </fieldset>
+        <fieldset className="registrationSection"><legend>Age, sex and phone</legend>
         <div className="registrationFields registrationDemographics">
+        <label>
+          Estimated age
+          <input name="estimatedAgeYears" type="number" min="0" max="120" inputMode="numeric" placeholder="Years, if no date of birth" />
+        </label>
         <label>
           Date of birth
           <input name="dateOfBirth" type="date" />
-        </label>
-        <label>
-          Estimated age
-          <input name="estimatedAgeYears" type="number" min="0" max="120" />
         </label>
         <label>
           Sex at birth {registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}
@@ -1056,31 +1056,22 @@ function PatientRegister({
             <option value="" disabled>
               Select
             </option>
-            <option>FEMALE</option>
-            <option>MALE</option>
-            <option>INTERSEX</option>
-            <option>UNKNOWN</option>
+            <option value="FEMALE">Female</option>
+            <option value="MALE">Male</option>
+            <option value="INTERSEX">Intersex</option>
+            <option value="UNKNOWN">Not known</option>
           </select>
         </label>
         <label>
-          {registrationMode === "GUARDIAN_ASSISTED" ? "Representative phone *" : `Phone ${registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}`}<input name="phone" type="tel" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
+          {registrationMode === "GUARDIAN_ASSISTED" ? "Representative phone *" : `Phone ${registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}`}<input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07… or +254…" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
         </label>
         </div>
         </fieldset>
-        <fieldset className="registrationSection"><legend>Identifiers and communication</legend>
-        <div className="registrationFields registrationIdentifiers">
-        <label>
-          National ID
-          <input name="nationalId" />
-        </label>
-        <label>
-          SHA number
-          <input name="shaNumber" />
-        </label>
-        <label>Preferred language<select name="preferredLanguage"><option>English</option><option>Kiswahili</option></select></label>
-        </div>
-        </fieldset>
-        <fieldset className="registrationSection"><legend>Location</legend>
+        {registrationMode === "GUARDIAN_ASSISTED" && <fieldset className="registrationSection"><legend>Parent, guardian or helper</legend><div className="registrationFields">
+          <label>Representative name *<input name="representativeName" required /></label>
+          <label>Relationship *<input name="representativeRelationship" required placeholder="Parent, guardian, spouse…" /></label>
+        </div></fieldset>}
+        <fieldset className="registrationSection"><legend>Where the patient lives</legend>
         <div className="registrationFields registrationLocation">
         <label>
           County {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="county" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
@@ -1088,24 +1079,24 @@ function PatientRegister({
         <label>
           Subcounty {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="subcounty" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
         </label>
-        <label>
-          Ward
-          <input name="ward" />
-        </label>
-        <label>
-          Village
-          <input name="village" />
-        </label>
         </div>
         </fieldset>
-        {registrationMode === "GUARDIAN_ASSISTED" && <fieldset className="registrationSection"><legend>Representative</legend><div className="registrationFields">
-          <label>Representative name *<input name="representativeName" required /></label>
-          <label>Relationship *<input name="representativeRelationship" required placeholder="Parent, guardian, spouse…" /></label>
-        </div></fieldset>}
-        {registrationMode === "EMERGENCY_UNKNOWN" && <label className="wide">Emergency registration reason *<textarea name="emergencyReason" required minLength={5} placeholder="Why identity and consent cannot currently be obtained" /></label>}
+        <details className="registrationSection registrationMore">
+          <summary>More details (optional): National ID, SHA number, language, ward, village</summary>
+          <div className="registrationFields registrationIdentifiers">
+            <label>National ID<input name="nationalId" inputMode="numeric" /></label>
+            <label>SHA number<input name="shaNumber" /></label>
+            <label>Preferred language<select name="preferredLanguage"><option>English</option><option>Kiswahili</option></select></label>
+          </div>
+          <div className="registrationFields registrationVillage">
+            <label>Ward<input name="ward" /></label>
+            <label>Village<input name="village" /></label>
+          </div>
+        </details>
+        {registrationMode === "EMERGENCY_UNKNOWN" && <label className="wide">Emergency registration reason *<textarea name="emergencyReason" required minLength={5} placeholder="Why the patient cannot be identified or give consent now" /></label>}
         <input type="hidden" name="noticeVersion" value="MWEIN-PRIVACY-2026-01" />
         <input type="hidden" name="lawfulBasis" value={registrationMode === "EMERGENCY_UNKNOWN" ? "VITAL_INTERESTS" : "CONSENT"} />
-        <fieldset className="registrationSection"><legend>Consent</legend><div className="registrationConsents">
+        <fieldset className="registrationSection"><legend>Patient agreement {registrationMode === "EMERGENCY_UNKNOWN" ? "(when possible)" : "(ask the patient)"}</legend><div className="registrationConsents">
           <label>
             <input name="treatmentConsent" type="checkbox" required={registrationMode !== "EMERGENCY_UNKNOWN"} /> Consent
             to treatment {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}
