@@ -1,0 +1,75 @@
+# DHA compliance step per increment
+
+Every increment (backlog item or slice) adds a row here before it is called done. The row records which **Kenya Digital Health Certification Framework** area it serves, the control it adds, the repository evidence and the test that proves it. It also lists what is still outstanding.
+
+**Areas and weights** are taken from the repository's own register, `platform/DHA_CERTIFICATION_READINESS.md`:
+- Functionality 35%
+- Security, privacy and confidentiality 30%
+- Reporting and public-health alerts 20%
+- Information exchange and interoperability 15%
+
+**Clause references are pending.** The signed framework PDF (`admin.dha.go.ke/uploads/DHA_Kenya_Digital_Health_Certification_Framework_Signed_…pdf`) could not be fetched from this session (DNS failure, 2026-12-06). Exact clause or criterion numbers are therefore marked `clause: pending`. Nothing here is a claim of DHA conformance. A row is an engineering self-assessment, which only the DHA laboratory can confirm (Evidence rule 5 in the register).
+
+Legend:
+- **Done**: implemented and tested in this repository.
+- **Partial**: implemented, but evidence or approval is outstanding.
+- **Gap**: not yet implemented.
+
+---
+
+## Standing controls every increment must keep
+
+| Control | Area | How it is checked on each increment |
+|---|---|---|
+| Server-side authorization on every route (`requirePermission`) and facility scoping in every query | Security | Route unit tests with a 403 case for an under-privileged role. E2E check that another facility's records return 404. |
+| Write audit (`appendAudit`) on every state change, hash-chained, with no identifiers or clinical free text in hashes | Security | Unit tests assert the audit action. E2E asserts the audit rows exist and contain no member or SHA numbers. |
+| Read/disclosure audit (`recordDisclosure`) on every route that returns patient or payer data | Security | `certification/audit-route-review.json` is sha256-pinned per route. New or changed routes stay `requires-classification` until an independent reviewer pins them. |
+| Serializable transactions with idempotency on financial and clinical writes | Functionality / Security | Concurrency and duplicate-submission tests in the E2E harness. |
+| Additive, reversible migrations with `ROLLBACK.md`; DB constraints for invariants | Security (integrity) | `npm run test:migrations` runs on fresh PGlite and runs the constraint checks. |
+| Synthetic data only | Security (privacy) | Fixtures use generated numbers. No production dump is used. |
+| No clinical rule, code set, tariff, eligibility or reporting mapping activated without a cited source and human approval | All | Reviewer checks; `AGENTS.md`. |
+
+---
+
+## Increment register
+
+### I-1 Payer arrangement: SHA as main cover, co-pay, cash, other insurers (branch `claude/payer-coverage`)
+
+| Requirement (MWEIN_HMIS §13 / user instruction) | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Cash patients | Functionality | No active cover means cash. The patient owes the whole invoice. | `src/lib/payer-coverage.ts` `invoiceSplit` | unit `payer-coverage.test.ts`; E2E scenario C | Done |
+| SHA as the main payer (SHA PHC = fund `PHF`; SHA POMF = fund `POMSF`; also `SHIF`, `ECCIF`) | Functionality | A seeded SHA payer for each facility. The cover records the SHA fund. The member number must equal the patient's SHA identifier. | `prisma/migrations/20261206090000_payer_coverage`, `src/lib/visit-coverage-store.ts` | E2E scenario A (mismatch returns 422) | Done |
+| Other contracted insurers and employer schemes | Functionality | Payer register (`/api/payers`). Only `payers.manage` may add an insurer or employer scheme. | `src/app/api/payers/**`, `PayerRegisterPanel.tsx` | `payers/route.test.ts`; E2E scenario B | Done |
+| Co-payment / top-up only where the payer allows it | Functionality / Security | A co-pay reason requires an active `PayerContributionRule` with a contract or circular reference. Without one the request is refused. Whole-line patient-pay requires a reason and a note. | `shareDecisionProblem`, `invoices/[id]/shares/route.ts` | E2E A (unruled SHA co-pay returns 422); B (rule, then co-pay accepted) | Done |
+| No balance-billing on covered services; no patient payment before a split decision | Security (financial integrity) | Payment is capped at the patient's decided share. Undecided lines on a covered visit block payment (409). | `invoices/[id]/payments/route.ts` | payments route tests; E2E A and B overpay (422) | Done |
+| Eligibility and benefit validation, never inferred | Functionality | Eligibility is recorded as staff entered it. `VERIFIED_BY_STAFF` requires a reference, a time and a user (DB CHECK). A claim is refused when the cover reads NOT_ELIGIBLE. | migration CHECKs, `claims/route.ts` | `test:migrations`; claims route tests | Partial: live SHA eligibility API not integrated (SHA preparation only) |
+| Claim tracking, duplicate billing prevention | Functionality / Security | A claim reads payer and member from the cover. The payer amount is line total minus patient share. Once a line is claimed its split and price are locked by a DB trigger. Payer change after a claim or payment is refused. | trigger `invoice_item_share_locked`; `claims/route.ts`; `visits/[id]/coverage/route.ts` | E2E B (claimed split 409, payer change 409, direct SQL update blocked) | Done |
+| Audit of cover and split decisions without identifiers | Security | Actions VISIT_COVERAGE_RECORDED, VISIT_COVERAGE_ELIGIBILITY_RECORDED, VISIT_SET_TO_CASH, PATIENT_SHARE_DECIDED and PAYER_* are audited. Hashes carry codes and amounts, never member numbers. Reads are audited as VISIT_COVERAGE and PAYER_REGISTER disclosures. | routes listed | E2E audit assertions | Partial: route review pins pending independent review |
+| Least privilege | Security | Reception can record a cover at check-in but cannot split or switch it. Billing can split and switch. Finance manager registers payers and approves rules. The release role script requires explicit approval. | `scripts/release-payer-permissions.mjs`, `bootstrap.mjs` | E2E (reception shares 403, reception switch 403) | Done |
+| Billing kept separate from clinical documentation | Security (minimization) | Cover and split live on Visit and InvoiceItem only. No clinical tables change. | schema diff | — | Done |
+| SHA claim submission / HIE exchange | Interoperability | Not implemented. Submission stays disabled (preparation only), as before. | `src/lib/sha.ts` | — | Gap (needs SHA/HIE credentials, conformance testing and approval) |
+| Exact DHA criterion IDs | — | — | — | — | clause: pending |
+
+**Outstanding before this increment can be claimed for certification:**
+1. Independent route review pins for the new and changed routes.
+2. A human-approved list of contracted insurers and their contribution rules, entered through the register with contract references.
+3. Confirmation of current SHA co-payment policy for each fund. Example: reports in April 2026 say co-pays are prohibited for civil-servant (POMSF) members. The system refuses co-pays by default, and a rule should be recorded only with a cited circular.
+4. Laboratory demonstration.
+
+---
+
+## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
+
+| Backlog item | DHA compliance step to satisfy before "done" | Area |
+|---|---|---|
+| Allergy lifecycle (P0) | Recorded allergy fires the prescribing alert. NKA is an explicit assertion. Audited amendment history. Clinician-reviewed wording. | Functionality, Security |
+| Clinic registry (`ClinicService`, codes OPD/ANC/PNC/CWC/FP/NCD/DM/HTN) | Access permissions per clinic. Billing configuration links tariff codes without inferring SHA reimbursability. | Functionality |
+| Multi-clinic encounters per visit | Per-encounter signing lock and signed-record amendment history. No duplicate consultation charge. | Functionality, Security |
+| Structured history, ROS and examination | Clinician sign-off of the template (D8). Data minimization in exports. | Functionality |
+| Follow-up → appointment, defaulter tracking, SMS | Consent and confidentiality controls for communications. Audited message history. | Functionality, Security |
+| Internal referral and external referral | Referral records are exchangeable later (Kenya Core FHIR ServiceRequest mapping pending). | Functionality, Interoperability |
+| Enforce `order.write` | Least privilege on orders. | Security |
+| OPD register, MOH 705A/B | Use only verified current MOH forms and definitions (D5). Report verification, approval and revision history. KHIS mapping approved before submission. | Reporting |
+| ANC / PNC / CWC / FP / NCD modules | Schedules (ANC contacts, KEPI immunization) validated against current MOH guidance before activation. Mother–baby linkage through `PatientRelationship`. | Functionality, Reporting |
+| Security and production readiness | MFA and OIDC in production; encryption in transit and at rest; backup and restore evidence; penetration test; DPIA. | Security |
+| Interoperability | Client, facility and worker registry lookups; Kenya Core FHIR conformance; consent-aware exchange. | Interoperability |
