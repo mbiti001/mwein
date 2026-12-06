@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { rolesSummary } from "@/lib/role-labels";
+import { departmentForScreen, departmentQueueCounts, FORMS_PERMISSION, visibleDepartments } from "@/lib/department-modules";
 import dynamic from "next/dynamic";
 import { flushSync } from "react-dom";
 import { confirmWorkspaceNavigation } from "@/components/useUnsavedConsultation";
@@ -326,37 +327,11 @@ export default function ClinicalApp() {
     }
   }
 
-  const can = (permission?: string) => !permission || user.permissions.includes(permission);
-  const canAny = (permissions: string[]) => permissions.some(permission => user.permissions.includes(permission));
   // Modules are grouped by department, following the MWEIN_HMIS navigation (§14).
   // Triage, consultation and service points open from patient queues, not the menu.
-  const navGroups: { label: string | null; items: [Screen, string, boolean][] }[] = [
-    { label: null, items: [["dashboard", "Home", true]] },
-    { label: "Front office", items: [
-      ["registration", "Registration", can("patient.create")],
-      ["appointments", "Appointments", can("visit.create")],
-      ["followUps", "Follow-up work", can("visit.read")],
-    ] },
-    { label: "Clinical care", items: [
-      ["summaries", "Patient records", can("clinical.summary.read")],
-      ["diagnosticReviews", "Diagnostic review work", can("clinical.results.read")],
-      ["forms", "Clinic forms", documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission))],
-    ] },
-    { label: "Diagnostics", items: [
-      ["diagnostics", "Laboratory", can("laboratory.write")],
-      ["imaging", "Imaging", can("imaging.write")],
-    ] },
-    { label: "Pharmacy & inventory", items: [["pharmacy", "Pharmacy & stock", can("inventory.view")]] },
-    { label: "Billing & insurance", items: [["billing", "Billing", can("billing.read")]] },
-    { label: "Reports & public health", items: [
-      ["reports", "Reports", canAny(["reports.clinical", "reports.operations"])],
-      ["surveillance", "Local IDSR", can("surveillance.read")],
-    ] },
-    { label: "Administration", items: [["admin", "Administration", can("admin.dashboard")]] },
-  ];
-  const visibleNavGroups = navGroups
-    .map(group => ({ ...group, items: group.items.filter(([, , allowed]) => allowed) }))
-    .filter(group => group.items.length > 0);
+  const departments = visibleDepartments(user.permissions, documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission)) ? [FORMS_PERMISSION] : []);
+  const queueCounts = departmentQueueCounts(visits, user.permissions);
+  const currentDepartment = departmentForScreen(screen);
   return (
     <main className={`shell ${encounterFocused ? "encounterFocused" : ""}`}>
       {!encounterFocused && <button className="mobileNavToggle noPrint" aria-label={mobileNavOpen ? "Close menu" : "☰ Menu"} aria-expanded={mobileNavOpen} aria-controls="main-navigation" onClick={() => setMobileNavOpen(value => !value)}><span>{mobileNavOpen ? "Close menu" : "☰ Menu"}</span><span aria-hidden="true"><BrandWordmark className="mobileWordmark" /></span></button>}
@@ -369,22 +344,28 @@ export default function ClinicalApp() {
             <small>Exceptional care close to you.</small>
           </div>
         </div>
-        <nav aria-label="Modules">
-          {visibleNavGroups.map(group => (
-            <div className="navGroup" key={group.label || "home"} role="group" aria-label={group.label || "Home"}>
-              {group.label && <span className="navGroupLabel" aria-hidden="true">{group.label}</span>}
-              {group.items.map(([key, label]) => (
-                <button
-                  className={screen === key ? "active" : ""}
-                  aria-current={screen === key ? "page" : undefined}
-                  onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
-                  key={key}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          ))}
+        <nav aria-label="Department modules">
+          {departments.map(department => {
+            const waiting = department.queue ? queueCounts[department.queue] || 0 : 0;
+            const countId = `nav-count-${department.key}`;
+            return (
+              <div className={`navGroup ${currentDepartment?.key === department.key ? "currentDepartment" : ""}`} key={department.key} role="group" aria-label={department.label}>
+                {department.key !== "home" && <span className="navGroupLabel" aria-hidden="true">{department.label}{department.queue && <span className={`navCount ${waiting ? "" : "empty"}`}>{waiting}</span>}</span>}
+                {department.queue && <span id={countId} className="visuallyHidden">{waiting} waiting</span>}
+                {department.entries.map(({ screen: key, label }, index) => (
+                  <button
+                    className={screen === key ? "active" : ""}
+                    aria-current={screen === key ? "page" : undefined}
+                    aria-describedby={department.queue && index === 0 ? countId : undefined}
+                    onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); if (key === "visit") { setSelected(null); setAppointment(null); } setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
+                    key={key}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="facility">
           <small>Signed in as</small>
@@ -394,6 +375,7 @@ export default function ClinicalApp() {
         </div>
       </aside>}
       <section className="workspace">
+        {!encounterFocused && currentDepartment && currentDepartment.key !== "home" && <p className="moduleTrail noPrint"><span>{currentDepartment.label}</span>{currentDepartment.queue && <span className="moduleTrailCount">{queueCounts[currentDepartment.queue] || 0} waiting</span>}</p>}
         {navigationError && <p className="alert" role="alert">{navigationError}</p>}
         {visitsRefreshFailed && user.permissions.includes("visit.read") && (
           <div className="alert syncWarning" role="status">
