@@ -23,6 +23,7 @@ for (const migration of migrations) {
 
 const requiredTables = [
   "ClinicService",
+  "InvoiceDiscount",
   "ServicePointRevision",
   "DiagnosticReview",
   "GoodsReceipt",
@@ -481,5 +482,33 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   await db.exec(`UPDATE "ClinicService" SET "operatingHours" = 'Mon-Fri 8am-5pm', "active" = false WHERE "code" = 'PAEDS' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`);
   await db.exec(`UPDATE "ClinicService" SET "checkInName" = 'Child welfare' WHERE "code" = 'CWC' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`);
   console.log("verified clinic registry seed, visit clinic-code backfill, open-clinic rules and fixed clinic identity");
+}
+// Invoice discounts: at most 10% cumulative of the charges, details immutable, one permanent
+// reversal, never deleted. Invoice c1..101 carries KES 1,330.00 of charges, so the cap is 133.00.
+{
+  const inv = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101";
+  const facility = "11111111-1111-4111-8111-111111111111";
+  const staff = "22222222-2222-4222-8222-222222222222";
+  const give = (id, amount, reason = "Synthetic hardship discount") => `INSERT INTO "InvoiceDiscount" ("id", "facilityId", "invoiceId", "amount", "eligibleAmount", "reason", "idempotencyKey", "createdById") VALUES ('${id}', '${facility}', '${inv}', ${amount}, 1330, '${reason}', gen_random_uuid(), '${staff}')`;
+  const discountRejects = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Invoice discount constraint failed: ${label}`);
+  };
+  const charges = Number((await db.query(`SELECT sum("quantity" * "unitPrice") AS total FROM "InvoiceItem" WHERE "invoiceId" = '${inv}'`)).rows[0].total);
+  if (Math.abs(charges - 1330) > 0.001) throw new Error(`Discount fixture expected KES 1330.00 of charges, found ${charges}`);
+  await discountRejects(give("d1500000-0000-4000-8000-000000000001", 133.01), "more than 10% in one discount");
+  await db.exec(give("d1500000-0000-4000-8000-000000000002", 100));
+  await discountRejects(give("d1500000-0000-4000-8000-000000000003", 33.01), "cumulative discounts above 10%");
+  await db.exec(give("d1500000-0000-4000-8000-000000000004", 33));
+  await discountRejects(give("d1500000-0000-4000-8000-000000000005", 0.01), "any discount past an exhausted cap");
+  await discountRejects(give("d1500000-0000-4000-8000-000000000006", 1, "no"), "blank reason");
+  await discountRejects(`UPDATE "InvoiceDiscount" SET "amount" = 10 WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "amount changed");
+  await discountRejects(`UPDATE "InvoiceDiscount" SET "reversedAt" = CURRENT_TIMESTAMP WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "reversal without actor and reason");
+  await discountRejects(`DELETE FROM "InvoiceDiscount" WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "deleted");
+  await db.exec(`UPDATE "InvoiceDiscount" SET "reversedAt" = CURRENT_TIMESTAMP, "reversedById" = '${staff}', "reversalReason" = 'Given in error' WHERE id = 'd1500000-0000-4000-8000-000000000002'`);
+  await discountRejects(`UPDATE "InvoiceDiscount" SET "reversedAt" = NULL, "reversedById" = NULL, "reversalReason" = NULL WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "reversal undone");
+  await db.exec(give("d1500000-0000-4000-8000-000000000007", 100));
+  console.log("verified invoice discount 10% cumulative cap, reasons, immutability and permanent reversal");
 }
 await db.close();

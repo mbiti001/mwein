@@ -1,4 +1,5 @@
 import { advanceAfterService } from "@/lib/visit-handoff";
+import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { substitutionRefusal } from "@/lib/eprescription";
 import { nairobiToday, refillDecision, type LabelRefillState } from "@/lib/refills";
 import { recordDisclosure } from "@/lib/disclosure-audit";
@@ -228,7 +229,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       const order = await tx.clinicalOrder.findFirst({
         where: { id, visit: { facilityId: user.facilityId }, type: "MEDICATION", status: { in: ["REQUESTED", "IN_PROGRESS"] } },
-        include: { prescription: true, visit: { include: { orders: true, invoice: { include: { items: true, payments: { where: { status: "CONFIRMED" } } } }, coverages: { where: { active: true }, select: { id: true } } } } },
+        include: { prescription: true, visit: { include: { orders: true, invoice: { include: { items: true, payments: { where: { status: "CONFIRMED" } }, discounts: ACTIVE_DISCOUNTS } }, coverages: { where: { active: true }, select: { id: true } } } } },
       });
       if (!order?.prescription) fail("Active prescription not found", 404);
       if (order.visit.clinicallyClosedAt || ["DISCHARGED", "COMPLETED", "CANCELLED"].includes(order.visit.status)) fail("Clinical visit is closed", 409);
@@ -373,7 +374,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const price = supplyPrice(order, dispensedItem!, substituted);
         // Owner rule: a cash, non-emergency patient pays for this supply before it is handed over.
         if (prepaymentApplies(order.visit, order.visit.coverages.length)) {
-          const paid = (order.visit.invoice?.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0);
+          const paid = (order.visit.invoice?.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0) + discountTotal(order.visit.invoice?.discounts);
           // Cleared at the prescription's quoted price, which is what the cashier collected in advance;
           // a substitution price difference is settled with the rest of the bill.
           const clearance = dispenseClearance(order.visit.invoice?.items ?? [], paid, quantity * Number(order.quotedUnitPrice ?? price.unitPrice));

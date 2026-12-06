@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
+import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { REFILL_CLINIC } from "@/lib/refills";
 import { checkInClinic } from "@/lib/clinic-registry";
 import { facilityClinics } from "@/lib/clinic-registry-db";
@@ -137,7 +138,7 @@ export async function GET() {
           orderBy: { enteredAt: "desc" },
         },
         ...(access.billing ? {
-          invoice: { include: { items: true, payments: { include: { receipt: true }, orderBy: { receivedAt: "asc" } }, claims: { include: { lines: true }, orderBy: { createdAt: "desc" } } } },
+          invoice: { include: { items: true, payments: { include: { receipt: true }, orderBy: { receivedAt: "asc" } }, discounts: { include: { createdBy: { select: { displayName: true } }, reversedBy: { select: { displayName: true } } }, orderBy: { createdAt: "asc" } }, claims: { include: { lines: true }, orderBy: { createdAt: "desc" } } } },
         } : access.clinical ? {
           invoice: { select: {
             id: true,
@@ -168,13 +169,13 @@ export async function GET() {
         select: {
           id: true, priority: true, visitType: true, clinic: true,
           coverages: { where: { active: true }, select: { id: true } },
-          invoice: { select: { items: { select: { serviceCode: true, quantity: true, unitPrice: true } }, payments: { where: { status: "CONFIRMED" }, select: { amount: true } } } },
+          invoice: { select: { items: { select: { serviceCode: true, quantity: true, unitPrice: true } }, payments: { where: { status: "CONFIRMED" }, select: { amount: true } }, discounts: ACTIVE_DISCOUNTS } },
           orders: { where: { type: "MEDICATION" }, select: { status: true, quotedUnitPrice: true, prescription: { select: { quantity: true, dispensedQuantity: true } } } },
         },
       });
       for (const visit of scope) {
         if (!visit.invoice || !prepaymentApplies(visit, visit.coverages.length)) continue;
-        const paid = visit.invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+        const paid = visit.invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0) + discountTotal(visit.invoice.discounts);
         prepayments.set(visit.id, { dueBeforeService: dueBeforeService({ lines: visit.invoice.items, paid, pendingMedicines: visit.orders }), medicineAdvance: pendingMedicineEstimate(visit.orders) });
       }
     }

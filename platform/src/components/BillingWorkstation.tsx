@@ -11,6 +11,8 @@ import CashierShiftPanel from "@/components/CashierShiftPanel";
 import { FacilityLetterhead } from "@/components/FacilityBrand";
 import VisitCoveragePanel, { type VisitCoverageView } from "@/components/VisitCoveragePanel";
 import PayerRegisterPanel from "@/components/PayerRegisterPanel";
+import InvoiceDiscountPanel, { type InvoiceDiscountRow } from "@/components/InvoiceDiscountPanel";
+import { discountTotal } from "@/lib/invoice-discounts";
 type Visit = {
   /** Present for cash, non-emergency visits: what must be paid before laboratory or pharmacy service. */
   prepayment?: { dueBeforeService: number; medicineAdvance: number };
@@ -43,6 +45,7 @@ type Visit = {
       receivedAt: string;
       receipt?: { receiptNumber: string; issuedAt: string } | null;
     }[];
+    discounts?: InvoiceDiscountRow[];
     claims: {
       id: string;
       payer: string;
@@ -142,6 +145,8 @@ export default function BillingWorkstation({
   const paymentInFlight = useRef(false);
   const paymentAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const [lastReceipt, setLastReceipt] = useState("");
+  const [discountNotice, setDiscountNotice] = useState("");
+  useEffect(() => setDiscountNotice(""), [active?.id]);
   const [claimPayer, setClaimPayer] = useState("SHA");
   const [shaFund, setShaFund] = useState("PHF");
   const [shaEmergency, setShaEmergency] = useState(false);
@@ -193,15 +198,17 @@ export default function BillingWorkstation({
       .filter((p) => p.status === "CONFIRMED")
       .reduce((s, p) => s + Number(p.amount), 0) || 0;
   const claimed = invoice?.claims.filter(c => ["SUBMITTED", "APPROVED", "PAID"].includes(c.status)).reduce((sum, c) => sum + Number(c.amount), 0) || 0;
-  const balance = Math.max(0, total - paid - claimed);
+  // Active discounts reduce what the patient owes, like a payment, but are never cash received.
+  const discounted = discountTotal(invoice?.discounts);
+  const balance = Math.max(0, Math.round((total - paid - discounted - claimed) * 100) / 100);
   // Payer cover for the open visit. With cover, only the decided patient share is collectible.
   const [coverageView, setCoverageView] = useState<VisitCoverageView | null>(null);
   const onCoverageLoaded = useCallback((view: VisitCoverageView | null) => setCoverageView(view), []);
   useEffect(() => setCoverageView(null), [active?.id]);
   const activeCoverage = coverageView?.visitId === active?.id ? coverageView?.coverage ?? null : null;
   const prepayment = !activeCoverage ? active?.prepayment : undefined;
-  const credit = Math.max(0, paid - total - (prepayment?.medicineAdvance ?? 0));
-  const patientDue = activeCoverage && coverageView?.split ? coverageView.split.patientBalance : Math.round(Math.max(0, total + (prepayment?.medicineAdvance ?? 0) - paid - claimed) * 100) / 100;
+  const credit = Math.max(0, Math.round((paid + discounted - total - (prepayment?.medicineAdvance ?? 0)) * 100) / 100);
+  const patientDue = activeCoverage && coverageView?.split ? coverageView.split.patientBalance : Math.round(Math.max(0, total + (prepayment?.medicineAdvance ?? 0) - paid - discounted - claimed) * 100) / 100;
   const splitItem = (id: string) => coverageView?.split?.items.find(item => item.id === id);
   useEffect(() => { if (activeCoverage) { setClaimPayer(activeCoverage.payer.type); if (activeCoverage.shaFund) setShaFund(activeCoverage.shaFund); } }, [activeCoverage]);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -370,6 +377,7 @@ export default function BillingWorkstation({
             { label: "Invoice", value: v.invoice!.invoiceNumber }, { label: "Visit", value: v.visitNumber },
             { label: "Payment method", value: p.method }, { label: "External reference", value: p.externalReference },
             { label: "Date", value: new Date(p.receivedAt).toLocaleString() },
+            ...(discountTotal(v.invoice!.discounts) > 0.004 ? [{ label: "Discount on this invoice", value: money(discountTotal(v.invoice!.discounts), v.invoice!.currency) }] : []),
           ]} />
           <div className="receiptAmount">
             <small>Amount received</small>
@@ -416,7 +424,7 @@ export default function BillingWorkstation({
                   ),
                   p = v
                     .invoice!.payments.filter((i) => i.status === "CONFIRMED")
-                    .reduce((s, i) => s + Number(i.amount), 0);
+                    .reduce((s, i) => s + Number(i.amount), 0) + discountTotal(v.invoice!.discounts);
                 return (
                   <button
                     className={`row ${v.priority.toLowerCase()}`}
@@ -461,6 +469,7 @@ export default function BillingWorkstation({
         </Button>
       </header>
       {error && <div className="alert" role="alert">{error}</div>}
+      {discountNotice && <div className="alert success noPrint" role="status">{discountNotice}</div>}
       <section className="card billingDocument">
         <FacilityLetterhead
           facilityName={active.facility?.name}
@@ -511,6 +520,9 @@ export default function BillingWorkstation({
           <span>
             Paid <strong>{money(paid, invoice.currency)}</strong>
           </span>
+          {discounted > 0.004 && <span>
+            Discount <strong>− {money(discounted, invoice.currency)}</strong>
+          </span>}
           <span>
             Insurance allocated <strong>{money(claimed, invoice.currency)}</strong>
           </span>
@@ -571,6 +583,12 @@ export default function BillingWorkstation({
           </div>
         )}
       </section>
+      {coverageView?.visitId === active.id && !activeCoverage && (permissions.includes("billing.write") || (invoice.discounts?.length ?? 0) > 0) && (
+        <InvoiceDiscountPanel key={`${active.id}:${invoice.discounts?.length ?? 0}`} invoiceId={invoice.id} currency={invoice.currency} charges={total} discounted={discounted}
+          balance={balance} discounts={invoice.discounts ?? []} canGive={permissions.includes("billing.write") && !["PAID", "VOID"].includes(invoice.status)}
+          canReverse={permissions.includes("billing.reverse")}
+          onChanged={async message => { setDiscountNotice(message); await onUpdated(); }} />
+      )}
       {(permissions.includes("billing.read") || permissions.includes("billing.write")) && <VisitCoveragePanel key={active.id} visitId={active.id} invoiceId={invoice.id} lines={invoice.items} currency={invoice.currency} canWrite={permissions.includes("billing.write")} onLoaded={onCoverageLoaded} />}
       {permissions.includes("billing.write") && balance <= 0.001 && <section className="card noPrint visitClosure"><div><h2>Finish this visit</h2><p>Completion removes the patient from active queues. The system checks clinical closure, orders and financial cover before completing the visit.</p></div>{!active.clinicallyClosedAt && <p role="status">Awaiting clinician discharge and follow-up plan. Payment is recorded independently.</p>}<Button variant="primary" type="button" disabled={busy || !active.clinicallyClosedAt} onClick={() => void completeVisit()}>{busy ? "Checking…" : "Complete visit"}</Button></section>}
       {permissions.includes("billing.write") && <form className="card dataForm noPrint" onSubmit={submit}>

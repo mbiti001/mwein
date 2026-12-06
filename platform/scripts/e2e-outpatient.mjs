@@ -1157,6 +1157,8 @@ try {
 
   const { verifyClinicRegistry } = await import("./e2e-clinic-registry.mjs");
   await verifyClinicRegistry({ pg, requestWithCookie, sessionCookie, authenticate, facility, otherFacilityId, assert, steps });
+  const { verifyInvoiceDiscounts } = await import("./e2e-invoice-discounts.mjs");
+  await verifyInvoiceDiscounts({ pg, requestWithCookie, authenticate, facility, assert, steps });
   const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
   await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");

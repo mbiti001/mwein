@@ -125,6 +125,7 @@ enum CatalogCategory {
 }
 
 model Facility {
+  invoiceDiscounts        InvoiceDiscount[]
   clinicServices          ClinicService[]
   paymentRequests         PaymentRequest[]
   clinicDocuments         ClinicDocument[]
@@ -284,6 +285,8 @@ model ReferenceSequence {
 }
 
 model User {
+  invoiceDiscountsGiven         InvoiceDiscount[]               @relation("InvoiceDiscountCreatedBy")
+  invoiceDiscountsReversed      InvoiceDiscount[]               @relation("InvoiceDiscountReversedBy")
   clinicServicesUpdated         ClinicService[]                 @relation("ClinicServiceUpdatedBy")
   draftedClinicDocuments        ClinicDocument[]                @relation("ClinicDocumentAuthor")
   signedClinicDocuments         ClinicDocument[]                @relation("ClinicDocumentSigner")
@@ -1612,20 +1615,21 @@ model DispensationItem {
 }
 
 model Invoice {
+  discounts       InvoiceDiscount[]
   paymentRequests PaymentRequest[]
-  id              String           @id @default(uuid()) @db.Uuid
-  patientId       String           @db.Uuid
-  visitId         String           @unique @db.Uuid
-  invoiceNumber   String           @unique
-  status          InvoiceStatus    @default(OPEN)
-  currency        String           @default("KES")
-  patient         Patient          @relation(fields: [patientId], references: [id])
-  visit           Visit            @relation(fields: [visitId], references: [id])
+  id              String            @id @default(uuid()) @db.Uuid
+  patientId       String            @db.Uuid
+  visitId         String            @unique @db.Uuid
+  invoiceNumber   String            @unique
+  status          InvoiceStatus     @default(OPEN)
+  currency        String            @default("KES")
+  patient         Patient           @relation(fields: [patientId], references: [id])
+  visit           Visit             @relation(fields: [visitId], references: [id])
   items           InvoiceItem[]
   payments        Payment[]
   claims          Claim[]
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 }
 
 model InvoiceItem {
@@ -2259,4 +2263,30 @@ model ClinicService {
   @@unique([facilityId, code])
   @@unique([facilityId, checkInName])
   @@index([facilityId, active])
+}
+
+/// Optional discount on a cash visit's bill (owner rule: at most 10% cumulative of the
+/// charges, enforced in storage). Never applied to visits with payer cover: the payer's
+/// rules govern the patient share there. Reversal keeps the row; it is never deleted.
+model InvoiceDiscount {
+  id             String    @id @default(uuid()) @db.Uuid
+  facilityId     String    @db.Uuid
+  invoiceId      String    @db.Uuid
+  amount         Decimal   @db.Decimal(14, 2)
+  /// Pre-discount charges when the discount was given, for the audit trail.
+  eligibleAmount Decimal   @db.Decimal(14, 2)
+  reason         String
+  idempotencyKey String    @unique @db.Uuid
+  createdById    String    @db.Uuid
+  createdAt      DateTime  @default(now())
+  reversedAt     DateTime?
+  reversedById   String?   @db.Uuid
+  reversalReason String?
+  facility       Facility  @relation(fields: [facilityId], references: [id])
+  invoice        Invoice   @relation(fields: [invoiceId], references: [id])
+  createdBy      User      @relation("InvoiceDiscountCreatedBy", fields: [createdById], references: [id])
+  reversedBy     User?     @relation("InvoiceDiscountReversedBy", fields: [reversedById], references: [id])
+
+  @@index([invoiceId])
+  @@index([facilityId, createdAt])
 }
