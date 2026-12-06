@@ -74,7 +74,7 @@ test("emergency registration saves genuinely missing identity and location with 
   const actor = (await read<{ user: Actor }>(page, "/api/auth/me")).user;
   expect(actor.permissions).toContain("patient.create");
   const form = await registration(page);
-  await form.getByLabel("Registration route").selectOption("EMERGENCY_UNKNOWN");
+  await form.getByLabel("Who is giving the details?").selectOption("EMERGENCY_UNKNOWN");
   // Soft assertions allow the baseline POST failure to be captured independently
   // of a fabricated default county. Do not clear fields on behalf of the UI.
   for (const name of ["givenName", "middleName", "familyName", "phone", "dateOfBirth", "estimatedAgeYears", "county", "subcounty", "ward", "village"]) {
@@ -143,9 +143,10 @@ test("registration mode changes preserve deliberate entries across desktop, tabl
   const form = await registration(page);
   await expect(form.getByLabel("County *", { exact: true })).toHaveValue("");
   const entered = { givenName: "Synthetic", middleName: "Mode", familyName: "Preservation", phone: "+254700000013", estimatedAgeYears: "0", county: "Busia", subcounty: "Teso North", ward: "Synthetic ward", village: "Synthetic village" };
+  await form.getByText("More details (optional)").click();
   for (const [name, value] of Object.entries(entered)) await form.locator(`[name="${name}"]`).fill(value);
   for (const mode of ["GUARDIAN_ASSISTED", "EMERGENCY_UNKNOWN", "STANDARD"]) {
-    await form.getByLabel("Registration route").selectOption(mode);
+    await form.getByLabel("Who is giving the details?").selectOption(mode);
     for (const [name, value] of Object.entries(entered)) await expect(form.locator(`[name="${name}"]`)).toHaveValue(value);
   }
   for (const width of [1440, 768, 390, 320]) {
