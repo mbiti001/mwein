@@ -1,5 +1,6 @@
 "use client";
 
+import TodayQueues from "@/components/TodayQueues";
 import { discountTotal } from "@/lib/invoice-discounts";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { rolesSummary } from "@/lib/role-labels";
@@ -153,6 +154,7 @@ export type Visit = {
 };
 type Screen =
   | "dashboard"
+  | "today"
   | "registration"
   | "appointments"
   | "visit"
@@ -274,6 +276,7 @@ export default function ClinicalApp() {
       billing: "Billing",
       summaries: "Patient records",
       followUps: "Follow-up work",
+      today: "Today & Queues",
       reports: "Reports",
       surveillance: "Local IDSR",
       admin: "Administration",
@@ -574,6 +577,7 @@ export default function ClinicalApp() {
           {!encounterFocused && <VisitClosurePanel visits={visits} onUpdated={loadVisits} />}
           </>
         )}
+        {screen === "today" && <TodayQueues permissions={user.permissions} onOpen={(target, visitId) => { setFocusedVisitId(visitId); setContextVisitId(visitId); setNotice(""); if (target === "summaries") setRecordFocus(visitId); setScreen(target); }} />}
         {screen === "diagnosticReviews" && <DiagnosticReviewWorkstation />}
         {screen === "diagnostics" && (
           <LaboratoryWorkstation visits={visits} onUpdated={loadVisits} initialVisitId={focusedVisitId} onInitialVisitOpened={() => setFocusedVisitId(null)} />

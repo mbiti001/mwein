@@ -4,6 +4,35 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Today & Queues (branch `claude/today-queues`), item 10b
+
+**What:** a facility-wide view of today's visits (MWEIN_HMIS §3, the UX brief's queue list). BUILD_PLAN §14, DHA matrix I-4. No schema change.
+- `GET /api/today` requires `visit.read`. It returns the Nairobi day's visits plus any still open, is facility-scoped and access-audited (TODAY_QUEUES), and is capped at 300 rows. It returns identity and workflow state only.
+- The "Today & Queues" screen sits under Home:
+  - Summary tiles and department counts with the longest wait.
+  - Search, plus clinic and status filters.
+  - Ordering by clinical priority, then wait.
+  - "Open" takes the user to their own department screen.
+  - Refreshes every 30 s; a failed refresh keeps the last data and says how old it is.
+- The waiting-room display shows anonymized clinic tokens (OPD-001…), numbered by arrival.
+
+**Tests:**
+- vitest 1544 passed, including `today-queues.test.ts` (6) and `api/today/route.test.ts` (4).
+- tsc clean.
+- Native E2E passed, with a new step: facility scope, field allowlist, unique tokens, priority order and the access audit.
+- `e2e/today-queues.spec.ts` 5 of 5, including 390 px.
+- Screenshots were sent to the owner.
+
+**Found and fixed during the work:** the first display tokens used the visit-number tail and repeated (OPD-002 many times). They are now numbered per clinic by arrival.
+
+**CI:** PR #38 had one failing platform run on `local-reports.spec.ts:14`, an unrelated flake; the other run of the same commit passed, and a re-run was requested. A separate task was suggested to stabilise that test and `triage-consolidation.spec.ts:60`.
+
+**Next:**
+1. Item 10c: consultation-charge replay across transfer and payer change.
+2. Phase 4 Family Planning consultation exception with the owner's prices.
+
+---
+
 ## 2026-12-06 — Claude — Invoice discounts (branch `claude/invoice-discounts`, PR #39); #37 merged
 
 **Merged:** PR #37 (`codex/encounter-workspace` into `main`) merged at `1122754` after green CI. PR #38 (clinic registry) now shows only its own 2 commits against `main`.

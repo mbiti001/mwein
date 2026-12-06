@@ -1159,6 +1159,10 @@ try {
   await verifyClinicRegistry({ pg, requestWithCookie, sessionCookie, authenticate, facility, otherFacilityId, assert, steps });
   const { verifyInvoiceDiscounts } = await import("./e2e-invoice-discounts.mjs");
   await verifyInvoiceDiscounts({ pg, requestWithCookie, authenticate, facility, assert, steps });
+  const { verifyTodayQueues } = await import("./e2e-today-queues.mjs");
+  await verifyTodayQueues({ pg, requestWithCookie, authenticate, facility, assert, steps });
+  const { verifyConsultationChargeReplay } = await import("./e2e-consultation-charge.mjs");
+  await verifyConsultationChargeReplay({ pg, requestWithCookie, sessionCookie, authenticate, facility, assert, steps });
   const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
   await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");

@@ -6,7 +6,7 @@ import { activeServiceTasks, type FlowVisit, type ServicePointCode } from "./ser
  * Screens and their permissions are unchanged; only how they are grouped and found.
  */
 export type ModuleScreen =
-  | "dashboard" | "registration" | "visit" | "appointments" | "followUps"
+  | "dashboard" | "today" | "registration" | "visit" | "appointments" | "followUps"
   | "triage" | "consultation" | "diagnosticReviews" | "summaries"
   | "servicePoints" | "forms" | "diagnostics" | "imaging" | "pharmacy" | "billing"
   | "reports" | "surveillance" | "admin";
@@ -25,7 +25,10 @@ export type DepartmentModule = {
 export const FORMS_PERMISSION = "clinic.forms";
 
 export const departmentModules: readonly DepartmentModule[] = [
-  { key: "home", label: "Home", entries: [{ screen: "dashboard", label: "Home", anyOf: [] }] },
+  { key: "home", label: "Home", entries: [
+    { screen: "dashboard", label: "Home", anyOf: [] },
+    { screen: "today", label: "Today & Queues", anyOf: ["visit.read"] },
+  ] },
   { key: "reception", label: "Reception", entries: [
     { screen: "registration", label: "Registration", anyOf: ["patient.create"] },
     { screen: "visit", label: "Patient check-in", anyOf: ["visit.create"] },

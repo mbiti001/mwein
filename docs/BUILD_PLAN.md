@@ -350,7 +350,7 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 | One KES 500 consultation per eligible visit, unique in storage, stable across retries, transfers and payer changes | Partly done: the single-charge migration (`20261206130000_single_charge_per_service`) refuses a second consultation line per visit. The bootstrap tariff is KES 500. | Verify transfer and payer-change replays in E2E (item 10c) |
 | Family Planning walk-ins: no consultation by default; a clinician may add one KES 500 charge with an audited reason; IUCD insertion KES 1,500, IUCD removal KES 500, implant removal KES 500 | FP is registered (item 3) but has no module | Phase 4: FP module and a per-clinic consultation rule (`ON_CLINICIAN_REQUEST`), with the owner's prices as distinct catalogue entries |
 | Discounts optional, capped at 10% cumulative, server-side, audited, visible before posting | **Done** (item 10d, §13) | — |
-| Today & Queues: department queues with acuity, wait, stage, next action; anonymized public display | Department worklists exist; no single facility view | Item 10b (OPD dashboard) becomes "Today & Queues" |
+| Today & Queues: department queues with acuity, wait, stage, next action; anonymized public display | **Done** (item 10b, §14) | — |
 | Visit workspace with a pinned patient header and fixed sections | `encounter-workspace` exists for consultation | Review against the brief during item 6 |
 | Cash and SHA share the facility tariff; SHA live calls gated until activation | Done: payer cover (§9) keeps tariff, cover and patient share separate; SHA submission is preparation-only | — |
 | Catalogue: SKU/service records, KNC identifiers, pack vs unit pricing, import preview | Catalogue manager and data imports exist | Gap review in Phase 7 |
@@ -372,3 +372,11 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 - **Balances:** active discounts count like confirmed payments in every balance check (payments, payment reversal, lab and pharmacy prepayment, worklist, claims, completion, admin outstanding, billing and summary screens). Cash takings exclude them.
 - **UI:** Billing shows a Discount panel for cash visits: limit left, balance now, discount, balance after, review then post; history with who, when, why and reversal.
 - **Not yet:** a discount line in finance reports.
+
+## 14. Implemented: Today & Queues (item 10b)
+
+- **Scope:** MWEIN_HMIS §3 OPD dashboard plus the brief's queue list. No schema change; a read-only view.
+- **API:** `GET /api/today` (`visit.read`), the Nairobi calendar day plus visits still open from earlier (24-hour facility), at most 300 rows, access-audited, identity and workflow state only.
+- **Logic:** `src/lib/today-queues.ts`: state (waiting, being seen, done, cancelled), stage from open queue tasks, wait from the oldest waiting task, overdue using the existing thresholds, next action, department summary, anonymized tokens per clinic by arrival.
+- **UI:** "Today & Queues" under Home. Summary tiles, department filter with waiting and longest wait, search, clinic and status filters, table that stacks on phones, Open to the user's own department screen, 30-second refresh with a stale notice, and a waiting-room display with tokens only.
+- **Not yet:** wait-time trends over days (reporting phase); a kiosk-only login for the display (uses a signed-in staff session today).
