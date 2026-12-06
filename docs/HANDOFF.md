@@ -4,6 +4,36 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Invoice discounts (branch `claude/invoice-discounts`, PR #39); #37 merged
+
+**Merged:** PR #37 (`codex/encounter-workspace` into `main`) merged at `1122754` after green CI. PR #38 (clinic registry) now shows only its own 2 commits against `main`.
+
+**CI flake fixed on #38 (`95304a1`).**
+- Problem: `check-in-reliability.spec.ts:159` intermittently got 409 "The record changed".
+- Cause: check-in retried only Prisma P2034/P2002, three times. A raw SQLSTATE 40001 abort surfaced when worklist polling appended access audits at the same moment.
+- Fix: use the shared `isRetryableTransactionConflict` classifier, with five attempts and a short jitter.
+- Evidence: locally 3 of 8 repeats failed before the fix; 10 of 10 passed after.
+
+**Invoice discounts** (`8ced9df`; BUILD_PLAN §13, DHA matrix I-3):
+- Cash visits only, at most 10% cumulative of the charges.
+- Enforced in the API in whole cents, and again by a trigger under an invoice lock.
+- Audited, idempotent, reversible once, never deleted.
+- Active discounts count like confirmed payments in every balance; cash takings never include them.
+- Tests:
+  - vitest 1534 passed.
+  - tsc clean.
+  - `test:migrations` passed, including the discount block.
+  - Native E2E 249 steps passed, 3 of them new.
+  - `e2e/invoice-discounts.spec.ts` 4 of 4.
+  - Full Playwright suite (one worker): 211 passed, 1 failed. The failure was `triage-consolidation.spec.ts:60`, a timing-dependent retry test unrelated to billing; it then passed 5 of 5 when run alone.
+
+**Next:**
+1. Item 10b: Today & Queues dashboard.
+2. Item 10c: consultation-charge replay across transfer and payer change.
+3. A discount line in finance reports, with the reporting phase.
+
+---
+
 ## 2026-12-06 — Claude — Stack merged; clinic registry (branch `claude/clinic-registry`)
 
 **Merge (owner asked: "merge all the PRs into main").** PRs #14–#36 were merged into their bases. The side branches (#14/#20, #15, #17, #18) conflicted with the main chain. The conflicts were resolved on those branches by keeping both sides, then tested together:
