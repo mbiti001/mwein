@@ -1,5 +1,7 @@
 "use client";
 import RefillPanel from "./RefillPanel";
+import RefillAppointments from "./RefillAppointments";
+import RefillHistory from "./RefillHistory";
 import { REFILL_CLINIC } from "@/lib/refills";
 import { DispensingNotes } from "./PrescriptionComposer";
 import { chargeMoney, type OrderCharge } from "@/lib/order-charges";
@@ -320,5 +322,7 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
       <div className="wide submitBar"><span>{completion.message}</span><button className="primary" disabled={busy === order.id || !canConfirm}>{busy === order.id ? "Recording…" : completion.action}</button></div>
       </fieldset>
     </form>})}</div>
+    {!reviewingHistory && <RefillAppointments visitId={active.id} refreshKey={(active.orders || []).map(order => `${order.id}:${order.prescription?.dispenseStatus}`).join("|")} />}
+    <RefillHistory key={`${active.id}|${(active.orders || []).map(order => `${order.id}:${order.prescription?.dispenseStatus}`).join("|")}`} visitId={active.id} />
   </>;
 }

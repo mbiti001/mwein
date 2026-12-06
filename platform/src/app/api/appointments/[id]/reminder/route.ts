@@ -3,13 +3,10 @@ import { appendAudit } from "@/lib/audit";
 import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { apiError } from "@/lib/http";
-import { appointmentReminder } from "@/lib/reminders";
+import { appointmentReminder, maskContact, refillReminder } from "@/lib/reminders";
+import { REFILL_CLINIC } from "@/lib/refills";
 import { createHash } from "node:crypto";
 
-function maskContact(value: string) {
-  const visible = value.replace(/\s/g, "");
-  return visible.length <= 4 ? "****" : `${visible.slice(0, 3)}***${visible.slice(-3)}`;
-}
 
 export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -33,12 +30,14 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     const contact = appointment.patient.contacts[0]?.value;
     if (!contact) throw Object.assign(new Error("Patient has no primary contact"), { status: 422 });
 
-    const message = appointmentReminder({
-      patientName: appointment.patient.fullName,
-      facilityName: appointment.facility.name,
-      clinic: appointment.clinic,
-      scheduledAt: appointment.scheduledAt,
-    });
+    const message = appointment.clinic === REFILL_CLINIC
+      ? refillReminder({ patientName: appointment.patient.fullName, facilityName: appointment.facility.name, scheduledAt: appointment.scheduledAt })
+      : appointmentReminder({
+          patientName: appointment.patient.fullName,
+          facilityName: appointment.facility.name,
+          clinic: appointment.clinic,
+          scheduledAt: appointment.scheduledAt,
+        });
     const preparedAt = new Date();
     await db.$transaction(async (tx) => {
       await tx.appointment.update({ where: { id }, data: { reminderPreparedAt: preparedAt } });
