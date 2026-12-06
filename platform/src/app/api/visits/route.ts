@@ -250,7 +250,7 @@ export async function POST(request: Request) {
         if (clinic === "ANC" && input.visitType === "EMERGENCY")
           throw Object.assign(new Error("Emergency presentations must be checked into Emergency and must not be delayed for pregnancy confirmation"), { status: 422 });
         const ancDecision = clinic === "ANC"
-          ? assessAncAdmission(patient, input.ancEvidence)
+          ? assessAncAdmission(patient, input.ancEvidence, new Date(), user.facility.timezone)
           : null;
         if (ancDecision && !ancDecision.admitted)
           throw Object.assign(new Error(ancDecision.reason), { status: 422 });

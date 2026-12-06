@@ -271,7 +271,7 @@ export default function ClinicalApp() {
       appointments: "Appointments",
       visit: "Clinic check-in",
       triage: "Triage",
-      servicePoints: "Service points",
+      servicePoints: "Specialty clinics",
       ancRegister: "ANC register",
       pncRegister: "Postnatal register",
       consultation: "Consultation",

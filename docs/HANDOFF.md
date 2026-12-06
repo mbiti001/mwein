@@ -4,6 +4,20 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Menu item renamed "Specialty clinics"; ANC check-in date fixed to facility time (branch `claude/rename-specialty-clinics`)
+
+**What:** at the owner's request, the menu item, home tile and page title formerly "Specialty service points" / "Service points" are now "Specialty clinics". This is a wording change only; specs were updated to the new name. The home tile and the menu item now share the name, so specs use `.first()`.
+- **Bug fixed while verifying:** ANC check-in compared the pregnancy-test date with midnight UTC. Between 00:00 and 03:00 Nairobi time it therefore refused a test dated that same day as "in the future". `assessAncAdmission` now judges the date against the facility's own calendar day (`dateInTimeZone`, facility time zone from the signed-in user), and rejects impossible dates such as 30 February. Unit test added for 01:00 Nairobi.
+- The ANC and PNC native E2E scripts also computed "today" in UTC; they now use Nairobi dates, as the application does.
+
+**Tests:** vitest 1653 passed; tsc clean. Native E2E exit 0 and Playwright full suite 229 passed on a rebuilt app and fresh database, run at about 00:40 Nairobi time (inside the window the bug affected).
+- Earlier failed runs on this branch, all before the app was reached or traced to the causes above:
+  1. the local test database had stopped, so the native E2E could not start and all 229 browser tests failed to connect;
+  2. after midnight Nairobi time, the PNC E2E step expected UTC day counts (test bug);
+  3. after fixing that, ANC check-in refused today's test date (the app bug above).
+
+---
+
 ## 2026-12-06 — Claude — Simpler specialty clinics screen (branch `claude/specialty-clinics-layout`)
 
 **What:** the owner disliked the specialty clinic card format. Asked to choose, they wanted the layout redesigned (not removed) and picked "tabs across the top" from two mock-ups. BUILD_PLAN §18, DHA matrix I-10. PR #46 (delivery/PNC) was merged to main first, after green CI, at the owner's instruction.

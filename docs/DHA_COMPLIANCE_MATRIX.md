@@ -157,6 +157,7 @@ Legend:
 |---|---|---|---|---|---|
 | Simple, usable interface for low-skilled users | Functionality, Usability | Owner-chosen layout: clinic tabs and a plain patient table with explicit "Open" buttons. Counts on the tabs match the table. Accessible names on tabs and buttons; works at 390 px. | `ServicePointsWorkstation.tsx`, `service-points.css` | Playwright full suite (service-assessment, authenticated-workflows, pnc-register specs drive the new layout) | Done |
 | No change to data, permissions or audit | Security, Integrity | Presentation only. The same APIs, permission checks and audited reads are used. | diff limited to the component, its CSS and specs | vitest; Playwright | Done |
+| Clinical dates judged in facility time | Integrity, Clinical safety | ANC check-in accepts a pregnancy test dated the facility's current calendar day at any hour (previously refused 00:00–03:00 Nairobi) and refuses impossible dates. | `lib/clinic-admission.ts`, `api/visits` | unit (01:00 Nairobi case); native E2E | Done |
 
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 

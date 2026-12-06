@@ -27,7 +27,7 @@ async function fixture(page: Page, options: Partial<State> = {}, authorized = tr
   });
   await page.goto("/");
   if (authorized) {
-    await page.getByRole("button", { name: "Service points", exact: true }).click();
+    await page.getByRole("button", { name: "Specialty clinics", exact: true }).first().click();
     await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /^Walk-in\b/ }).click();
     await page.getByRole("button", { name: /Synthetic Assessment Patient/ }).click();
     await expect(page.getByLabel("Follow-up, escalation or referral plan")).toBeVisible();
@@ -46,7 +46,7 @@ test("reviewed edit and default print expose current snapshot without earlier sa
   await expect(page.locator(".savedAssessment")).not.toContainText(data.carePlan);
   expect(state.posts).toHaveLength(1);
   await page.reload();
-  await page.getByRole("button", { name: "Service points", exact: true }).click();
+  await page.getByRole("button", { name: "Specialty clinics", exact: true }).first().click();
   await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /^Walk-in\b/ }).click();
   await page.getByRole("button", { name: /Synthetic Assessment Patient/ }).click();
   await expect(page.locator(".savedAssessment")).toContainText("Replacement history audit plan");
@@ -285,7 +285,7 @@ test("long saved assessment prints across pages without unsaved text", async ({ 
 
 test("reception-only permissions hide the assessment destination", async ({ page }) => {
   await fixture(page, {}, false);
-  await expect(page.getByRole("button", { name: "Service points", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Specialty clinics", exact: true })).toHaveCount(0);
 });
 
 const snapshot = (version: number, overrides: Record<string, unknown> = {}) => ({

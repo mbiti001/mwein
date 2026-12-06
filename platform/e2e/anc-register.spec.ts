@@ -97,7 +97,7 @@ test("the ANC assessment shows which pregnancy and contact this visit is", async
       gravida: 2, para: 1, outcome: null, outcomeDate: null, contactNumber: null, contactCount: 3, gestationToday: { weeks: 26, days: 6 } },
   } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Specialty service points", exact: true }).click();
+  await page.getByRole("button", { name: "Specialty clinics", exact: true }).first().click();
   await page.getByRole("button", { name: /Synthetic Amani Mother/ }).click();
   const banner = page.getByRole("region", { name: "Pregnancy record" });
   await expect(banner).toContainText("Will be ANC contact 4 when this assessment is saved");

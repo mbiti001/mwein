@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 export async function verifyPncLinkage({ pg, requestWithCookie, authenticate, facility, assert, steps }) {
   const reception = await authenticate("MMS", "reception@example.test");
   const clinician = await authenticate("MMS", "clinician@example.test");
-  const isoDay = offset => { const day = new Date(); day.setUTCDate(day.getUTCDate() + offset); return day.toISOString().slice(0, 10); };
+  // Dates in the facility's own time zone, as the application counts them.
+  const isoDay = offset => { const day = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" })}T00:00:00Z`); day.setUTCDate(day.getUTCDate() + offset); return day.toISOString().slice(0, 10); };
   const newPatient = async (label, sex, dateOfBirth = null, age = 26) => {
     const id = randomUUID();
     await pg.query(`INSERT INTO "Patient" (id,"facilityId","patientNumber","fullName","normalizedName","sexAtBirth","dateOfBirth","estimatedAgeYears","updatedAt") VALUES ($1,$2,$3,$4,lower($4),$5,$6,$7,now())`,
