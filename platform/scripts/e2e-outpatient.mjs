@@ -996,6 +996,8 @@ try {
 
   await verifySupplyDocuments({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, medicine, storeId, otherFacilityId, assert, steps });
 
+  const { verifyPayerCoverage } = await import("./e2e-payer-coverage.mjs");
+  await verifyPayerCoverage({ pg, requestWithCookie, authenticate, facility, otherFacilityId, admin, assert, steps });
   await verifyDocumentNumbering({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const auditExport = await requestWithCookie("/api/admin/audit/export", sessionCookie);
   assert(auditExport.response.ok, `Audit export failed: ${JSON.stringify(auditExport.body)}`);
