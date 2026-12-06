@@ -41,7 +41,7 @@ describe("follow-up provenance and limits", () => {
     expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(requirePermission).toHaveBeenCalledWith("visit.read");
     expect(db.servicePointRecord.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ encounter: { status: "SIGNED", visit: { facilityId: actor.facilityId, status: { not: "CANCELLED" } } } }) }));
-    expect(db.encounter.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: "SIGNED", visit: { facilityId: actor.facilityId, status: { not: "CANCELLED" } } }), take: 1001 }));
+    expect(db.encounter.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: "SIGNED", followUpAppointment: null, visit: { facilityId: actor.facilityId, status: { not: "CANCELLED" } } }), take: 1001 }));
     expect(db.appointment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ facilityId: actor.facilityId, scheduledAt: { gte: new Date("2026-07-16T21:00:00Z"), lt: new Date() } }) }));
     expect(db.referral.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ facilityId: actor.facilityId }), take: 101 }));
   });

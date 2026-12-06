@@ -267,3 +267,35 @@ test("changing to another patient starts a fresh check-in without the previous a
   expect(submitted).toMatchObject({ patientId: other.id, visitType: "WALK_IN", clinic: "Outpatient" });
   expect(submitted).not.toHaveProperty("appointmentId");
 });
+
+test("front office books a clinician's review date as one linked appointment", async ({ page }) => {
+  await fixture(page, ["visit.read", "visit.create", "patient.read"]);
+  let booked: any = null;
+  let listed = followUps;
+  await page.route("**/api/follow-ups", route => route.fulfill({ json: listed }));
+  await page.route("**/api/appointments", route => {
+    booked = JSON.parse(route.request().postData() || "{}");
+    listed = { ...followUps, worklists: { ...followUps.worklists, clinical: [] } };
+    return route.fulfill({ status: 201, json: { appointment: { id: "follow-up" } } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Follow-up work", exact: true }).click();
+  await page.getByRole("button", { name: /^Clinical follow-ups/ }).click();
+  await expect(page.locator(".followUpRow")).toContainText("not yet booked");
+  await page.getByRole("button", { name: "Book appointment" }).click();
+  const form = page.getByRole("form", { name: `Book follow-up for ${patient.fullName}` });
+  await expect(form.getByLabel("Clinic *")).toHaveValue("Outpatient");
+  await form.getByLabel("Date and time (EAT) *").fill("2031-03-04T10:30");
+  await form.getByRole("button", { name: "Book follow-up" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Follow-up booked" })).toBeVisible();
+  expect(booked).toEqual({ patientId: patient.id, sourceEncounterId: "encounter", clinic: "Outpatient", scheduledAt: "2031-03-04T10:30:00+03:00" });
+  await expect(page.locator(".followUpRow")).toHaveCount(0);
+});
+
+test("roles without booking permission see no booking action", async ({ page }) => {
+  await fixture(page, ["visit.read", "clinical.summary.read"]);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Follow-up work", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Review clinical record" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Book appointment" })).toHaveCount(0);
+});

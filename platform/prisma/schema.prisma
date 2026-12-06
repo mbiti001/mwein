@@ -286,9 +286,9 @@ model User {
   surveillanceEntries           SurveillanceEntry[]
   preparedLocalReports          LocalReportRevision[]           @relation("LocalReportPreparedBy")
   reviewedLocalReports          LocalReportRevision[]           @relation("LocalReportReviewedBy")
-  allergiesRecorded       Allergy[] @relation("AllergyRecordedBy")
-  allergiesEnded          Allergy[] @relation("AllergyEndedBy")
-  allergyStatusReviews    Patient[] @relation("PatientAllergyStatusReviewedBy")
+  allergiesRecorded             Allergy[]                       @relation("AllergyRecordedBy")
+  allergiesEnded                Allergy[]                       @relation("AllergyEndedBy")
+  allergyStatusReviews          Patient[]                       @relation("PatientAllergyStatusReviewedBy")
   id                            String                          @id @default(uuid()) @db.Uuid
   facilityId                    String                          @db.Uuid
   email                         String
@@ -439,52 +439,52 @@ model LoginThrottle {
 }
 
 model Patient {
-  surveillanceRecords     SurveillanceRecord[]
-  id                      String                          @id @default(uuid()) @db.Uuid
-  facilityId              String                          @db.Uuid
-  patientNumber           String
-  givenName               String?
-  middleName              String?
-  familyName              String?
-  fullName                String
-  normalizedName          String
-  dateOfBirth             DateTime?                       @db.Date
-  estimatedAgeYears       Int?
-  sexAtBirth              SexAtBirth
-  gender                  String?
-  bloodGroup              String?
-  occupation              String?
-  maritalStatus           String?
-  disabilityStatus        String?
-  preferredLanguage       String                          @default("English")
-  restricted              Boolean                         @default(false)
-  registrationMode        String                          @default("STANDARD")
-  identityStatus          String                          @default("ASSERTED")
-  active                  Boolean                         @default(true)
-  facility                Facility                        @relation(fields: [facilityId], references: [id])
-  identifiers             PatientIdentifier[]
-  contacts                PatientContact[]
-  addresses               PatientAddress[]
-  consents                Consent[]
-  allergies               Allergy[]
-  visits                  Visit[]
-  invoices                Invoice[]
-  appointments            Appointment[]
-  referrals               Referral[]
-  relationshipsFrom       PatientRelationship[]           @relation("PatientRelationshipSource")
-  relationshipsTo         PatientRelationship[]           @relation("PatientRelationshipTarget")
-  problems                PatientProblem[]
-  rightsRequests          PatientRightsRequest[]
-  exchangeSubmissions     ExchangeSubmission[]
-  identityReconciliations PatientIdentityReconciliation[] @relation("IdentityReconciliationPatient")
-  createdAt               DateTime                        @default(now())
-  updatedAt               DateTime                        @updatedAt
-  dataSubjectRequests     DataSubjectRequest[]
+  surveillanceRecords       SurveillanceRecord[]
+  id                        String                          @id @default(uuid()) @db.Uuid
+  facilityId                String                          @db.Uuid
+  patientNumber             String
+  givenName                 String?
+  middleName                String?
+  familyName                String?
+  fullName                  String
+  normalizedName            String
+  dateOfBirth               DateTime?                       @db.Date
+  estimatedAgeYears         Int?
+  sexAtBirth                SexAtBirth
+  gender                    String?
+  bloodGroup                String?
+  occupation                String?
+  maritalStatus             String?
+  disabilityStatus          String?
+  preferredLanguage         String                          @default("English")
+  restricted                Boolean                         @default(false)
+  registrationMode          String                          @default("STANDARD")
+  identityStatus            String                          @default("ASSERTED")
+  active                    Boolean                         @default(true)
+  facility                  Facility                        @relation(fields: [facilityId], references: [id])
+  identifiers               PatientIdentifier[]
+  contacts                  PatientContact[]
+  addresses                 PatientAddress[]
+  consents                  Consent[]
+  allergies                 Allergy[]
+  visits                    Visit[]
+  invoices                  Invoice[]
+  appointments              Appointment[]
+  referrals                 Referral[]
+  relationshipsFrom         PatientRelationship[]           @relation("PatientRelationshipSource")
+  relationshipsTo           PatientRelationship[]           @relation("PatientRelationshipTarget")
+  problems                  PatientProblem[]
+  rightsRequests            PatientRightsRequest[]
+  exchangeSubmissions       ExchangeSubmission[]
+  identityReconciliations   PatientIdentityReconciliation[] @relation("IdentityReconciliationPatient")
+  createdAt                 DateTime                        @default(now())
+  updatedAt                 DateTime                        @updatedAt
+  dataSubjectRequests       DataSubjectRequest[]
   /// NOT_RECORDED | NO_KNOWN_ALLERGIES (explicit, attributed assertion) | ALLERGIES_RECORDED
-  allergyStatus            String    @default("NOT_RECORDED")
-  allergyStatusReviewedAt  DateTime?
-  allergyStatusReviewedById String?  @db.Uuid
-  allergyStatusReviewedBy  User?     @relation("PatientAllergyStatusReviewedBy", fields: [allergyStatusReviewedById], references: [id])
+  allergyStatus             String                          @default("NOT_RECORDED")
+  allergyStatusReviewedAt   DateTime?
+  allergyStatusReviewedById String?                         @db.Uuid
+  allergyStatusReviewedBy   User?                           @relation("PatientAllergyStatusReviewedBy", fields: [allergyStatusReviewedById], references: [id])
 
   @@unique([facilityId, patientNumber])
   @@index([facilityId, normalizedName])
@@ -740,6 +740,8 @@ model Appointment {
   reminderDeliveries   ReminderDelivery[]
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
+  sourceEncounterId    String?            @unique @db.Uuid
+  sourceEncounter      Encounter?         @relation("AppointmentSourceEncounter", fields: [sourceEncounterId], references: [id], onDelete: Restrict)
 
   @@unique([facilityId, patientId, scheduledAt])
   @@index([facilityId, status, scheduledAt])
@@ -853,6 +855,7 @@ model Encounter {
   referrals             Referral[]
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
+  followUpAppointment   Appointment?           @relation("AppointmentSourceEncounter")
 
   @@unique([id, visitId])
 }

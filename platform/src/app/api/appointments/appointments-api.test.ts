@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 vi.mock("@/lib/auth", () => ({ requirePermission: vi.fn() }));
 vi.mock("@/lib/disclosure-audit", () => ({ recordDisclosure: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ appendAudit: vi.fn() }));
-vi.mock("@/lib/db", () => ({ db: { patient: { findFirst: vi.fn() }, appointment: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() }, $transaction: vi.fn() } }));
+vi.mock("@/lib/db", () => ({ db: { patient: { findFirst: vi.fn() }, encounter: { findFirst: vi.fn() }, appointment: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() }, $transaction: vi.fn() } }));
 import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { recordDisclosure } from "@/lib/disclosure-audit";
@@ -85,6 +85,50 @@ describe("appointment booking boundaries", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.text()).not.toContain("private-booking");
     // Mocked transaction: this proves rejection propagation, not database rollback.
+  });
+});
+describe("booking a clinical follow-up from a signed consultation", () => {
+  const encounterId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const bookFollowUp = () => POST(new Request("http://localhost/api/appointments", { method: "POST", body: JSON.stringify({ patientId: id, scheduledAt: "2026-10-20T06:00:00Z", clinic: "Outpatient", sourceEncounterId: encounterId }) }));
+  beforeEach(() => { vi.mocked(db.patient.findFirst).mockResolvedValue({ id } as never); });
+  it("only accepts a signed consultation for this patient at the actor's facility", async () => {
+    vi.mocked(db.encounter.findFirst).mockResolvedValue(null);
+    const response = await bookFollowUp();
+    expect(response.status).toBe(404);
+    expect(db.encounter.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: encounterId, status: { in: ["SIGNED", "CORRECTED"] }, visit: { facilityId: actor.facilityId, patientId: id } } }));
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+  it("rejects a consultation without a recorded follow-up date", async () => {
+    vi.mocked(db.encounter.findFirst).mockResolvedValue({ plan: JSON.stringify({ plan: "Review as needed" }), followUpAppointment: null } as never);
+    expect((await bookFollowUp()).status).toBe(404);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+  it("refuses a second booking for the same follow-up plan", async () => {
+    vi.mocked(db.encounter.findFirst).mockResolvedValue({ plan: JSON.stringify({ followUpDate: "2026-10-20" }), followUpAppointment: { id: "existing" } } as never);
+    const response = await bookFollowUp();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "This follow-up is already booked" });
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+  it("reports a concurrent duplicate booking as already booked", async () => {
+    vi.mocked(db.encounter.findFirst).mockResolvedValue({ plan: JSON.stringify({ followUpDate: "2026-10-20" }), followUpAppointment: null } as never);
+    vi.mocked(db.appointment.create).mockRejectedValue(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test", meta: { target: ["sourceEncounterId"] } }));
+    const response = await bookFollowUp();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "This follow-up is already booked" });
+  });
+  it("links the appointment to the plan and audits it as a follow-up booking", async () => {
+    vi.mocked(db.encounter.findFirst).mockResolvedValue({ plan: JSON.stringify({ followUpDate: "2026-10-20" }), followUpAppointment: null } as never);
+    vi.mocked(db.appointment.create).mockResolvedValue({ id: "follow-up", scheduledAt: new Date("2026-10-20T06:00:00Z"), clinic: "Outpatient" } as never);
+    expect((await bookFollowUp()).status).toBe(201);
+    expect(db.appointment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ sourceEncounterId: encounterId, patientId: id, facilityId: actor.facilityId }) }));
+    expect(appendAudit).toHaveBeenCalledWith(db, expect.objectContaining({ action: "FOLLOW_UP_APPOINTMENT_BOOKED", entityId: "follow-up", reason: JSON.stringify({ sourceEncounterId: encounterId }) }));
+  });
+  it("leaves ordinary bookings without a follow-up link", async () => {
+    vi.mocked(db.appointment.create).mockResolvedValue({ id: "plain", scheduledAt: new Date("2026-10-16T08:00:00Z"), clinic: "Outpatient" } as never);
+    expect((await book()).status).toBe(201);
+    expect(db.encounter.findFirst).not.toHaveBeenCalled();
+    expect(appendAudit).toHaveBeenCalledWith(db, expect.objectContaining({ action: "APPOINTMENT_BOOKED" }));
   });
 });
 describe("appointment transitions", () => {
