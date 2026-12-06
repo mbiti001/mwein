@@ -123,6 +123,19 @@ Legend:
 | Data minimization | Security | Clinical users see only the consultation fee line of the invoice. | `api/visits` | — | Done |
 | FP clinical module and MOH FP reporting | Functionality, Reporting | Not built. Needs verified MOH guidance and clinical approval (§12, §20). | — | — | Gap |
 
+### I-8 ANC pregnancy episodes and register (MWEIN_HMIS §5, Phase 2; BUILD_PLAN §16; branch `claude/anc-pregnancy-episode`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Pregnancy registration and episode tracking | Functionality | The first ANC assessment registers the pregnancy from its own dating and obstetric history. Later ANC visits are linked as numbered contacts. One open pregnancy per patient is enforced in storage. | migration `20261209090000_anc_pregnancy_episodes`, `lib/anc-episodes-db.ts`, `api/service-points` | unit (anc-episodes, anc-episodes-db); verify-migrations; native E2E | Done |
+| Pregnancy record integrity (§16) | Integrity | Registration changes only from the opening visit. A closed pregnancy and its outcome cannot be edited or deleted, and contacts cannot be moved or deleted (triggers). Linking runs inside the assessment's serializable transaction. A pregnancy past its EDD needs its outcome before the next one is registered. | migration triggers; lib | verify-migrations (direct SQL edits refused); native E2E | Done |
+| ANC register and pregnancy dashboard | Functionality | Open, high-risk, missed-contact, past-EDD and closed views. Risk and next contact come only from what the clinician recorded; there is no derived scoring. | `api/anc/register`, `AncRegister.tsx` | route tests; native E2E; Playwright `anc-register.spec.ts` (including 390 px) | Done |
+| Outcome recording | Functionality, Security | `encounter.write` is required. The outcome must be one of a fixed set, with a date or a note where needed. Audit event `ANC_PREGNANCY_CLOSED`; free-text notes are kept out of the audit trail. | `api/anc/episodes/[id]` | route tests; native E2E (422, repeat 409) | Done |
+| Least privilege and audited reads | Security | The register needs `clinical.summary.read` (clinician and medical director), so reception gets 403. Every register read is a `SENSITIVE_DATA_ACCESSED` disclosure (`ANC_REGISTER`), and data is withheld if that audit fails. Rows show only name, number, G/P, dates and flags. | route | route tests; native E2E | Done |
+| Configurable ANC contact schedule | Functionality, Clinical safety | Not configured. No schedule is invented; it needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
+| MOH ANC register (MOH 405) and KHIS indicators | Reporting | Not built. Needs verified current forms and approved KHIS mapping (D5). | — | — | Gap |
+| Delivery and PNC linkage; ultrasound re-dating | Functionality | Not built. | — | — | Gap |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |

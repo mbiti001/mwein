@@ -46,6 +46,7 @@ const AppointmentWorkstation = dynamic(() => import("@/components/AppointmentWor
 const AdminCenter = dynamic(() => import("@/components/AdminCenter"), { loading: workspaceLoading });
 const ServicePointsWorkstation = dynamic(() => import("@/components/ServicePointsWorkstation"), { loading: workspaceLoading });
 const QueueOperationsPanel = dynamic(() => import("@/components/QueueOperationsPanel"), { loading: workspaceLoading });
+const AncRegister = dynamic(() => import("@/components/AncRegister"), { loading: workspaceLoading });
 const FollowUpWorkstation = dynamic(() => import("@/components/FollowUpWorkstation"), { loading: workspaceLoading });
 const DiagnosticReviewWorkstation = dynamic(() => import("@/components/DiagnosticReviewWorkstation"), { loading: workspaceLoading });
 
@@ -160,6 +161,7 @@ type Screen =
   | "visit"
   | "triage"
   | "servicePoints"
+  | "ancRegister"
   | "consultation"
   | "diagnostics"
   | "diagnosticReviews"
@@ -268,6 +270,7 @@ export default function ClinicalApp() {
       visit: "Clinic check-in",
       triage: "Triage",
       servicePoints: "Service points",
+      ancRegister: "ANC register",
       consultation: "Consultation",
       diagnostics: "Laboratory",
       diagnosticReviews: "Diagnostic review work",
@@ -595,6 +598,7 @@ export default function ClinicalApp() {
           onReferral={reference => { setReferralFocus(reference); setFocusedVisitId(null); setContextVisitId(null); setNotice(""); setScreen("servicePoints"); }}
           onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }}
         />}
+        {screen === "ancRegister" && <AncRegister permissions={user.permissions} onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
         {screen === "surveillance" && <SurveillanceWorkstation permissions={user.permissions} />}
         {screen === "reports" && <ReportingWorkstation permissions={user.permissions} />}
         {screen === "security" && <MfaWorkstation enrolled={user.mfaEnrolled} required={false} onCompleted={async () => {

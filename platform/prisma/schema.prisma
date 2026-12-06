@@ -168,6 +168,7 @@ model Facility {
   exchangeSubmissions     ExchangeSubmission[]
   identityReconciliations PatientIdentityReconciliation[]
   ancAdmissionEvidence    AncAdmissionEvidence[]
+  pregnancyEpisodes       PregnancyEpisode[]
   visitCancellations      VisitCancellation[]
   visitDispositions       VisitDisposition[]
   shaContractProfile      ShaContractProfile?
@@ -372,6 +373,8 @@ model User {
   updatedAt                     DateTime                        @updatedAt
   createdDataSubjectRequests    DataSubjectRequest[]            @relation("DataSubjectRequestCreatedBy")
   updatedDataSubjectRequests    DataSubjectRequest[]            @relation("DataSubjectRequestUpdatedBy")
+  pregnancyEpisodesOpened       PregnancyEpisode[]              @relation("PregnancyEpisodeOpenedBy")
+  pregnancyEpisodesClosed       PregnancyEpisode[]              @relation("PregnancyEpisodeClosedBy")
 
   @@unique([facilityId, email])
 }
@@ -489,6 +492,7 @@ model Patient {
   relationshipsFrom         PatientRelationship[]           @relation("PatientRelationshipSource")
   relationshipsTo           PatientRelationship[]           @relation("PatientRelationshipTarget")
   problems                  PatientProblem[]
+  pregnancyEpisodes         PregnancyEpisode[]
   rightsRequests            PatientRightsRequest[]
   exchangeSubmissions       ExchangeSubmission[]
   identityReconciliations   PatientIdentityReconciliation[] @relation("IdentityReconciliationPatient")
@@ -676,6 +680,8 @@ model Visit {
   referrals             Referral[]
   aiGenerations         AiGeneration[]
   ancAdmissionEvidence  AncAdmissionEvidence?
+  ancContact            AncContact?
+  openedPregnancy       PregnancyEpisode?      @relation("PregnancyEpisodeOpenedVisit")
   cancellation          VisitCancellation?
   dispositionRecord     VisitDisposition?
   createdAt             DateTime               @default(now())
@@ -2291,4 +2297,51 @@ model InvoiceDiscount {
 
   @@index([invoiceId])
   @@index([facilityId, createdAt])
+}
+
+/// One pregnancy followed through ANC. Opened by the first ANC assessment saved for the
+/// patient while no episode is active; every later ANC visit is linked as a contact.
+/// Registration fields come from the opening visit's assessment only. At most one ACTIVE
+/// episode per patient (partial unique index PregnancyEpisode_one_active_key).
+model PregnancyEpisode {
+  id                    String       @id @default(uuid()) @db.Uuid
+  facilityId            String       @db.Uuid
+  patientId             String       @db.Uuid
+  status                String       @default("ACTIVE")
+  openedVisitId         String       @unique @db.Uuid
+  openedById            String       @db.Uuid
+  openedAt              DateTime     @default(now())
+  lastMenstrualPeriod   DateTime?    @db.Date
+  estimatedDeliveryDate DateTime     @db.Date
+  datingMethod          String?
+  gravida               Int
+  para                  Int
+  closedAt              DateTime?
+  closedById            String?      @db.Uuid
+  outcome               String?
+  outcomeDate           DateTime?    @db.Date
+  outcomeNote           String?
+  facility              Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient               Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  openedVisit           Visit        @relation("PregnancyEpisodeOpenedVisit", fields: [openedVisitId], references: [id], onDelete: Restrict)
+  openedBy              User         @relation("PregnancyEpisodeOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  closedBy              User?        @relation("PregnancyEpisodeClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  contacts              AncContact[]
+  updatedAt             DateTime     @updatedAt
+
+  @@index([facilityId, status, estimatedDeliveryDate])
+  @@index([patientId, status])
+}
+
+/// Links an ANC visit to its pregnancy episode. Contact numbers are derived (order of
+/// non-cancelled contact visits), never stored, so a cancelled visit cannot leave a gap.
+model AncContact {
+  id        String           @id @default(uuid()) @db.Uuid
+  episodeId String           @db.Uuid
+  visitId   String           @unique @db.Uuid
+  createdAt DateTime         @default(now())
+  episode   PregnancyEpisode @relation(fields: [episodeId], references: [id], onDelete: Restrict)
+  visit     Visit            @relation(fields: [visitId], references: [id], onDelete: Restrict)
+
+  @@index([episodeId])
 }

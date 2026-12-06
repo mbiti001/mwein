@@ -1,0 +1,13 @@
+/* ANC pregnancy record banner and register: calm blue, readable at 390 px. */
+.ancEpisodeBanner { display: grid; gap: 8px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 8px; background: #eff6ff; }
+.ancEpisodeBanner.closed { border-color: #e5e7eb; background: #f8fafc; }
+.ancEpisodeBanner dl { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; }
+.ancEpisodeBanner dl div { display: grid; gap: 2px; }
+.ancEpisodeBanner dt { font-size: 12px; color: var(--muted); }
+.ancEpisodeBanner dd { margin: 0; font-weight: 600; }
+.ancEpisodeBanner small { color: var(--muted); }
+.ancFlags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.ancFlag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0f2fe; color: #075985; }
+.ancFlag.danger { background: #fee2e2; color: #991b1b; }
+.ancFlag.warning { background: #fef3c7; color: #92400e; }
+.ancOutcomeForm textarea { width: 100%; min-height: 64px; }
