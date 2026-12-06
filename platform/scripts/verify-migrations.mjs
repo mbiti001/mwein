@@ -385,4 +385,34 @@ console.log("verified refill appointment clinic and single open appointment per 
   await rejects(`INSERT INTO "Allergy" ("patientId","substance") VALUES ($1,'Synthetic latex')`, [patient], 'active allergy while NKA');
   console.log("verified allergy history immutability, end evidence, allowed values and no-known-allergies consistency");
 }
+// A follow-up appointment links only to a signed consultation for the same patient and facility, and the link never moves.
+await db.exec(`
+  INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt")
+  VALUES ('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f001', '11111111-1111-4111-8111-111111111111', 'FOLLOW-UP-SMOKE', 'Synthetic Follow Up', 'synthetic follow up', 'FEMALE', CURRENT_TIMESTAMP);
+  INSERT INTO "Encounter" ("id", "visitId", "clinicianId", "status", "updatedAt")
+  VALUES ('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'DRAFT', CURRENT_TIMESTAMP),
+         ('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'SIGNED', CURRENT_TIMESTAMP);
+`);
+const followUpAppointment = (id, patient, encounter, hours) => `INSERT INTO "Appointment" ("id", "facilityId", "patientId", "scheduledAt", "clinic", "updatedAt", "sourceEncounterId") VALUES ('${id}', '11111111-1111-4111-8111-111111111111', '${patient}', CURRENT_TIMESTAMP + INTERVAL '${hours} hours', 'General', CURRENT_TIMESTAMP, ${encounter ? `'${encounter}'` : "NULL"})`;
+for (const statement of [
+  followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f010', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f002', 24),
+  followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f011', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f001', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 25),
+]) {
+  let rejected = false;
+  try { await db.exec(statement); } catch (error) { rejected = String(error).includes("follow-up source"); }
+  if (!rejected) throw new Error("Follow-up appointment accepted a draft or another patient's consultation");
+}
+await db.exec(followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 26));
+await db.exec(followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f013', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', null, 27));
+await db.exec(`UPDATE "Appointment" SET "status" = 'COMPLETED' WHERE "id" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012'`);
+for (const statement of [
+  `UPDATE "Appointment" SET "sourceEncounterId" = NULL WHERE "id" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012'`,
+  `UPDATE "Appointment" SET "patientId" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f001' WHERE "id" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012'`,
+  followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f014', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 28),
+]) {
+  let rejected = false;
+  try { await db.exec(statement); } catch { rejected = true; }
+  if (!rejected) throw new Error("Follow-up appointment link was moved, removed or duplicated");
+}
+console.log("verified follow-up appointment source consistency, single booking per plan and immutable link");
 await db.close();

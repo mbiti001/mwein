@@ -31,7 +31,7 @@ export async function GET() {
         orderBy: [{ followUpAt: "asc" }, { id: "asc" }], take: 101,
       }),
       db.encounter.findMany({
-        where: { visit: { facilityId: user.facilityId, status: { not: "CANCELLED" } }, status: "SIGNED", plan: { not: null }, signedAt: { gte: new Date(now.getTime() - 365 * 86400000) } },
+        where: { visit: { facilityId: user.facilityId, status: { not: "CANCELLED" } }, status: "SIGNED", plan: { not: null }, followUpAppointment: null, signedAt: { gte: new Date(now.getTime() - 365 * 86400000) } },
         select: { id: true, plan: true, signedAt: true, visit: visitSelection },
         orderBy: [{ signedAt: "desc" }, { id: "asc" }], take: 1001,
       }),
