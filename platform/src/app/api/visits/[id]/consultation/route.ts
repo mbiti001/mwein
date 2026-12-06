@@ -1,10 +1,13 @@
 import { directIssueConversion, prescriptionCalculation, readPrescribingDefaults } from "@/lib/prescribing-defaults";
+import { allergyStatusPrompt } from "@/lib/allergies";
 import { ensureServiceTask } from "@/lib/visit-handoff";
+import { prepaymentApplies } from "@/lib/prepayment";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { workflowTransaction } from "@/lib/workflow-transaction";
+import { duplicateChargeMessage } from "@/lib/single-charge";
 import { requirePermission } from "@/lib/auth";
 import { apiError, privateJson } from "@/lib/http";
 import { consultationRevision, consultationConflict, nextEncounterTime } from "@/lib/consultation-revision";
@@ -83,6 +86,7 @@ export async function POST(
             patient: { include: { allergies: { where: { active: true } } } },
             orders: { include: { laboratory: true, imaging: true, prescription: true, invoiceItems: true } },
             dispositionRecord: true,
+            coverages: { where: { active: true }, select: { id: true } },
           },
         });
         if (!visit)
@@ -420,6 +424,9 @@ export async function POST(
             await ensureServiceTask(tx, visit, "LABORATORY");
           if (input.data.imaging.length)
             await ensureServiceTask(tx, visit, "IMAGING");
+          // Cash patients pay before laboratory work: send them to the cashier now.
+          if (input.data.labs.length && prepaymentApplies(visit, visit.coverages.length))
+            await ensureServiceTask(tx, visit, "BILLING");
           await appendAudit(tx, {
             userId: user.id,
             action: "INVESTIGATIONS_SUBMITTED",
@@ -433,6 +440,8 @@ export async function POST(
         if (input.action === "SAVE_PRESCRIPTION") {
           const created: string[] = [];
           const warnings: string[] = [];
+          const allergyPrompt = allergyStatusPrompt(visit.patient.allergyStatus);
+          if (allergyPrompt) warnings.push(allergyPrompt);
           const now = new Date();
           const idempotent = await tx.prescription.findUnique({
             where: { idempotencyKey: input.data.idempotencyKey },
@@ -519,10 +528,20 @@ export async function POST(
               periodsOverlap(candidate.startDate, candidate.stopDate, startDate, stopDate) &&
               !(medicine.doseTiming !== "SCHEDULED" && candidate.doseTiming !== "SCHEDULED"),
             );
+            const eprescriptionFields = {
+              refillsAllowed: medicine.refillsAllowed,
+              earliestRefillDate: medicine.refillsAllowed ? medicine.earliestRefillDate ?? null : null,
+              refillValidUntil: medicine.refillsAllowed ? medicine.refillValidUntil ?? null : null,
+              refillIntervalDays: medicine.refillsAllowed ? medicine.refillIntervalDays ?? null : null,
+              substitutionAllowed: medicine.substitutionAllowed,
+              substitutionReason: medicine.substitutionAllowed ? null : medicine.substitutionReason ?? null,
+              additionalInstructionCodes: medicine.additionalInstructionCodes,
+            };
             const revised = prescriptionSnapshot({
               medicationConceptId, genericName: item.genericName, strength: item.strength, dosageForm: item.dosageForm,
               dose: medicine.dose, route: medicine.route, frequency: medicine.frequency, duration: medicine.duration,
               startDate, stopDate, quantity: medicine.quantity, instructions: medicine.instructions,
+              ...eprescriptionFields,
             });
             const editing = medicine.existingOrderId ? activeCandidates.find(candidate => candidate.order.id === medicine.existingOrderId && candidate.order.visitId === id) : undefined;
             if (medicine.existingOrderId && (!editing || editing.idempotencyKey !== medicine.expectedPrescriptionKey)) throw Object.assign(new Error("This prescription changed. Reload its saved details before editing."), { status: 409 });
@@ -557,10 +576,11 @@ export async function POST(
                 doseQuantity: medicine.doseQuantity ? new Prisma.Decimal(medicine.doseQuantity) : undefined, frequencyPerDay: medicine.frequencyPerDay, durationDays: medicine.durationDays, quantityConfirmed: medicine.quantityConfirmed,
                 startDate, stopDate, quantity: new Prisma.Decimal(medicine.quantity), instructions: medicine.instructions,
                 needsRefill: medicine.needsRefill, isPrn: medicine.isPrn, prnIndication: medicine.isPrn === undefined ? undefined : medicine.isPrn ? medicine.prnIndication : null, doseTiming: medicine.doseTiming, sequenceNote: medicine.sequenceNote,
+                ...eprescriptionFields,
                 encounterId: encounter.id, diagnosisId: primary?.id ?? null, idempotencyKey: lineSaveKey,
                 ...(sameVisit ? { visitMedicationKey: sameVisitMedicationKey(id, medicationConceptId) } : {}),
               } });
-              await tx.clinicalOrder.update({ where: { id: duplicate.order.id }, data: { orderedById: user.id, displayName: item.name, clinicalIndication: medicine.indication, status: input.data.submit ? "REQUESTED" : "DRAFT" } });
+              await tx.clinicalOrder.update({ where: { id: duplicate.order.id }, data: { orderedById: user.id, displayName: item.name, clinicalIndication: medicine.indication, priority: input.data.priority, status: input.data.submit ? "REQUESTED" : "DRAFT" } });
               if (duplicate.order.invoiceItems.length) {
                 const alreadyDispensed = Number(duplicate.dispensedQuantity || 0);
                 // Dispensed lines are financial history and must retain the medicine and tariff
@@ -579,6 +599,7 @@ export async function POST(
                 visitId: id,
                 orderedById: user.id,
                 type: "MEDICATION",
+                priority: input.data.priority,
                 status: input.data.submit ? "REQUESTED" : "DRAFT",
                 ...orderPriceSnapshot(item, now),
                 displayName: item.name,
@@ -607,6 +628,7 @@ export async function POST(
                     quantity: new Prisma.Decimal(medicine.quantity),
                     quantityConfirmed: medicine.quantityConfirmed,
                     instructions: medicine.instructions,
+                    ...eprescriptionFields,
                     encounterId: encounter.id,
                     diagnosisId: primary?.id ?? null,
                     idempotencyKey: lineSaveKey,
@@ -626,6 +648,9 @@ export async function POST(
             const allergy = visit.patient.allergies.find(record => normalizeMedicationConcept(record.substance).includes(medicationConceptId) || medicationConceptId.includes(normalizeMedicationConcept(record.substance)));
             if (allergy) warnings.push(`Allergy warning: ${item.genericName} may match recorded allergy ${allergy.substance}.`);
           }
+          // Cash patients pay before medicines are supplied: send them to the cashier now.
+          if (input.data.submit && prepaymentApplies(visit, visit.coverages.length))
+            await ensureServiceTask(tx, visit, "BILLING");
           await appendAudit(tx, {
             userId: user.id,
             sessionId: user.sessionId,
@@ -724,6 +749,8 @@ export async function POST(
       if (target.includes("visitMedicationKey"))
         return NextResponse.json({ error: "This medicine is already prescribed in this visit. Edit the existing prescription instead." }, { status: 409 });
     }
+    const duplicateCharge = duplicateChargeMessage(error);
+    if (duplicateCharge) return privateJson({ error: duplicateCharge }, { status: 409 });
     return apiError(error);
   }
 }

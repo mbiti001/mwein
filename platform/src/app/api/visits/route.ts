@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { REFILL_CLINIC } from "@/lib/refills";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -12,6 +13,7 @@ import { appointmentClinics } from "@/lib/appointments";
 import { assessAncAdmission } from "@/lib/clinic-admission";
 import { visitAccessProfile, visitOrderTypes } from "@/lib/visit-access";
 import { orderCharge } from "@/lib/order-charges";
+import { dueBeforeService, pendingMedicineEstimate, prepaymentApplies } from "@/lib/prepayment";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
 import { verifiedResultWhere } from "@/lib/verified-results";
 import { coverageInputSchema } from "@/lib/payer-coverage";
@@ -154,7 +156,26 @@ export async function GET() {
         a.arrivedAt.getTime() - b.arrivedAt.getTime(),
     );
     await recordClinicalAccess(user, "VISIT_WORKLIST", visits.map(({ id }) => ({ type: "Visit", id })));
-    return NextResponse.json({ visits: visits.map(visit => ({ ...visit, ...("orders" in visit ? { orders: visit.orders?.map(order => ({ ...order, charge: orderCharge(order), invoiceItems: undefined })) } : {}) })) }, { headers: { "Cache-Control": "private, no-store" } });
+    // Cashiers see what a cash patient must pay before laboratory or pharmacy service,
+    // including the quoted value of prescribed medicine not yet supplied.
+    const prepayments = new Map<string, { dueBeforeService: number; medicineAdvance: number }>();
+    if (access.billing && visits.length) {
+      const scope = await db.visit.findMany({
+        where: { id: { in: visits.map(visit => visit.id) }, facilityId: user.facilityId },
+        select: {
+          id: true, priority: true, visitType: true, clinic: true,
+          coverages: { where: { active: true }, select: { id: true } },
+          invoice: { select: { items: { select: { serviceCode: true, quantity: true, unitPrice: true } }, payments: { where: { status: "CONFIRMED" }, select: { amount: true } } } },
+          orders: { where: { type: "MEDICATION" }, select: { status: true, quotedUnitPrice: true, prescription: { select: { quantity: true, dispensedQuantity: true } } } },
+        },
+      });
+      for (const visit of scope) {
+        if (!visit.invoice || !prepaymentApplies(visit, visit.coverages.length)) continue;
+        const paid = visit.invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+        prepayments.set(visit.id, { dueBeforeService: dueBeforeService({ lines: visit.invoice.items, paid, pendingMedicines: visit.orders }), medicineAdvance: pendingMedicineEstimate(visit.orders) });
+      }
+    }
+    return NextResponse.json({ visits: visits.map(visit => ({ ...visit, ...(prepayments.has(visit.id) ? { prepayment: prepayments.get(visit.id) } : {}), ...("orders" in visit ? { orders: visit.orders?.map(order => ({ ...order, charge: orderCharge(order), invoiceItems: undefined })) } : {}) })) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return apiError(error);
   }
@@ -260,6 +281,8 @@ export async function POST(request: Request) {
           },
         });
         const directWalkIn = clinic === "Walk-in";
+        // Refill-only visits go straight to pharmacy; pharmacy sends them to a clinician if a refill is refused.
+        const refillOnly = clinic === REFILL_CLINIC;
         const visit = await tx.visit.create({
           data: {
             facilityId: user.facilityId,
@@ -276,11 +299,11 @@ export async function POST(request: Request) {
             clinic,
             visitType: appointment ? "APPOINTMENT" : input.visitType,
             priority: input.priority,
-            status: directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",
+            status: refillOnly ? "AWAITING_PHARMACY" : directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",
             reason: "Clinical complaint deferred to private consultation",
             queues: {
               create: {
-                servicePoint: directWalkIn ? "CONSULTATION" : "TRIAGE",
+                servicePoint: refillOnly ? "PHARMACY" : directWalkIn ? "CONSULTATION" : "TRIAGE",
                 priority: input.priority,
                 status: "WAITING",
               },

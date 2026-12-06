@@ -68,3 +68,38 @@ export async function verifyPatientJourney({ pg, api, requestWithCookie, session
   assert(audit.rows.length===2 && audit.rows.every(row=>row.count===1),'Retry duplicated a final transition audit');
   steps.push('verify full parallel-service journey, stale discharge rejection, audit rollback, unpaid closure and exact retry recovery');
 }
+
+// Parallel diagnostic verification on one visit must always converge: no aborted
+// request, one consultation task, and the visit handed back to the clinician once.
+export async function verifyConcurrentResultHandoff({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps, iterations = 20 }) {
+  const runs = Array.from({ length: iterations }, async (_, index) => {
+    const id = randomUUID(), patientId = randomUUID(), suffix = `${index}-${id.slice(0, 8)}`;
+    await pg.query(`INSERT INTO "Patient" (id,"facilityId","patientNumber","fullName","normalizedName","sexAtBirth","estimatedAgeYears","updatedAt") VALUES ($1,$2,$3,$4,$4,'FEMALE',30,now())`, [patientId, facility.id, `E2E-PARALLEL-${suffix}`, `Synthetic parallel results ${suffix}`]);
+    await pg.query(`INSERT INTO "Visit" (id,"facilityId","patientId","visitNumber",clinic,"visitType",status,reason,"updatedAt") VALUES ($1,$2,$3,$4,'Outpatient','WALK_IN','AWAITING_RESULTS','Synthetic concurrent results',now())`, [id, facility.id, patientId, `E2E-PARALLEL-${suffix}`]);
+    await pg.query(`INSERT INTO "Encounter" (id,"visitId","clinicianId",status,"updatedAt") VALUES ($1,$2,$3,'DRAFT',now())`, [randomUUID(), id, admin.id]);
+    const orders = {};
+    for (const type of ['LABORATORY', 'LABORATORY', 'IMAGING']) {
+      const orderId = randomUUID();
+      await pg.query(`INSERT INTO "ClinicalOrder" (id,"visitId","orderedById",type,status,"displayName") VALUES ($1,$2,$3,$4,'REQUESTED',$5)`, [orderId, id, admin.id, type, `Synthetic ${type}`]);
+      // Two different tests: one visit may not hold the same outstanding test twice.
+      if (type === 'LABORATORY') await pg.query(`INSERT INTO "LaboratoryOrder" (id,"orderId","testCode","specimenType","specimenStatus") VALUES ($1,$2,$3,'Blood','ACCEPTED')`, [randomUUID(), orderId, `JOURNEY-TEST-${(orders.LABORATORY?.length ?? 0) + 1}`]);
+      else await pg.query(`INSERT INTO "ImagingOrder" (id,"orderId","examinationCode",modality) VALUES ($1,$2,'JOURNEY-IMAGE','XRAY')`, [randomUUID(), orderId]);
+      (orders[type] ||= []).push(orderId);
+    }
+    for (const point of ['LABORATORY', 'IMAGING']) await pg.query(`INSERT INTO "QueueEntry" (id,"visitId","servicePoint",priority) VALUES ($1,$2,$3,'ROUTINE')`, [randomUUID(), id, point]);
+    return { id, orders };
+  });
+  const visits = await Promise.all(runs);
+  const requests = visits.flatMap(({ orders }) => [
+    ...orders.LABORATORY.map(order => requestWithCookie(`/api/orders/${order}/laboratory-result`, sessionCookie, { method: 'POST', body: JSON.stringify({ action: 'VERIFY', items: [{ analyte: 'Synthetic', value: 'Normal' }] }) })),
+    requestWithCookie(`/api/orders/${orders.IMAGING[0]}/imaging-result`, sessionCookie, { method: 'POST', body: JSON.stringify({ action: 'VERIFY', findings: 'Synthetic normal findings', conclusion: 'Synthetic completed report' }) }),
+  ]);
+  const results = await Promise.all(requests);
+  const failed = results.filter(result => !result.response.ok);
+  assert(failed.length === 0, `${failed.length} of ${results.length} parallel result verifications failed: ${JSON.stringify(failed.slice(0, 3).map(result => [result.response.status, result.body]))}`);
+  for (const { id } of visits) {
+    const state = (await pg.query(`SELECT status,(SELECT count(*)::int FROM "QueueEntry" q WHERE q."visitId"=v.id AND q.status IN ('WAITING','CALLED','IN_PROGRESS') AND q."servicePoint"='CONSULTATION') AS consultation,(SELECT count(*)::int FROM "QueueEntry" q WHERE q."visitId"=v.id AND q.status IN ('WAITING','CALLED','IN_PROGRESS') AND q."servicePoint" IN ('LABORATORY','IMAGING')) AS diagnostics FROM "Visit" v WHERE v.id=$1`, [id])).rows[0];
+    assert(state.status === 'AWAITING_CLINICIAN' && state.consultation === 1 && state.diagnostics === 0, `Parallel results left visit in ${JSON.stringify(state)}`);
+  }
+  steps.push(`verify ${results.length} parallel diagnostic verifications across ${iterations} visits converge to one consultation handoff each`);
+}

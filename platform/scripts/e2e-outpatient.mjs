@@ -183,7 +183,7 @@ try {
   await run(process.execPath, ["scripts/bootstrap.mjs"], commonEnvironment);
   steps.push("bootstrap facility, roles, administrator and catalogue");
 
-  const facility = (await pg.query(`SELECT "id" FROM "Facility" WHERE "code" = 'MMS'`)).rows[0];
+  const facility = (await pg.query(`SELECT "id", "code" FROM "Facility" WHERE "code" = 'MMS'`)).rows[0];
   const admin = (await pg.query(`SELECT "id", "passwordHash" FROM "User" WHERE "facilityId" = $1 AND "email" = 'admin@mwein.local'`, [facility.id])).rows[0];
   const otherFacilityId = randomUUID();
   const receptionUserId = randomUUID();
@@ -682,6 +682,7 @@ try {
         generalExamination: "Well appearing and clinically stable.",
         systemicExamination: "Neurological examination grossly normal.",
         plan: "Supportive care, safety-net advice and referral record.",
+        followUpDate: new Date(Date.now() + 7 * 86400000).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }),
         disposition: "OUTPATIENT",
       },
     }),
@@ -727,7 +728,7 @@ try {
     body: JSON.stringify({ status: "SENT" }),
   });
 
-  await api("submit prescription", `/api/visits/${visit.id}/consultation`, {
+  const submittedPrescription = await api("submit prescription", `/api/visits/${visit.id}/consultation`, {
     method: "POST",
     body: JSON.stringify({
       action: "SAVE_PRESCRIPTION",
@@ -750,12 +751,15 @@ try {
             quantityConfirmed: true,
             instructions: "Take one tablet twice daily after food for five days.",
             doseTiming: "SCHEDULED",
+            refillsAllowed: 1,
           },
         ],
       },
     }),
   });
 
+  assert(submittedPrescription.body.warnings.some(warning => warning.startsWith("Allergy history has not been recorded")), "Prescribing for a patient without an allergy history did not prompt the prescriber");
+  steps.push("prompt the prescriber when the allergy history has never been taken");
   const signSnapshot = await api("read consultation revision before signing", `/api/visits/${visit.id}/consultation`);
   const signEncounter = signSnapshot.body.visit.encounters[0];
   const signRevision = `${signEncounter.id}:${signEncounter.updatedAt}`;
@@ -811,6 +815,35 @@ try {
   assert(dispensingPlan.body.available === 100, "Seeded stock was not available to dispense");
   assert(dispensingPlan.body.allocation?.[0]?.batchNumber === "E2E-PARA-001", "FEFO did not select the expected batch");
 
+  // Owner rule: a cash patient pays before pharmacy supplies medicine (emergencies exempt).
+  const unpaidSupply = await requestWithCookie(`/api/orders/${medicationOrder.id}/dispense`, sessionCookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 4, counsellingCompleted: true, notes: "Attempt before payment." }) });
+  assert(unpaidSupply.response.status === 402 && /send the patient to the cashier/.test(unpaidSupply.body.reason || unpaidSupply.body.error), `Pharmacy supplied an unpaid cash prescription: ${unpaidSupply.response.status}`);
+  const cashierQueue = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [visit.id])).rows[0].count;
+  assert(cashierQueue === 1, "Submitting a cash prescription did not send the patient to the cashier");
+  steps.push("refuse unpaid cash medicine supply and route the patient to the cashier");
+  const cashierShift = await api("open cashier shift", "/api/billing/shifts", { method: "POST", body: JSON.stringify({ action: "OPEN", openingFloat: 1000 }) });
+
+  const paymentKey = randomUUID();
+  const paymentRequest = {
+    method: "POST",
+    body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
+  };
+  const payment = await verifyFinancialAbort({ pg, databaseKind: databaseBackend.kind, action: "PAYMENT_RECEIVED", facilityId: facility.id, actorId: admin.id, entityId: invoice.id, successStatus: 201, assert, steps,
+    request: () => requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, paymentRequest) });
+  const paymentReplay = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
+    method: "POST", body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
+  });
+  assert(paymentReplay.response.status === 200 && paymentReplay.body.payment.id === payment.body.payment.id, "Cash retry created a second receipt or failed to replay");
+  const paymentConflict = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
+    method: "POST", body: JSON.stringify({ method: "CASH", amount: 549, idempotencyKey: paymentKey }),
+  });
+  assert(paymentConflict.response.status === 409, "Payment replay key accepted changed details");
+  steps.push("verify payment replay and reject changed payment details");
+  assert(payment.body.visitCompleted === false, "Payment bypassed clinician discharge");
+  assert(payment.body.balance === 0, "Invoice retained a balance after full payment");
+  const releasedCashierQueue = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [visit.id])).rows[0].count;
+  assert(releasedCashierQueue === 0, "Advance payment did not return the patient from the cashier to pharmacy");
+  steps.push("collect cash for prescribed medicine before supply and return the patient to pharmacy");
   const dispensingPath = `/api/orders/${medicationOrder.id}/dispense`;
   const partialRequest = { action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 4, counsellingCompleted: true, notes: "Synthetic partial supply counselling recorded." };
   const concurrentSupply = await Promise.all([1, 2].map(() => requestWithCookie(dispensingPath, sessionCookie, { method: "POST", body: JSON.stringify(partialRequest) })));
@@ -847,6 +880,7 @@ try {
   const dispensation = await verifyFinancialAbort({ pg, databaseKind: databaseBackend.kind, action: "MEDICATION_DISPENSED", facilityId: facility.id, actorId: admin.id, entityId: medicationOrder.id, successStatus: 200, assert, steps,
     request: () => requestWithCookie(dispensingPath, sessionCookie, finalSupplyRequest) });
   assert(dispensation.body.dispenseStatus === "DISPENSED", "Medicine was not fully dispensed");
+  assert(JSON.stringify(dispensation.body.refill) === JSON.stringify({ refillNumber: null, refillsAllowed: 1, remaining: 1 }), `Dispensing label refill state was wrong after the original supply (${JSON.stringify(dispensation.body.refill)})`);
 
   const forecast = await api("generate stock forecast and reorder worklist", "/api/inventory/forecast?days=90");
   assert(forecast.body.forecasts.some(item => item.code === "PARACETAMOL_500" && item.consumed === 10), "Stock forecast omitted recorded medicine consumption");
@@ -867,26 +901,6 @@ try {
   assert(shaPreflight.body.preflight.draftReady === true, "Complete SHA draft preparation was not ready to save");
   assert(shaPreflight.body.preflight.submissionReady === false && shaPreflight.body.preflight.externalHoldCount === 2, "Unsigned contract and unavailable gateway did not keep SHA submission on external hold");
 
-  const cashierShift = await api("open cashier shift", "/api/billing/shifts", { method: "POST", body: JSON.stringify({ action: "OPEN", openingFloat: 1000 }) });
-
-  const paymentKey = randomUUID();
-  const paymentRequest = {
-    method: "POST",
-    body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
-  };
-  const payment = await verifyFinancialAbort({ pg, databaseKind: databaseBackend.kind, action: "PAYMENT_RECEIVED", facilityId: facility.id, actorId: admin.id, entityId: invoice.id, successStatus: 201, assert, steps,
-    request: () => requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, paymentRequest) });
-  const paymentReplay = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
-    method: "POST", body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
-  });
-  assert(paymentReplay.response.status === 200 && paymentReplay.body.payment.id === payment.body.payment.id, "Cash retry created a second receipt or failed to replay");
-  const paymentConflict = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
-    method: "POST", body: JSON.stringify({ method: "CASH", amount: 549, idempotencyKey: paymentKey }),
-  });
-  assert(paymentConflict.response.status === 409, "Payment replay key accepted changed details");
-  steps.push("verify payment replay and reject changed payment details");
-  assert(payment.body.visitCompleted === false, "Payment bypassed clinician discharge");
-  assert(payment.body.balance === 0, "Invoice retained a balance after full payment");
   const dischargeDenied = await requestWithCookie(`/api/visits/${visit.id}/discharge`, mmsReception.cookie, { method: "POST", body: JSON.stringify({ outcome: "OUTPATIENT", details: "Test discharge attempted by reception" }) });
   assert(dischargeDenied.response.status === 403, "Reception could perform clinical discharge");
   const foreignDischarge = await requestWithCookie(`/api/visits/${visit.id}/discharge`, otherReception.cookie, { method: "POST", body: JSON.stringify({ outcome: "OUTPATIENT", details: "Test cross-facility closure attempt" }) });
@@ -909,6 +923,20 @@ try {
   assert(operationsReport.body.departments.cashiers.some(item => item.cashier === "Mwein System Administrator" && item.confirmed > 0), "Cashier payment attribution was missing from operational reporting");
   const followUps = await api("load recall and follow-up worklists", "/api/follow-ups");
   assert(followUps.body.worklists.appointments.some(item => item.id === appointmentId), "Missed appointment was absent from the recall worklist");
+  // A clinician's signed review date becomes one booked appointment, then leaves the unbooked list.
+  const plannedFollowUp = followUps.body.worklists.clinical.find(item => item.visitId === visit.id);
+  assert(plannedFollowUp, "The signed consultation's review date was absent from clinical follow-ups");
+  const followUpBody = scheduledAt => JSON.stringify({ patientId: patient.id, sourceEncounterId: plannedFollowUp.id, clinic: "Outpatient", scheduledAt });
+  const followUpTime = new Date(new Date(plannedFollowUp.followUpAt).getTime() + 9 * 3600000).toISOString();
+  const otherPatientFollowUp = await requestWithCookie("/api/appointments", sessionCookie, { method: "POST", body: JSON.stringify({ patientId: (await pg.query(`SELECT "id" FROM "Patient" WHERE "id" <> $1 AND "active" LIMIT 1`, [patient.id])).rows[0].id, sourceEncounterId: plannedFollowUp.id, clinic: "Outpatient", scheduledAt: followUpTime }) });
+  assert(otherPatientFollowUp.response.status === 404, `Another patient's appointment linked this follow-up plan: ${otherPatientFollowUp.response.status}`);
+  const bookedFollowUp = await api("book clinical follow-up from the signed plan", "/api/appointments", { method: "POST", body: followUpBody(followUpTime) });
+  const secondFollowUp = await requestWithCookie("/api/appointments", sessionCookie, { method: "POST", body: followUpBody(new Date(new Date(followUpTime).getTime() + 3600000).toISOString()) });
+  assert(secondFollowUp.response.status === 409, `The same follow-up plan was booked twice: ${secondFollowUp.response.status}`);
+  const followUpsAfterBooking = await api("confirm booked follow-up leaves the unbooked list", "/api/follow-ups");
+  assert(!followUpsAfterBooking.body.worklists.clinical.some(item => item.id === plannedFollowUp.id), "A booked clinical follow-up was still listed as unbooked");
+  const followUpLink = (await pg.query(`SELECT a."sourceEncounterId", (SELECT COUNT(*)::int FROM "AuditEvent" e WHERE e."entityId" = a."id"::text AND e."action" = 'FOLLOW_UP_APPOINTMENT_BOOKED') AS audits FROM "Appointment" a WHERE a."id" = $1`, [bookedFollowUp.body.appointment.id])).rows[0];
+  assert(followUpLink.sourceEncounterId === plannedFollowUp.id && followUpLink.audits === 1, "The follow-up booking was not linked to its plan or not audited");
   const dataQuality = await api("scan facility data quality", "/api/admin/data-quality");
   assert(typeof dataQuality.body.summary.incompleteVisits === "number", "Data-quality workbench did not return operational issue counts");
 
@@ -939,6 +967,146 @@ try {
   assert(state.safetyAssessments === 1, "Approved medication safety assessment was not persisted");
   assert(state.inventoryJournals === 2, "Partial and final dispensing accounting journals were not posted exactly once");
   steps.push("verify final clinical, referral, stock, accounting, billing and closure state");
+
+  // Pharmacy refill against the prescriber's single authorised refill.
+  const refillCheckIn = await api("check in a medicine-refill visit", "/api/visits", {
+    method: "POST",
+    body: JSON.stringify({ patientId: patient.id, clinic: "Medicine refill", priority: "ROUTINE", visitType: "WALK_IN" }),
+  });
+  const refillVisit = refillCheckIn.body.visit;
+  const refillQueue = (await pg.query(`SELECT v."status", q."servicePoint" FROM "Visit" v JOIN "QueueEntry" q ON q."visitId" = v."id" WHERE v."id" = $1`, [refillVisit.id])).rows;
+  assert(refillQueue.length === 1 && refillQueue[0].status === "AWAITING_PHARMACY" && refillQueue[0].servicePoint === "PHARMACY", "Refill check-in did not go straight to pharmacy");
+  const refillsPath = `/api/visits/${refillVisit.id}/refills`;
+  const refillList = await requestWithCookie(refillsPath, pharmacyStaff.cookie);
+  const paracetamolRefill = refillList.body.refills?.find(item => item.medicine === medicationOrder.displayName);
+  assert(refillList.response.ok && paracetamolRefill?.eligible === true && paracetamolRefill.used === 0 && paracetamolRefill.remaining === 1, "Authorised refill was not offered to pharmacy");
+  const receptionRefills = await requestWithCookie(refillsPath, mmsReception.cookie);
+  assert(receptionRefills.response.status === 403, "Reception could list refills");
+  const refillRequest = { prescriptionId: paracetamolRefill.prescriptionId, idempotencyKey: randomUUID() };
+  const issuedRefills = await Promise.all([1, 2].map(() => requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify(refillRequest) })));
+  assert(issuedRefills.every(item => item.response.status === 200) && new Set(issuedRefills.map(item => item.body.orderId)).size === 1, "Concurrent refill retries did not resolve to one refill");
+  const secondRefill = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ ...refillRequest, idempotencyKey: randomUUID() }) });
+  assert(secondRefill.response.status === 409, "A second refill was issued while the first was waiting");
+  const refillOrderId = issuedRefills[0].body.orderId;
+  const refillRow = (await pg.query(`SELECT p."refillNumber", p."refillOfId", p."refillsAllowed", p."quantity"::float AS quantity, o."orderedById", o."status" FROM "Prescription" p JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."id" = $1`, [refillOrderId])).rows[0];
+  assert(refillRow.refillNumber === 1 && refillRow.refillOfId === paracetamolRefill.prescriptionId && refillRow.refillsAllowed === 0 && refillRow.quantity === 10 && refillRow.status === "REQUESTED", "Refill order did not copy the authorised prescription");
+  // Cash patients pay for a refill before pharmacy supplies it (owner rule); issuing the refill sends them to the cashier.
+  const unpaidRefill = await requestWithCookie(`/api/orders/${refillOrderId}/dispense`, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 10, counsellingCompleted: true, notes: "Attempt before payment." }) });
+  assert(unpaidRefill.response.status === 402 && /send the patient to the cashier/.test(unpaidRefill.body.reason || unpaidRefill.body.error), `Pharmacy supplied an unpaid cash refill: ${unpaidRefill.response.status}`);
+  const refillCashier = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [refillVisit.id])).rows[0].count;
+  assert(refillCashier === 1, "Issuing a cash refill did not send the patient to the cashier");
+  const refillDue = (await pg.query(
+    `SELECT i."id", (SELECT COALESCE(SUM(ii."quantity" * ii."unitPrice"), 0) FROM "InvoiceItem" ii WHERE ii."invoiceId" = i."id" AND (ii."serviceCode" LIKE 'CONSULT-%' OR ii."serviceCode" LIKE 'LAB-%' OR ii."serviceCode" LIKE 'MED-%'))
+        + (SELECT COALESCE(SUM(o."quotedUnitPrice" * p."quantity"), 0) FROM "ClinicalOrder" o JOIN "Prescription" p ON p."orderId" = o."id" WHERE o."id" = $2) AS due
+     FROM "Invoice" i WHERE i."visitId" = $1`, [refillVisit.id, refillOrderId])).rows[0];
+  const refillPayment = await requestWithCookie(`/api/invoices/${refillDue.id}/payments`, sessionCookie, { method: "POST", body: JSON.stringify({ method: "MPESA", amount: Number(refillDue.due), externalReference: "E2E-REFILL-PAY", idempotencyKey: randomUUID() }) });
+  assert(refillPayment.response.status === 201, `Refill advance payment failed: ${refillPayment.response.status} ${JSON.stringify(refillPayment.body)}`);
+  const refillCashierAfter = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [refillVisit.id])).rows[0].count;
+  assert(refillCashierAfter === 0, "Refill payment did not return the patient from the cashier to pharmacy");
+  steps.push("refuse an unpaid cash refill, collect payment and return the patient to pharmacy");
+  const refillSupply = await requestWithCookie(`/api/orders/${refillOrderId}/dispense`, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 10, counsellingCompleted: true, notes: "Synthetic refill counselling recorded." }) });
+  assert(refillSupply.response.ok && refillSupply.body.dispenseStatus === "DISPENSED", "Refill was not supplied through normal dispensing");
+  assert(JSON.stringify(refillSupply.body.refill) === JSON.stringify({ refillNumber: 1, refillsAllowed: 1, remaining: 0 }), `Dispensing label refill state was wrong after the refill (${JSON.stringify(refillSupply.body.refill)})`);
+  steps.push("return the refill state for the dispensing label after the original supply and after the last refill");
+  const afterRefill = (await pg.query(`SELECT v."status", (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'BILLING' AND q."status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')) AS billing, (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'CONSULTATION') AS consultation, (SELECT COUNT(*)::int FROM "InvoiceItem" line JOIN "Invoice" i ON i."id" = line."invoiceId" WHERE i."visitId" = v."id" AND line."orderId" = $2) AS charges FROM "Visit" v WHERE v."id" = $1`, [refillVisit.id, refillOrderId])).rows[0];
+  assert(afterRefill.status === "AWAITING_PAYMENT" && afterRefill.billing === 1 && afterRefill.consultation === 0 && afterRefill.charges === 1, `Refill visit did not go from pharmacy to billing (${JSON.stringify(afterRefill)})`);
+  const usedUp = await requestWithCookie(refillsPath, pharmacyStaff.cookie);
+  const usedUpRow = usedUp.body.refills.find(item => item.prescriptionId === paracetamolRefill.prescriptionId);
+  assert(usedUpRow.eligible === false && usedUpRow.used === 1 && /All authorised refills/.test(usedUpRow.reason), "Used-up refill was still offered");
+  const refillAudit = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'PRESCRIPTION_REFILL_ISSUED' AND "entityId" = $1`, [refillOrderId])).rows[0].count;
+  assert(refillAudit === 1, "Refill issue was not audited exactly once");
+  // Minimum gap and expiry: give the original a second refill with limits, then ask again on the same visit.
+  const original = paracetamolRefill.prescriptionId;
+  await pg.query(`UPDATE "Prescription" SET "refillsAllowed" = 2, "refillIntervalDays" = 28 WHERE "id" = $1`, [original]);
+  const tooSoon = (await requestWithCookie(refillsPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  const kenyaToday = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
+  const gapEnd = new Date(`${kenyaToday}T00:00:00Z`); gapEnd.setUTCDate(gapEnd.getUTCDate() + 28);
+  assert(tooSoon.eligible === false && tooSoon.nextRefillFrom === gapEnd.toISOString().slice(0, 10) && /Too soon/.test(tooSoon.reason), `Minimum refill gap was not applied (${JSON.stringify(tooSoon)})`);
+  const gapIssue = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, idempotencyKey: randomUUID() }) });
+  assert(gapIssue.response.status === 409, "A refill was issued inside the minimum gap");
+  // Book the next refill appointment from pharmacy inside the allowed window, then prepare its reminder.
+  const bookingPath = `/api/visits/${refillVisit.id}/refill-appointments`;
+  const booking = (await requestWithCookie(bookingPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  assert(booking?.window.bookable && booking.window.from === tooSoon.nextRefillFrom && booking.booked === null, `Refill booking window did not follow the minimum gap (${JSON.stringify(booking)})`);
+  const early = await requestWithCookie(bookingPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: kenyaToday }) });
+  assert(early.response.status === 422, "A refill appointment was booked inside the minimum gap");
+  const booked = await requestWithCookie(bookingPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: booking.window.from }) });
+  assert(booked.response.status === 201 && booked.body.appointment.clinic === "Medicine refill" && booked.body.appointment.refillPrescriptionId === original && !/paracetamol/i.test(booked.body.appointment.notes || ""), `Refill appointment was not booked (${JSON.stringify(booked.body)})`);
+  const twice = await requestWithCookie(bookingPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: booking.window.to }) });
+  assert(twice.response.status === 409, "A second open refill appointment was booked");
+  const deniedBooking = await requestWithCookie(bookingPath, mmsReception.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: booking.window.from }) });
+  assert(deniedBooking.response.status === 403, "Reception booked a refill from the pharmacy endpoint");
+  const refillAppointmentId = booked.body.appointment.id;
+  const badMove = await requestWithCookie(`/api/appointments/${refillAppointmentId}/status`, sessionCookie, { method: "PATCH", body: JSON.stringify({ action: "RESCHEDULE", scheduledAt: new Date(Date.now() + 2 * 86400000).toISOString(), reason: "Synthetic early reschedule attempt" }) });
+  assert(badMove.response.status === 422, "A refill appointment was moved inside the minimum gap");
+  const otherClinic = await requestWithCookie(`/api/appointments/${refillAppointmentId}/status`, sessionCookie, { method: "PATCH", body: JSON.stringify({ action: "RESCHEDULE", scheduledAt: booked.body.appointment.scheduledAt, clinic: "Outpatient", reason: "Synthetic clinic change attempt" }) });
+  assert(otherClinic.response.status === 422, "A refill appointment was moved to another clinic");
+  await pg.query(`INSERT INTO "Consent" ("id", "patientId", "type", "granted", "recordedById") VALUES (gen_random_uuid(), $1, 'MESSAGING', true, $2)`, [patient.id, admin.id]);
+  const refillReminderResult = await api("prepare medicine refill reminder", `/api/appointments/${refillAppointmentId}/reminder`, { method: "POST" });
+  assert(/medicine refill is due at/.test(refillReminderResult.body.message) && !/paracetamol|tablet/i.test(refillReminderResult.body.message), "Refill reminder text was wrong or named the medicine");
+  const bookedView = (await requestWithCookie(bookingPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  assert(bookedView.booked?.id === refillAppointmentId && bookedView.booked.reminderPrepared === true, "Pharmacy did not see the booked refill and its reminder");
+  await pg.query(`UPDATE "Appointment" SET "status" = 'CANCELLED' WHERE "id" = $1`, [refillAppointmentId]);
+  await pg.query(`UPDATE "Consent" SET "withdrawnAt" = CURRENT_TIMESTAMP WHERE "patientId" = $1 AND type = 'MESSAGING' AND "withdrawnAt" IS NULL`, [patient.id]);
+  steps.push("book the next refill appointment from pharmacy inside the refill limits, block early or duplicate bookings and moves, and prepare a reminder that does not name the medicine");
+  await pg.query(`UPDATE "Prescription" SET "refillIntervalDays" = NULL, "startDate" = CURRENT_DATE - 2, "refillValidUntil" = CURRENT_DATE - 2 WHERE "id" = $1`, [original]);
+  const expired = (await requestWithCookie(refillsPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  assert(expired.eligible === false && /Refills expired on/.test(expired.reason), `Expired refills were still offered (${JSON.stringify(expired)})`);
+  const expiredIssue = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, idempotencyKey: randomUUID() }) });
+  assert(expiredIssue.response.status === 409, "A refill was issued after expiry");
+  steps.push("refuse refills inside the prescriber's minimum gap and after refill expiry");
+  // Read-only refill history for the patient, from any pharmacy visit.
+  const historyPath = `/api/visits/${refillVisit.id}/refill-history`;
+  const pharmacyUserId = (await pg.query(`SELECT "id" FROM "User" WHERE "email" = 'pharmacy@example.test'`)).rows[0].id;
+  const disclosuresBefore = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'SENSITIVE_DATA_ACCESSED' AND "reason" = 'DISPENSING_DETAILS' AND "userId" = $1`, [pharmacyUserId])).rows[0].count;
+  const history = await requestWithCookie(historyPath, pharmacyStaff.cookie);
+  const historyRow = history.body.prescriptions?.find(item => item.prescriptionId === original);
+  assert(history.response.ok && historyRow?.state === "Expired" && historyRow.used === 1 && historyRow.remaining === 1 && historyRow.refillsAllowed === 2, `Refill history summary was wrong (${JSON.stringify(historyRow)})`);
+  assert(historyRow.supplies.length === 2 && historyRow.supplies[0].label === "Original supply" && historyRow.supplies[0].status === "SUPPLIED"
+    && historyRow.supplies[1].label === "Refill 1" && historyRow.supplies[1].status === "SUPPLIED" && historyRow.supplies[1].dispensedQuantity === 10
+    && historyRow.supplies[1].visitNumber === refillVisit.visitNumber && historyRow.supplies[1].dispensedBy, `Refill history supplies were wrong (${JSON.stringify(historyRow.supplies)})`);
+  assert(historyRow.appointments.some(item => item.status === "CANCELLED"), "Refill history did not show the refill appointment");
+  const disclosuresAfter = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'SENSITIVE_DATA_ACCESSED' AND "reason" = 'DISPENSING_DETAILS' AND "userId" = $1`, [pharmacyUserId])).rows[0].count;
+  assert(disclosuresAfter === disclosuresBefore + 1, "Viewing refill history was not recorded as a disclosure");
+  assert((await requestWithCookie(historyPath, mmsReception.cookie)).response.status === 403, "Reception could read refill history");
+  const historyRefillCount = (await pg.query(`SELECT COUNT(*)::int AS count FROM "Prescription" WHERE "refillOfId" = $1`, [original])).rows[0].count;
+  assert(historyRefillCount === 1, "Reading refill history changed refills");
+  steps.push("show pharmacy the patient's refill history (each supply, who supplied it, appointments, expired state) read-only, recorded as a disclosure, and refused to reception");
+  // The same refill history in the patient's clinical record, for staff who read longitudinal history.
+  const recordHistoryPath = `/api/patients/${patient.id}/refill-history`;
+  const recordHistory = await requestWithCookie(recordHistoryPath, medicalDirector.cookie);
+  const recordRow = recordHistory.body.prescriptions?.find(item => item.prescriptionId === original);
+  assert(recordHistory.response.ok && JSON.stringify(recordRow) === JSON.stringify(historyRow), `Clinical record refill history differed from pharmacy (${JSON.stringify(recordRow)})`);
+  const recordAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"REFILL_HISTORY"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(recordAccess && JSON.parse(recordAccess.reason).resources.some(item => item.type === "Patient" && item.id === patient.id)
+    && JSON.parse(recordAccess.reason).resources.some(item => item.type === "ClinicalOrder" && item.id === refillOrderId), "Clinical record refill history access was not audited with the patient and orders");
+  assert((await requestWithCookie(recordHistoryPath, pharmacyStaff.cookie)).response.status === 403, "Pharmacy read refill history through the clinical record");
+  assert((await requestWithCookie(recordHistoryPath, mmsReception.cookie)).response.status === 403, "Reception read refill history through the clinical record");
+  steps.push("show the same refill history in the patient's clinical record to staff with longitudinal history access, audited, and refused to pharmacy and reception");
+  // The printed prescription reads only the refills behind one visit's medicines.
+  const printedRecord = await requestWithCookie(`${recordHistoryPath}?visitId=${visit.id}`, medicalDirector.cookie);
+  const visitOriginals = (await pg.query(`SELECT DISTINCT COALESCE(p."refillOfId", p."id") AS id FROM "Prescription" p JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."visitId" = $1 AND (p."refillOfId" IS NOT NULL OR p."refillsAllowed" > 0)`, [visit.id])).rows.map(row => row.id).sort();
+  assert(printedRecord.response.ok && JSON.stringify(printedRecord.body.prescriptions.map(item => item.prescriptionId).sort()) === JSON.stringify(visitOriginals)
+    && JSON.stringify(printedRecord.body.prescriptions.find(item => item.prescriptionId === original)) === JSON.stringify(historyRow), `Printed prescription refill record was not scoped to the visit (${JSON.stringify(printedRecord.body)})`);
+  const unrelatedVisit = await requestWithCookie(`${recordHistoryPath}?visitId=${randomUUID()}`, medicalDirector.cookie);
+  assert(unrelatedVisit.response.status === 404, "A refill record was returned for a visit that is not this patient's");
+  const printedAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"REFILL_HISTORY"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(JSON.parse(printedAccess.reason).resources.some(item => item.type === "Visit" && item.id === visit.id), "Printed prescription refill record access did not name the visit");
+  steps.push("scope the printed prescription's refill record to the visit's medicines, refuse other visits and audit the visit");
+  // The visit summary carries the refill history of the medicines on that visit, for both the prescribing and the refill visit.
+  const summaryFor = async visitId => (await requestWithCookie(`/api/visit-summaries?visitId=${visitId}`, medicalDirector.cookie)).body.summaries?.[0];
+  const prescribingSummary = await summaryFor(visit.id);
+  const refillSummary = await summaryFor(refillVisit.id);
+  for (const [label, summary] of [["prescribing", prescribingSummary], ["refill", refillSummary]]) {
+    const entry = summary?.refillHistory?.find(item => item.prescriptionId === original);
+    assert(JSON.stringify(entry) === JSON.stringify(historyRow), `The ${label} visit summary did not carry the refill history (${JSON.stringify(summary?.refillHistory)})`);
+  }
+  const summaryAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"VISIT_SUMMARIES"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(summaryAccess && JSON.parse(summaryAccess.reason).resources.some(item => item.type === "ClinicalOrder" && item.id === refillOrderId), "Visit summary access did not audit the refill orders it disclosed");
+  steps.push("show the refill history of a visit's medicines in the visit summary for the prescribing and the refill visit, with the refill orders audited");
+  // Close the synthetic refill visit so later isolated steps start from the same patient state.
+  await pg.query(`UPDATE "Visit" SET "status" = 'COMPLETED' WHERE "id" = $1`, [refillVisit.id]);
+  steps.push("check in a medicine refill, issue the authorised refill once under concurrent retries, supply it through pharmacy, route to billing and stop further refills");
   for (const outcome of ["RECOVERED", "OUTPATIENT", "DECEASED", "REFERRED", "AGAINST_MEDICAL_ADVICE", "OTHER"]) {
     const closureId = randomUUID(); const encounterId = randomUUID();
     await pg.query(`INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "status", "reason", "updatedAt") VALUES ($1,$2,$3,$4,'Outpatient','WALK_IN','ADMITTED','Isolated closure regression',now())`, [closureId, facility.id, patient.id, `E2E-CLOSE-${outcome}`]);
@@ -987,8 +1155,13 @@ try {
   const { verifyPrescribingDefaults } = await import("./e2e-prescribing-defaults.mjs");
   await verifyPrescribingDefaults({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, patient, admin, assert, steps });
 
-  const { verifyPatientJourney } = await import("./e2e-patient-journey.mjs");
+  const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
+  await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
+  const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");
+  await verifyAllergyRecord({ pg, requestWithCookie, authenticate, facility, otherFacilityId, admin, assert, steps });
+  const { verifyPatientJourney, verifyConcurrentResultHandoff } = await import("./e2e-patient-journey.mjs");
   await verifyPatientJourney({ pg, api, requestWithCookie, sessionCookie, facility, patient, admin, assert, steps });
+  await verifyConcurrentResultHandoff({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyTriageReleaseReview } = await import("./e2e-triage-release-review.mjs");
   await verifyTriageReleaseReview({ pg, requestWithCookie, sessionCookie, facility, patient, assert, steps });
   const { verifyTriageObservationReview } = await import("./e2e-triage-observation-review.mjs");

@@ -16,7 +16,7 @@ async function open(page: Page) { await page.getByRole("button", { name: "Open S
 async function assessment(page: Page) {
   await page.getByLabel("Presenting concern / immediate red flag *").fill("Synthetic assessment only");
   await page.getByLabel("Pain /10").fill("2"); await page.getByLabel("Consciousness").selectOption("ALERT");
-  await page.getByLabel("Triage category *").selectOption("ROUTINE");
+  await page.getByRole("radio", { name: "Green · Routine" }).check();
 }
 for (const touched of [false, true]) test(`delayed saved readings ${touched ? "preserve measured draft edits" : "auto-load without clearing clinical assessment"}`, async ({ page }) => {
   await setup(page);

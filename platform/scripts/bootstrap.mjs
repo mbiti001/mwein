@@ -151,7 +151,7 @@ await db.userRole.upsert({
 });
 
 const catalogue = [
-  ...["Outpatient", "ANC", "MCH / PNC", "Diabetes", "Dialysis", "Cancer care", "Sickle-cell care", "Walk-in", "HTN", "Paediatrics", "Emergency", "Other", "DM"].map(clinic => ["PROCEDURE", `CONSULT-${clinic.toUpperCase()}`, `${clinic} consultation`, clinic === "Emergency" ? "0.00" : "500.00", {}]),
+  ...["Outpatient", "ANC", "MCH / PNC", "Diabetes", "Dialysis", "Cancer care", "Sickle-cell care", "Walk-in", "Medicine refill", "HTN", "Paediatrics", "Emergency", "Other", "DM"].map(clinic => ["PROCEDURE", `CONSULT-${clinic.toUpperCase()}`, `${clinic} consultation`, ["Emergency", "Medicine refill"].includes(clinic) ? "0.00" : "500.00", {}]),
   [
     "LABORATORY_TEST",
     "FBC",

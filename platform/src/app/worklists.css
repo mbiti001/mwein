@@ -17,19 +17,19 @@
 .workflowTable{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;text-align:left;color:var(--ink);background:#fff}
 .workflowTable caption{text-align:left;font-size:12px;color:var(--muted);padding:8px 0;overflow-wrap:anywhere}
 .workflowTable th,.workflowTable td{padding:10px 12px;vertical-align:top;border-bottom:1px solid var(--line);white-space:normal;overflow-wrap:anywhere;text-align:left}
-.workflowTable thead th{background:#eff6ff;color:#17436d;font-size:12px;font-weight:700;border-top:1px solid #cbddeb}
+.workflowTable thead th{background:#eff6ff;color:#1e3a8a;font-size:12px;font-weight:700;border-top:1px solid #bfdbfe}
 .workflowTable tbody th{font-weight:400}
 .workflowTable tbody tr:nth-child(even){background:#f8fbfe}
 .workflowTable strong{font-weight:700}
 .workflowTable .workflowCellMeta{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--muted)}
-.workflowTable tbody tr:focus-within{background:#eff6ff;outline:2px solid #2563eb;outline-offset:-2px}
+.workflowTable tbody tr:focus-within{background:#eff6ff;outline:2px solid #1d4ed8;outline-offset:-2px}
 .workflowTable button{min-height:40px;max-width:100%;white-space:normal;text-align:left;padding:8px 10px}
 .queueWorkTable thead th:nth-child(1){width:27%}.queueWorkTable thead th:nth-child(2){width:20%}.queueWorkTable thead th:nth-child(3){width:15%}.queueWorkTable thead th:nth-child(4){width:38%}
 .followUpTable thead th:nth-child(1){width:25%}.followUpTable thead th:nth-child(2){width:34%}.followUpTable thead th:nth-child(3){width:19%}.followUpTable thead th:nth-child(4){width:22%}
 .workflowOverdue>th{border-left:3px solid #b45309}
 .workflowRowActions{display:flex;flex-wrap:wrap;gap:6px}
-.workflowRowDetail{margin-top:8px}.workflowRowDetail summary{cursor:pointer;font-size:12px;padding:5px 0;color:#17436d}
-.workflowRowForm{display:grid;gap:8px;margin-top:10px;padding:10px;border:1px solid #cbddeb;border-radius:6px;background:#fff}
+.workflowRowDetail{margin-top:8px}.workflowRowDetail summary{cursor:pointer;font-size:12px;padding:5px 0;color:#1e3a8a}
+.workflowRowForm{display:grid;gap:8px;margin-top:10px;padding:10px;border:1px solid #bfdbfe;border-radius:6px;background:#fff}
 .workflowRowForm label{display:grid;gap:4px;min-width:0;font-size:12px}
 .workflowRowForm input,.workflowRowForm select{width:100%;min-width:0;box-sizing:border-box}
 .queueHistory .managementBody{padding:12px}
@@ -58,3 +58,7 @@
   .workflowTable thead{display:table-header-group}
   .queueOperations .cardHead{break-inside:avoid}
 }
+.followUpActions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.followUpBooking{display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--accent-border,#b5d6cf);border-radius:8px;background:var(--accent-soft,#eaf4f1)}
+.followUpBooking label{display:grid;gap:3px;font-size:.85rem}
+.followUpBooking small{color:var(--muted,#566d6d)}

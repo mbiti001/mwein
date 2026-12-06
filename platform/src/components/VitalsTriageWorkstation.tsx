@@ -1,5 +1,6 @@
 "use client";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import AllergyPanel from "./AllergyPanel";
 import type { Visit } from "./ClinicalApp";
 import { assessTriageVitals, patientClinicalGroup } from "@/lib/domain";
 import { dateInTimeZone, gestationalAgeLabel, pregnancyDatingFromLnmp } from "@/lib/pregnancy-dating";
@@ -193,41 +194,28 @@ function ClinicalTriage({ visits, canCapture, onCompleted, initialVisitId, onIni
           })}
         </time>
       </div>
-      {active.patient.allergies?.length ? (
-        <div className="allergyAlert">
-          <strong>Allergy alert</strong>
-          {active.patient.allergies.map((a) => (
-            <span key={a.substance}>
-              {a.substance}
-              {a.reaction ? ` — ${a.reaction}` : ""}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <AllergyPanel key={active.patient.id} patientId={active.patient.id} canManage />
       {active.ancAdmissionEvidence?.safeguardingReviewRequired && <div className="dangerPanel">
         <strong>Confidential safeguarding review required</strong>
         <span>This ANC client is under 15 with documented positive pregnancy confirmation. Provide private, respectful assessment, consider coercion or violence without judgement, and follow the facility child-protection pathway. Do not delay antenatal care.</span>
       </div>}
       <VisitVitalsPanel key={active.id} visitId={active.id} onUse={useMeasurements} onInitial={(values, id) => useMeasurements(values, id, true)} useDisabled={busy || retry} />
       <form key={`assessment-${active.id}`} className="card dataForm triageForm" onSubmit={submit} onChange={() => { draft.dirty.current = true; }}>
-        <fieldset className="triageEntryFields wide" disabled={busy || retry}><legend>Clinical triage assessment</legend>
+        <fieldset className="triageEntryFields wide" disabled={busy || retry}><legend className="visuallyHidden">Clinical triage assessment</legend>
         {error && <div role="alert" className="alert wide">{error}</div>}
         {retainingAssessment && currentVisit?.status !== "AWAITING_TRIAGE" && <p className="wide alert">The visit status changed while this assessment was open. Your entries are retained. Retry an uncertain save to confirm it, or return to the queue to review the current visit.</p>}
+        <h2 className="wide triageStep">Step 1 · Main concern</h2>
         <div className="privacyNotice wide">
-          <strong>Minimum necessary triage detail</strong>
-          <span>
-            Ask enough to identify immediate danger and route safely. Record a
-            brief presenting concern or red flag here; the clinician will take
-            the detailed history in private.
-          </span>
+          <strong>Ask only what you need to spot danger.</strong>
+          <span>The clinician takes the full history in private.</span>
         </div>
         <label className="wide">
           Presenting concern / immediate red flag *
-          <textarea name="chiefComplaint" minLength={2} maxLength={500} rows={2} required placeholder="Brief reason for triage; avoid a detailed history" />
+          <textarea name="chiefComplaint" minLength={2} maxLength={500} rows={2} required placeholder="For example: fever for 2 days, chest pain, bleeding" />
         </label>
         <fieldset className="wide vitalGrid">
-          <legend>{reviewedVitalsId ? "Review recorded measurements" : "New measurements"}</legend>
-          <p className="wide listHint">{reviewedVitalsId ? "Recorded values are read-only. Fill only missing measurements actually taken; completing a partial set preserves the original readings, recorder and time in a linked history entry." : "Enter the values you measured. No normal observations are prefilled. These values will be saved once with this assessment."}</p>
+          <legend className="triageStep">{reviewedVitalsId ? "Step 2 · Check the recorded measurements" : "Step 2 · Measurements"}</legend>
+          <p className="wide listHint">{reviewedVitalsId ? "Recorded values cannot be changed. Fill only the missing ones you measured; the original readings are kept." : "Enter only what you measured. No normal observations are prefilled."}</p>
           {reviewedVitalsId && <button className="secondary wide" type="button" onClick={() => { if (!window.confirm("Start a new measurement set? The recorded history and your clinical assessment will be kept.")) return; setVitals(current => ({ ...blankVitals(), painScore: current.painScore, consciousness: current.consciousness })); setWeight(""); setHeight(""); setReviewedVitalsId(undefined); setSourceValues({}); draft.dirty.current = true; measurementTouched.current = true; }}>Record a new set</button>}
           <label>
             Temperature °C
@@ -348,7 +336,7 @@ function ClinicalTriage({ visits, canCapture, onCompleted, initialVisitId, onIni
         </fieldset>
         {alerts.length > 0 && (
           <div className="dangerPanel wide">
-            <strong>Rule-based clinical alerts — assess immediately</strong>
+            <strong>Danger signs — assess the patient now</strong>
             {alerts.map((alert) => (
               <span
                 className={alert.severity.toLowerCase()}
@@ -394,24 +382,24 @@ function ClinicalTriage({ visits, canCapture, onCompleted, initialVisitId, onIni
             </span>
           </div>
         )}
-        <label>
-          Triage category *
-          <select name="triageCategory" defaultValue="" required>
-            <option value="">Select after assessment</option>
-            <option value="ROUTINE">Green · Routine</option>
-            <option value="PRIORITY">Yellow · Priority</option>
-            <option value="URGENT">Orange · Urgent</option>
-            <option value="EMERGENCY">Red · Emergency</option>
-          </select>
-        </label>
+        <h2 className="wide triageStep">Step 3 · Triage category</h2>
+        <fieldset className="wide triageCategories">
+          <legend>Triage category *</legend>
+          {([["ROUTINE", "Green · Routine", "green"], ["PRIORITY", "Yellow · Priority", "yellow"], ["URGENT", "Orange · Urgent", "orange"], ["EMERGENCY", "Red · Emergency", "red"]] as const).map(([value, label, colour]) => (
+            <label key={value} className={`triageCategory ${colour}`}>
+              <input type="radio" name="triageCategory" value={value} required />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
         <label className="wide">
-          Triage notes
-          <textarea name="notes" rows={3} />
+          Triage notes (optional)
+          <textarea name="notes" rows={2} />
         </label>
         </fieldset>
         <div className="wide submitBar">
           <span>
-            Completing triage will route this patient to consultation.
+            Complete triage sends the patient to consultation.
           </span>
           <button className="primary" disabled={busy}>{busy ? "Saving triage…" : retry ? "Retry same triage save" : "Complete triage"}</button>
         </div>

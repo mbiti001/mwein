@@ -3,7 +3,7 @@
 .recordGroup { min-width: 0; container-type: inline-size; margin: 0; }
 .recordGroup > h2 { font-size: 15px; margin: 0 0 10px; break-after: avoid; }
 .recordFields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 14px; margin: 0; }
-.recordFields > div { min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 7px; background: #f8fbff; }
+.recordFields > div { min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 7px; background: #f8fafc; }
 .recordFields dt { color: var(--muted); font-size: 12px; font-weight: 500; }
 .recordFields dd { margin: 3px 0 0; color: var(--ink); font-size: 14px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .recordFieldWide { grid-column: 1 / -1; }

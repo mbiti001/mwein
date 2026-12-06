@@ -20,7 +20,7 @@
   color: #fff;
   background: #163a80;
 }
-.encounterRailBrand { display: flex; align-items: center; gap: .65rem; padding: 0 .55rem 1.35rem; border-bottom: 1px solid #40629a; font-size: 1.15rem; font-weight: 750; }
+.encounterRailBrand { display: flex; align-items: center; gap: .65rem; padding: 0 .55rem 1.35rem; border-bottom: 1px solid #3f6168; font-size: 1.15rem; font-weight: 750; }
 .encounterRailBrand .brandMark { width: 2.25rem; height: 2.25rem; border-radius: .55rem; background: #fff; }
 .encounterRailTitle { margin: 1.45rem .65rem .65rem; color: #cbdcf5; font-size: .82rem; }
 .encounterRail nav, .encounterRailExits { display: grid; gap: .2rem; }
@@ -31,7 +31,7 @@
 .encounterRail nav button:hover, .encounterRailExits button:hover { background: #224a8f; }
 .encounterRail nav button[aria-current="step"] { color: #15367b; background: #fff; font-weight: 700; box-shadow: inset .25rem 0 #70befd; }
 .encounterRail button:focus-visible { outline: 2px solid #91ceff; outline-offset: 1px; }
-.encounterRailExits { border-top: 1px solid #40629a; margin-top: 1.4rem; padding-top: .65rem; color: #dce8fa; }
+.encounterRailExits { border-top: 1px solid #3f6168; margin-top: 1.4rem; padding-top: .65rem; color: #dce8fa; }
 .encounterRail .encounterSectionsToggle { display: none; }
 .encounterContent { min-width: 0; width: 100%; max-width: 67rem; margin-inline: auto; padding: 1.5rem clamp(1rem, 2.1vw, 2.1rem) 3rem; container-type: inline-size; }
 .encounterIdentity { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .8rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }

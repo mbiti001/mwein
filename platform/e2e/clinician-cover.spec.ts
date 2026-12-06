@@ -32,8 +32,8 @@ test("shortage-cover clinician starts in consultation, records vitals, bills and
   await page.screenshot({ path: testInfo.outputPath("consultation-cover.png"), fullPage: true });
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: "Check in existing patient" }).click();
-  await expect(page.getByRole("heading", { name: "Clinic check-in" })).toBeVisible();
-  await expect(page.getByPlaceholder("Name, patient number or phone")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Patient check-in" })).toBeVisible();
+  await expect(page.getByLabel("Search patient *")).toBeVisible();
   await page.getByRole("button", { name: "Registration", exact: true }).click();
   await page.getByLabel("First name *").fill("Browser");
   await page.getByLabel("Surname *").fill("Shortage Cover");
@@ -52,7 +52,7 @@ test("shortage-cover clinician starts in consultation, records vitals, bills and
   await page.getByLabel("Presenting concern / immediate red flag *").fill("Mild headache for two days");
   for (const [label, value] of [["Temperature °C", "36.8"], ["Pulse /min", "80"], ["Respirations /min", "18"], ["BP systolic", "118"], ["BP diastolic", "76"], ["SpO₂ %", "98"], ["Weight kg", "70"], ["Pain /10", "2"]]) await page.getByLabel(label).fill(value);
   await page.getByLabel("Consciousness").selectOption("ALERT");
-  await page.getByLabel("Triage category *").selectOption("ROUTINE");
+  await page.getByRole("radio", { name: "Green · Routine" }).check();
   const triaged = page.waitForResponse(response => response.url().endsWith(`/api/visits/${visit.id}/triage`) && response.request().method() === "POST");
   await page.getByRole("button", { name: "Complete triage" }).click();
   const triageResponse = await triaged;

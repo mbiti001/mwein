@@ -205,7 +205,7 @@ test("reload warns, failed saves retain changes and edits during a save remain u
   await save(page); await expect(page.getByText("Synthetic save outage", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Unsaved consultation changes")).toContainText("clinical notes");
   await save(page); await expect.poll(() => posts).toBe(2);
-  await chooseSection(page, "Complaints & HPI");
+  await chooseSection(page, "Complaints");
   await history.fill("Newer edit while saving");
   release(); await expect(page.getByText("Clinical notes saved as a draft.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Unsaved consultation changes")).toContainText("clinical notes");
@@ -233,7 +233,7 @@ test("notes do not clear diagnosis, investigation or prescription drafts and sig
   ]);
   await chooseSection(page, "Final diagnosis");
   await page.locator('[name="primaryDiagnosis"]').fill("Synthetic diagnosis selection");
-  await chooseSection(page, "Diagnostics & results");
+  await chooseSection(page, "Tests & results");
   await page.getByPlaceholder("Search laboratory tests…").fill("Synthetic");
   await page.getByRole("button", { name: /Synthetic laboratory test/ }).click();
   await chooseSection(page, "Prescription");
@@ -247,7 +247,7 @@ test("notes do not clear diagnosis, investigation or prescription drafts and sig
   await page.getByRole("button", { name: "Sign & send to next service" }).click();
   await expect(page.getByText(/Save or clear the unfinished diagnosis/)).toBeVisible();
   expect(posts).toHaveLength(1);
-  await chooseSection(page, "Diagnostics & results");
+  await chooseSection(page, "Tests & results");
   await page.getByRole("button", { name: "Submit investigation requests" }).click();
   await expect(status).not.toContainText("investigation requests");
   await expect(status).toContainText("prescription");

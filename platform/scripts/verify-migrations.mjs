@@ -280,6 +280,142 @@ for (const [key, hash, reference] of [
   if (!rejected) throw new Error("Duplicate or malformed creation receipt was accepted");
 }
 console.log("verified immutable document references, receipt pairing and replay-key uniqueness");
+// One visit, one charge per service: order and consultation charges, outstanding test requests and claim lines cannot repeat.
+const expectRejected = async (statement, message) => {
+  let rejected = false;
+  try { await db.exec(statement); } catch { rejected = true; }
+  if (!rejected) throw new Error(message);
+};
+await db.exec(`
+  INSERT INTO "Invoice" ("id", "patientId", "visitId", "invoiceNumber", "updatedAt")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'SINGLE-CHARGE-INV', CURRENT_TIMESTAMP);
+  INSERT INTO "InvoiceItem" ("id", "invoiceId", "serviceCode", "description", "quantity", "unitPrice")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c102', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'CONSULT-GENERAL', 'General consultation', 1, 500);
+  INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'LABORATORY', 'Synthetic haemoglobin'),
+         ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c104', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'LABORATORY', 'Synthetic haemoglobin again'),
+         ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c105', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic medicine');
+  INSERT INTO "LaboratoryOrder" ("id", "orderId", "testCode", "specimenType") VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c106', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'HB', 'BLOOD');
+  INSERT INTO "InvoiceItem" ("id", "invoiceId", "orderId", "serviceCode", "description", "quantity", "unitPrice")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'LAB-HB', 'Haemoglobin', 1, 300),
+         (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c105', 'MED-PCM', 'Paracetamol first supply', 10, 2),
+         (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c105', 'MED-PCM', 'Paracetamol second supply', 5, 2);
+`);
+await expectRejected(`INSERT INTO "InvoiceItem" ("id", "invoiceId", "serviceCode", "description", "quantity", "unitPrice") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'CONSULT-GENERAL', 'Second consultation fee', 1, 500)`, "A visit accepted a second consultation fee");
+await expectRejected(`INSERT INTO "InvoiceItem" ("id", "invoiceId", "orderId", "serviceCode", "description", "quantity", "unitPrice") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'LAB-HB', 'Haemoglobin again', 1, 300)`, "A laboratory order was charged twice");
+await expectRejected(`INSERT INTO "LaboratoryOrder" ("id", "orderId", "testCode", "specimenType") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c104', 'hb', 'BLOOD')`, "The same test was requested twice while the first was outstanding");
+await db.exec(`UPDATE "ClinicalOrder" SET "status" = 'COMPLETED', "completedAt" = CURRENT_TIMESTAMP WHERE "id" = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103'`);
+await db.exec(`INSERT INTO "LaboratoryOrder" ("id", "orderId", "testCode", "specimenType") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c104', 'HB', 'BLOOD')`);
+await db.exec(`
+  INSERT INTO "Claim" ("id", "invoiceId", "createdById", "payer", "memberNumber", "claimNumber", "amount", "status", "updatedAt")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', '22222222-2222-4222-8222-222222222222', 'SHA', 'SYN-1', 'SINGLE-CLAIM-1', 300, 'DRAFT', CURRENT_TIMESTAMP),
+         ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c111', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', '22222222-2222-4222-8222-222222222222', 'PRIVATE', 'SYN-2', 'SINGLE-CLAIM-2', 300, 'DRAFT', CURRENT_TIMESTAMP);
+  INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 300);
+`);
+await expectRejected(`INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c111', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 300)`, "One charge was placed on two active claims");
+await db.exec(`UPDATE "Claim" SET "status" = 'REJECTED' WHERE "id" = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110'`);
+await db.exec(`INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c111', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 300)`);
+await expectRejected(`UPDATE "Claim" SET "status" = 'DRAFT' WHERE "id" = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110'`, "A rejected claim was reactivated while its charge sat on another active claim");
+console.log("verified single charge per order and consultation, no duplicate outstanding test request, and one active claim per charge");
+// ePrescription fields: refill count range, refill date only with refills, a reason when generic substitution is refused.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName", "priority")
+  VALUES ('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic metformin', 'URGENT'),
+         ('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic amlodipine', 'ROUTINE')`);
+const rxInsert = (orderId, extra = "", values = "") => `INSERT INTO "Prescription" ("id", "orderId", "medicineCode", "dose", "route", "frequency", "quantity", "instructions"${extra}) VALUES (gen_random_uuid(), '${orderId}', 'SYN-MED', '1 tablet', 'Oral', 'Twice daily', 60, 'Synthetic instructions'${values})`;
+await db.exec(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201', ', "refillsAllowed", "earliestRefillDate", "substitutionAllowed", "substitutionReason", "additionalInstructionCodes"', ", 2, CURRENT_DATE + 25, false, 'Synthetic narrow therapeutic index', ARRAY['TAKE-WITH-OR-AFTER-FOOD','SWALLOW-WHOLE']"));
+const savedRx = await db.query(`SELECT "refillsAllowed", "substitutionAllowed", "additionalInstructionCodes" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201'`);
+if (savedRx.rows[0].refillsAllowed !== 2 || savedRx.rows[0].substitutionAllowed !== false || savedRx.rows[0].additionalInstructionCodes.length !== 2) throw new Error("ePrescription fields were not stored");
+await expectRejected(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', ', "refillsAllowed"', ', -1'), "A negative refill count was accepted");
+await expectRejected(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', ', "earliestRefillDate"', ', CURRENT_DATE'), "A refill date was accepted without refills");
+await expectRejected(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', ', "substitutionAllowed"', ', false'), "Generic substitution was refused without a reason");
+await db.exec(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202'));
+const defaultRx = await db.query(`SELECT "refillsAllowed", "substitutionAllowed", "additionalInstructionCodes" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202'`);
+if (defaultRx.rows[0].refillsAllowed !== 0 || defaultRx.rows[0].substitutionAllowed !== true || defaultRx.rows[0].additionalInstructionCodes.length !== 0) throw new Error("ePrescription defaults are wrong");
+console.log("verified ePrescription refill, substitution and coded-instruction columns");
+// Refills: each refill number once per original, refills grant no further refills, shape is all-or-nothing.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c301', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill one'),
+         ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c302', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill duplicate'),
+         ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill bad shape')`);
+const original = (await db.query(`SELECT "id" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201'`)).rows[0].id;
+await db.exec(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c301', ', "refillOfId", "refillNumber"', `, '${original}', 1`));
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c302', ', "refillOfId", "refillNumber"', `, '${original}', 1`), "The same refill number was issued twice");
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refillOfId"', `, '${original}'`), "A refill was stored without its number");
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refillOfId", "refillNumber", "refillsAllowed"', `, '${original}', 2, 1`), "A refill granted further refills");
+await expectRejected(`DELETE FROM "Prescription" WHERE "id" = '${original}'`, "An original prescription with refills was deleted");
+console.log("verified refill numbering, shape and original-prescription protection");
+// Refill expiry and minimum gap: only with refills, sane interval, expiry not before start or earliest refill.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic limited refills'),
+         ('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c402', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic bad limits')`);
+await db.exec(rxInsert('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401', ', "refillsAllowed", "earliestRefillDate", "refillValidUntil", "refillIntervalDays"', ', 2, CURRENT_DATE + 20, CURRENT_DATE + 90, 28'));
+const limitsCase = 'c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c402';
+await expectRejected(rxInsert(limitsCase, ', "refillValidUntil"', ', CURRENT_DATE + 30'), "Refill expiry was stored without refills");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "refillIntervalDays"', ', 1, 0'), "A zero-day refill gap was accepted");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "refillValidUntil"', ', 1, CURRENT_DATE - 1'), "Refills expired before the prescription started");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "earliestRefillDate", "refillValidUntil"', ', 1, CURRENT_DATE + 40, CURRENT_DATE + 30'), "The earliest refill date fell after refill expiry");
+console.log("verified refill expiry and minimum-gap limits");
+// Refill appointments: refill clinic only, one open appointment per prescription, history kept.
+const refillRx = (await db.query(`SELECT "id" FROM "Prescription" WHERE "orderId" = 'c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401'`)).rows[0].id;
+const refillAppointment = (minutes, status = 'SCHEDULED', clinic = 'Medicine refill') => `INSERT INTO "Appointment" ("id", "facilityId", "patientId", "scheduledAt", "clinic", "status", "refillPrescriptionId", "updatedAt") VALUES (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', CURRENT_TIMESTAMP + interval '${minutes} minutes', '${clinic}', '${status}', '${refillRx}', CURRENT_TIMESTAMP)`;
+await db.exec(refillAppointment(60 * 24 * 30));
+await expectRejected(refillAppointment(60 * 24 * 31), "Two open refill appointments were booked for one prescription");
+await expectRejected(refillAppointment(60 * 24 * 32, 'CANCELLED', 'Outpatient'), "A refill appointment was booked outside the refill clinic");
+await db.exec(refillAppointment(60 * 24 * 33, 'CANCELLED'));
+console.log("verified refill appointment clinic and single open appointment per prescription");
+// Allergy history is append-only and never contradicts "no known allergies".
+{
+  const patient = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', user = '22222222-2222-4222-8222-222222222222';
+  const rejects = async (statement, params, label) => {
+    let rejected = false;
+    try { await db.query(statement, params); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Allergy safety constraint failed: ${label}`);
+  };
+  await db.query(`INSERT INTO "Allergy" ("id","patientId","substance","severity","category","verification","recordedById") VALUES ('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1',$1,'Synthetic penicillin','SEVERE','DRUG','CONFIRMED',$2)`, [patient, user]);
+  await rejects(`UPDATE "Allergy" SET "substance"='Edited' WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'content edited in place');
+  await rejects(`UPDATE "Allergy" SET "severity"='MILD' WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'severity downgraded in place');
+  await rejects(`INSERT INTO "Allergy" ("patientId","substance","category") VALUES ($1,'Synthetic','PLANT')`, [patient], 'unknown category');
+  await rejects(`INSERT INTO "Allergy" ("patientId","substance","severity") VALUES ($1,'Synthetic','FATAL')`, [patient], 'unknown severity');
+  await rejects(`UPDATE "Patient" SET "allergyStatus"='NO_KNOWN_ALLERGIES',"allergyStatusReviewedAt"=now(),"allergyStatusReviewedById"=$2 WHERE id=$1`, [patient, user], 'NKA with an active allergy');
+  await rejects(`UPDATE "Allergy" SET "active"=false WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'ended without reason');
+  await db.query(`UPDATE "Allergy" SET "active"=false,"endedAt"=now(),"endedById"=$1,"endReason"='ENTERED_IN_ERROR',"endNote"='Synthetic wrong patient' WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [user]);
+  await rejects(`UPDATE "Allergy" SET "active"=true,"endedAt"=NULL,"endedById"=NULL,"endReason"=NULL,"endNote"=NULL WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'ended allergy reactivated');
+  await rejects(`UPDATE "Patient" SET "allergyStatus"='NO_KNOWN_ALLERGIES' WHERE id=$1`, [patient], 'NKA without reviewer');
+  await db.query(`UPDATE "Patient" SET "allergyStatus"='NO_KNOWN_ALLERGIES',"allergyStatusReviewedAt"=now(),"allergyStatusReviewedById"=$2 WHERE id=$1`, [patient, user]);
+  await rejects(`INSERT INTO "Allergy" ("patientId","substance") VALUES ($1,'Synthetic latex')`, [patient], 'active allergy while NKA');
+  console.log("verified allergy history immutability, end evidence, allowed values and no-known-allergies consistency");
+}
+// A follow-up appointment links only to a signed consultation for the same patient and facility, and the link never moves.
+await db.exec(`
+  INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt")
+  VALUES ('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f001', '11111111-1111-4111-8111-111111111111', 'FOLLOW-UP-SMOKE', 'Synthetic Follow Up', 'synthetic follow up', 'FEMALE', CURRENT_TIMESTAMP);
+  INSERT INTO "Encounter" ("id", "visitId", "clinicianId", "status", "updatedAt")
+  VALUES ('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'DRAFT', CURRENT_TIMESTAMP),
+         ('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'SIGNED', CURRENT_TIMESTAMP);
+`);
+const followUpAppointment = (id, patient, encounter, hours) => `INSERT INTO "Appointment" ("id", "facilityId", "patientId", "scheduledAt", "clinic", "updatedAt", "sourceEncounterId") VALUES ('${id}', '11111111-1111-4111-8111-111111111111', '${patient}', CURRENT_TIMESTAMP + INTERVAL '${hours} hours', 'General', CURRENT_TIMESTAMP, ${encounter ? `'${encounter}'` : "NULL"})`;
+for (const statement of [
+  followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f010', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f002', 24),
+  followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f011', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f001', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 25),
+]) {
+  let rejected = false;
+  try { await db.exec(statement); } catch (error) { rejected = String(error).includes("follow-up source"); }
+  if (!rejected) throw new Error("Follow-up appointment accepted a draft or another patient's consultation");
+}
+await db.exec(followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 26));
+await db.exec(followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f013', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', null, 27));
+await db.exec(`UPDATE "Appointment" SET "status" = 'COMPLETED' WHERE "id" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012'`);
+for (const statement of [
+  `UPDATE "Appointment" SET "sourceEncounterId" = NULL WHERE "id" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012'`,
+  `UPDATE "Appointment" SET "patientId" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f001' WHERE "id" = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f012'`,
+  followUpAppointment('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f014', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f003', 28),
+]) {
+  let rejected = false;
+  try { await db.exec(statement); } catch { rejected = true; }
+  if (!rejected) throw new Error("Follow-up appointment link was moved, removed or duplicated");
+}
+console.log("verified follow-up appointment source consistency, single booking per plan and immutable link");
+{
 // Payer cover: SHA registered for existing facilities, one active cover per visit,
 // verified eligibility needs evidence, patient shares are bounded and lock once claimed.
 const facilityId = "11111111-1111-4111-8111-111111111111";
@@ -314,4 +450,5 @@ await expectRejected(`UPDATE "InvoiceItem" SET "unitPrice" = 900 WHERE id = '${i
 await db.exec(`UPDATE "Claim" SET "status" = 'CANCELLED' WHERE id = 'f0000000-0000-4000-8000-000000000012'`);
 await db.exec(`UPDATE "InvoiceItem" SET "patientShareAmount" = 0, "patientShareReason" = NULL WHERE id = '${itemId}'`);
 console.log("verified payer cover uniqueness, eligibility evidence, contribution reasons and claimed-share immutability");
+}
 await db.close();

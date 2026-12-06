@@ -61,6 +61,7 @@ describe("consultation workspace", () => {
     expect(html).toContain('value="Headache"');
     expect(html).toContain("+254700000001");
     expect(html).toContain("SHA · SHA-0001");
-    expect(html).toContain("No active allergies recorded");
+    // The allergy record loads from its own audited endpoint; the panel is present from the first render.
+    expect(html).toContain("allergyPanel");
   });
 });

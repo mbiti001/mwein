@@ -21,6 +21,7 @@ import "./branding.css";
 import "./actions.css";
 import "./worklists.css";
 import "./theme.css";
+import "./allergies.css";
 import "./build-stamp.css";
 import "./measured-vitals.css";
 import "./registration.css";

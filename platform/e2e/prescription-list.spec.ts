@@ -86,7 +86,6 @@ async function fill(page: Page, code = "A") {
   await page.locator('[name="frequencyPerDay"]').selectOption("1");
   await page.locator('[name="durationDays"]').fill("2");
 
-  await page.getByText("Additional patient instructions", { exact: true }).click();
   await page
     .locator('[name="medicineInstructions"]')
     .fill("Synthetic patient instructions");
@@ -422,4 +421,131 @@ test("encounter lists pharmacy's partial and not-supplied outcomes", async ({ pa
   await expect(list.getByRole("row", { name: /Synthetic item 0/ })).toContainText("Partially dispensed");
   await expect(list.getByRole("row", { name: /Synthetic item 1/ })).toContainText("Not supplied");
   await expect(list.getByRole("button", { name: "Correct" })).toHaveCount(0);
+});
+
+test("plain prescribing words keep the saved route values and read the prescription back", async ({ page }) => {
+  await fixture(page);
+  await expect(page.getByRole("group", { name: "Add a medicine" }).getByText("Medicine *")).toBeVisible();
+  await fill(page);
+  const route = page.locator('[name="route"]');
+  await expect(route.locator("option", { hasText: "IM (injection into muscle)" })).toHaveAttribute("value", "IM");
+  await expect(route.locator("option", { hasText: "Oral (by mouth)" })).toHaveAttribute("value", "Oral");
+  await expect(route).toHaveValue("Oral");
+  await expect(page.getByText("How to take it")).toBeVisible();
+  await expect(page.locator(".rxSummary")).toContainText("Oral");
+  await expect(page.locator(".rxSummary")).toContainText("for 2 days");
+  await expect(page.getByText("Medicine identifier")).toHaveCount(0);
+});
+
+test("portal-style prescription header, priority, refills, generic rule and DHA standard instructions", async ({ page }) => {
+  const posts: any[] = [];
+  await page.route("**/api/visits/*/consultation", route => {
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    const orders = saved(body.data).map((order: any) => ({ ...order, priority: body.data.priority }));
+    return route.fulfill({ json: { orders } });
+  });
+  await fixture(page);
+  const header = page.getByRole("region", { name: "Prescription details" });
+  await expect(header).toContainText("Synthetic Prescription");
+  await expect(header).toContainText("P-RX");
+  await expect(header).toContainText("Not recorded");
+  await expect(header).toContainText("None recorded — ask the patient");
+  await expect(header.getByRole("radio", { name: "Routine" })).toBeChecked();
+  await header.getByRole("radio", { name: "Urgent" }).check();
+  await fill(page);
+  await expect(page.getByRole("group", { name: /Add a medicine · item 1/ })).toBeVisible();
+  const instruction = page.locator('[name="additionalInstruction"]');
+  await instruction.selectOption({ label: "Take with or after food" });
+  await instruction.selectOption({ label: "Swallow whole" });
+  const chips = page.getByRole("list", { name: "Chosen standard instructions" });
+  await expect(chips.getByRole("listitem")).toHaveCount(2);
+  await instruction.selectOption({ label: "Do not chew" });
+  await chips.getByRole("button", { name: "Remove Do not chew" }).click();
+  await expect(chips.getByRole("listitem")).toHaveCount(2);
+  await expect(page.locator('[name="earliestRefillDate"]')).toHaveCount(0);
+  await page.getByLabel("Refills allowed").fill("2");
+  await page.getByLabel("Earliest refill date (optional)").fill("2099-01-01");
+  await page.getByLabel("Pharmacy may give a generic (substitution allowed)").uncheck();
+  await page.getByRole("button", { name: "Save prescription", exact: true }).click();
+  // A refused substitution needs a reason before anything is sent.
+  expect(posts).toHaveLength(0);
+  await page.getByLabel("Why no generic? *").fill("Synthetic narrow therapeutic index");
+  await page.getByRole("button", { name: "Save prescription", exact: true }).click();
+  await expect(page.locator(".rxSaved tbody tr")).toHaveCount(1);
+  const sent = posts[0].data;
+  expect(sent.priority).toBe("URGENT");
+  expect(sent.prescriptions[0]).toMatchObject({
+    refillsAllowed: 2, earliestRefillDate: "2099-01-01", substitutionAllowed: false,
+    substitutionReason: "Synthetic narrow therapeutic index",
+    additionalInstructionCodes: ["TAKE-WITH-OR-AFTER-FOOD", "SWALLOW-WHOLE"],
+  });
+  expect(sent.prescriptions[0].instructions).toContain("Take with or after food. Swallow whole. Synthetic patient instructions");
+  const row = page.locator(".rxSaved tbody tr").first();
+  await expect(row).toContainText("Urgent");
+  await expect(row).toContainText("Refills: 2 (not before 2099-01-01)");
+  await expect(row).toContainText("No generic substitution: Synthetic narrow therapeutic index");
+  await expect(page.getByRole("group", { name: /Add a medicine · item 2/ })).toBeVisible();
+});
+
+test("correcting a saved medicine restores refills, the generic rule and coded instructions without repeating them", async ({ page }) => {
+  const initial = saved({
+    idempotencyKey: id, submit: true,
+    prescriptions: [{
+      medicineCode: "SYNTH-A", indication: "", dose: "1", doseQuantity: 1, route: "Oral", frequency: "Once daily", frequencyPerDay: 1,
+      duration: "2 days", durationDays: 2, startDate: "2026-10-16", quantity: 2, doseTiming: "SCHEDULED",
+      instructions: "1; Oral; Once daily; 2 days. Swallow whole. Synthetic free text",
+      additionalInstructionCodes: ["SWALLOW-WHOLE"], refillsAllowed: 1, substitutionAllowed: false, substitutionReason: "Synthetic brand reason",
+    }],
+  });
+  const posts: any[] = [];
+  await page.route("**/api/visits/*/consultation", route => {
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    return route.fulfill({ json: { orders: saved(body.data) } });
+  });
+  await fixture(page, initial);
+  await page.getByRole("button", { name: "Correct", exact: true }).click();
+  await expect(page.locator('[name="medicineInstructions"]')).toHaveValue("Synthetic free text");
+  await expect(page.getByRole("list", { name: "Chosen standard instructions" }).getByRole("listitem")).toHaveText(["Swallow whole×"]);
+  await expect(page.getByLabel("Refills allowed")).toHaveValue("1");
+  await expect(page.getByLabel("Pharmacy may give a generic (substitution allowed)")).not.toBeChecked();
+  await expect(page.getByLabel("Why no generic? *")).toHaveValue("Synthetic brand reason");
+  await page.getByLabel("Reason for correction *").fill("Synthetic correction of the course");
+  await page.getByRole("button", { name: "Save correction", exact: true }).click();
+  await expect(page.locator(".rxSaved tbody tr")).toHaveCount(1);
+  const resent = posts[0].data.prescriptions[0];
+  expect(resent.instructions).toMatch(/; Oral; Once daily; 2 days\. Swallow whole\. Synthetic free text$/);
+  expect(resent.instructions.match(/Swallow whole/g)).toHaveLength(1);
+  expect(resent).toMatchObject({ refillsAllowed: 1, substitutionAllowed: false, substitutionReason: "Synthetic brand reason", additionalInstructionCodes: ["SWALLOW-WHOLE"] });
+});
+
+test("refill expiry and minimum gap appear only with refills and are sent with the prescription", async ({ page }) => {
+  const posts: any[] = [];
+  await page.route("**/api/visits/*/consultation", route => {
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    return route.fulfill({ json: { orders: saved(body.data) } });
+  });
+  await fixture(page);
+  await fill(page);
+  await expect(page.locator('[name="refillIntervalDays"]')).toHaveCount(0);
+  await expect(page.locator('[name="refillValidUntil"]')).toHaveCount(0);
+  await page.getByLabel("Refills allowed").fill("2");
+  await expect(page.getByLabel("Days between supplies (optional)")).toHaveAttribute("placeholder", "Course is 2 days");
+  await page.getByLabel("Days between supplies (optional)").fill("28");
+  await page.getByLabel("Refills expire on (optional)").fill("2099-06-30");
+  await page.getByRole("button", { name: "Save prescription", exact: true }).click();
+  await expect(page.locator(".rxSaved tbody tr")).toHaveCount(1);
+  expect(posts[0].data.prescriptions[0]).toMatchObject({ refillsAllowed: 2, refillIntervalDays: 28, refillValidUntil: "2099-06-30" });
+  await expect(page.locator(".rxSaved tbody tr").first()).toContainText("Refills: 2 (at least 28 days apart, expire 2099-06-30)");
+  // Setting refills back to none clears the limits so nothing stale is sent.
+  await fill(page, "B");
+  await page.getByLabel("Refills allowed").fill("1");
+  await page.getByLabel("Days between supplies (optional)").fill("10");
+  await page.getByLabel("Refills allowed").fill("0");
+  await page.getByRole("button", { name: "Save prescription", exact: true }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].data.prescriptions[0].refillIntervalDays).toBeUndefined();
+  expect(posts[1].data.prescriptions[0].refillValidUntil).toBeUndefined();
 });

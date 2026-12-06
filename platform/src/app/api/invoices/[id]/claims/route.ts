@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
+import { duplicateChargeMessage } from "@/lib/single-charge";
 import { appendAudit } from "@/lib/audit";
 import { operationalReference } from "@/lib/domain";
 import { prepareShaDraftClaim, shaGatewayReadiness } from "@/lib/sha";
@@ -156,6 +157,8 @@ export async function POST(
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return NextResponse.json(result, { status: 201 });
   } catch (e) {
+    const duplicateCharge = duplicateChargeMessage(e);
+    if (duplicateCharge) return NextResponse.json({ error: duplicateCharge }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
     return apiError(e);
   }
 }

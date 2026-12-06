@@ -2,28 +2,71 @@
 @media screen {
   :root {
     color-scheme: light;
+    /* Calm blue: white surfaces, deep blue actions, near-black text. Older --teal names
+       point at the same blue so every screen shares one action colour. */
     --blue: #1d4ed8;
-    --blue-dark: #173da6;
-    --accent-soft: #edf4ff;
-    --accent-border: #b8cef3;
-    /* Compatibility for older components that use teal as an interface accent. */
+    --blue-dark: #1e40af;
+    --accent-soft: #eff6ff;
+    --accent-border: #bfdbfe;
     --teal: var(--blue);
     --teal-soft: var(--accent-soft);
-    --ink: #172d4a;
-    --muted: #52647c;
-    --line: #d7e2f0;
-    --bg: #f3f7fc;
+    --ink: #111827;
+    --muted: #4b5563;
+    --line: #e5e7eb;
+    --bg: #f6f8fb;
     --surface: #fff;
-    --shadow: 0 4px 18px rgb(30 64 120 / 5%);
+    --shadow: 0 4px 18px rgb(17 24 39 / 5%);
+    /* One colour per department, used for the menu marker, the module trail and home tiles.
+       Colour is never the only cue: every place also shows the department name. */
+    --dept-reception: #1d4ed8;
+    --dept-triage: #c2410c;
+    --dept-consultation: #7e22ce;
+    --dept-clinics: #be185d;
+    --dept-laboratory: #0f766e;
+    --dept-radiology: #4338ca;
+    --dept-pharmacy: #15803d;
+    --dept-cashier: #b45309;
+    --dept-reports: #4b5563;
+    --dept-admin: #374151;
+    --dept: var(--blue);
   }
 
-  ::selection { background: #c9ddff; color: #132c56; }
+  /* Larger, easier targets and text for everyday use on shared clinic computers. */
+  body { font-size: 16px; }
+  .primary, .secondary, .new, .cardHead button, .actions button { min-height: 44px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select { min-height: 44px; }
+  input, select, textarea { font-size: 16px; }
+  textarea { min-height: 88px; }
+  label { font-size: 14px; }
+
+  [data-department="reception"] { --dept: var(--dept-reception); }
+  [data-department="triage"] { --dept: var(--dept-triage); }
+  [data-department="consultation"] { --dept: var(--dept-consultation); }
+  [data-department="clinics"] { --dept: var(--dept-clinics); }
+  [data-department="laboratory"] { --dept: var(--dept-laboratory); }
+  [data-department="radiology"] { --dept: var(--dept-radiology); }
+  [data-department="pharmacy"] { --dept: var(--dept-pharmacy); }
+  [data-department="cashier"] { --dept: var(--dept-cashier); }
+  [data-department="reports"] { --dept: var(--dept-reports); }
+  [data-department="admin"] { --dept: var(--dept-admin); }
+
+  /* Home: one big button per queue the user works. */
+  .homeWork { margin: 22px 0; }
+  .homeWork > h2 { margin: 0 0 2px; font-size: 22px; }
+  .homeWork > p { margin: 0 0 14px; color: var(--muted); }
+  .homeWorkTiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+  .homeWorkTile { display: grid; gap: 6px; min-height: 104px; padding: 18px 18px 16px; border: 1px solid var(--line); border-left: 8px solid var(--dept); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; box-shadow: var(--shadow); }
+  .homeWorkTile strong { font-size: 20px; line-height: 1.2; color: var(--dept); }
+  .homeWorkTile span { font-size: 15px; color: var(--muted); }
+  .homeWorkTile:hover { background: #f8fafc; border-color: var(--dept); }
+
+  ::selection { background: #dbeafe; color: #111827; }
   body { background: var(--bg); }
   .workspace h1, .heroCopy h1 { color: var(--ink); }
-  .workspace h2 { color: #203c62; }
+  .workspace h2 { color: #1e3a8a; }
   .card, .formCard, .readinessStrip { box-shadow: var(--shadow); }
 
-  /* White navigation keeps the patient workspace bright; blue marks the current area. */
+  /* White navigation keeps the patient workspace bright; deep blue and the department colour mark the current area. */
   .sidebar {
     background: var(--surface);
     color: var(--ink);
@@ -32,16 +75,31 @@
   }
   .sidebar .brandWordmark { padding: 8px 2px; border-radius: 0; }
   .sidebar .brand small { color: var(--muted); opacity: 1; }
-  .sidebar nav { gap: 5px; }
-  .sidebar nav button { color: #465d7a; border-radius: 9px; }
+  .sidebar nav button { color: #374151; border-radius: 9px; }
   .sidebar nav button:hover:not(.active) { color: var(--blue-dark); background: var(--accent-soft); }
   .sidebar nav button.active { background: var(--blue); color: #fff; box-shadow: 0 3px 8px rgb(29 78 216 / 15%); }
-  .facility { background: #f6f9ff; border-color: var(--line); border-radius: 10px; }
+  /* Modules grouped by department: small labels, compact rows, the whole menu fits a laptop screen. */
+  .sidebar nav { gap: 10px; }
+  .sidebar .navGroup { display: grid; gap: 2px; }
+  .sidebar .navGroupLabel { padding: 0 12px 3px; color: var(--muted); font-size: 12px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+  .sidebar .navGroup button { min-height: 40px; padding: 8px 12px; font-size: 15.5px; text-align: left; }
+  /* Department modules: a live count of patients waiting in each department's queue. */
+  .sidebar .navGroupLabel { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sidebar .navGroupLabel::before { content: ""; width: 10px; height: 10px; flex: none; margin-right: -2px; border-radius: 3px; background: var(--dept); }
+  .sidebar .navGroupLabel { justify-content: flex-start; }
+  .sidebar .navGroupLabel .navCount { margin-left: auto; }
+  .sidebar .currentDepartment .navGroupLabel { color: var(--ink); }
+  .sidebar .navGroup.currentDepartment button.active { background: var(--dept); box-shadow: none; }
+  .navCount { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--dept); color: #fff; font-size: 11px; letter-spacing: 0; text-align: center; }
+  .navCount.empty { background: var(--accent-soft); color: var(--muted); }
+  .moduleTrail { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding-left: 10px; border-left: 6px solid var(--dept); color: var(--ink); font-size: 13px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+  .moduleTrailCount { padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--blue-dark); letter-spacing: 0; text-transform: none; }
+  .facility { background: #f1f5f9; border-color: var(--line); border-radius: 10px; }
   .facility small, .facility span { opacity: 1; color: var(--muted); }
   .facility button { background: white; color: var(--blue-dark); border-color: var(--accent-border); }
   .facility button:hover { background: var(--accent-soft); }
   .mobileNavToggle { background: var(--blue-dark); color: white; border-color: var(--blue-dark); }
-  .navScrim { background: rgb(19 42 78 / 45%); }
+  .navScrim { background: rgb(17 24 39 / 45%); }
 
   /* Use the same selected state across reception, care queues and record registers. */
   .flowDepartment { border-color: var(--line); background: #f8faff; color: var(--ink); }
@@ -56,19 +114,19 @@
   .workflowSteps .current strong { color: var(--blue-dark); }
   .workflowSteps .current b { background: var(--blue); }
   .taskRow { border-left-color: var(--accent-border); }
-  .row:hover:not(.overdue):not(.emergency), .taskRow:hover:not(.overdue):not(.emergency) { background: #f4f8ff; border-color: var(--accent-border); }
+  .row:hover:not(.overdue):not(.emergency), .taskRow:hover:not(.overdue):not(.emergency) { background: #f5f9ff; border-color: var(--accent-border); }
 
   .patientContext, .patientBanner, .clinicalBoundary, .receiverAcknowledgement {
     background: var(--accent-soft);
     border-color: var(--accent-border);
   }
   .contextAction { color: var(--blue-dark); border-color: var(--accent-border); }
-  .contextAction:hover { background: #dfeaff; }
-  .privacyNotice:not(.warning), .stepAction { background: #f1f6ff; border-color: var(--accent-border); }
+  .contextAction:hover { background: #dbeafe; }
+  .privacyNotice:not(.warning), .stepAction { background: #f5f9ff; border-color: var(--accent-border); }
   .privacyNotice:not(.warning) strong { color: var(--blue-dark); }
-  .readinessGrid article { background: #f5f8fe; }
+  .readinessGrid article { background: #f8fafc; }
 
-  input, select, textarea { border-color: #a5b8d1; }
+  input, select, textarea { border-color: #9ca3af; }
   input:focus, select:focus, textarea:focus { border-color: var(--blue); outline: 3px solid rgb(29 78 216 / 18%); }
   input[type="checkbox"], input[type="radio"], .queueToggle input { accent-color: var(--blue); }
   :is(button, input, select, textarea, summary, a):focus-visible,
@@ -76,23 +134,24 @@
   .dataForm.worklistFieldset { margin-block: 16px; }
 
   /* Public entry uses the same surfaces and actions as the staff workspace. */
-  .publicEntry, .login { background: linear-gradient(135deg, #fff 12%, #eef5ff 68%, #e5efff); }
+  .publicEntry, .login { background: linear-gradient(135deg, #fff 12%, #eff6ff 68%, #dbeafe); }
   .publicNav > a { color: var(--blue-dark); background: white; border-color: var(--accent-border); }
   .publicNav > a:hover { background: var(--accent-soft); }
   .heroPrimary { background: var(--blue); color: white; }
   .heroPrimary:hover { background: var(--blue-dark); }
   .publicFeatures article { background: white; border-color: var(--line); border-top: 3px solid var(--accent-border); }
   .publicFeatures b { color: var(--blue); }
-  .landingLogin { border-color: var(--line); box-shadow: 0 16px 44px rgb(30 64 120 / 14%); }
+  .landingLogin { border-color: var(--line); box-shadow: 0 16px 44px rgb(17 24 39 / 14%); }
   .publicFooter { border-color: var(--line); }
 
   /* Green remains a success/completion signal, separate from blue navigation. */
+  .alert.success { background: #ecfdf3; border-color: #a6e9c3; color: #14532d; }
   .readinessStatus.ready { background: #ecf9f1; color: #17613d; }
   .workflowSteps .complete b { background: #18704a; color: white; }
 
   @media (prefers-contrast: more) {
-    :root { --muted: #344b69; --line: #869bb6; --accent-border: #6687b8; }
-    input, select, textarea { border-color: #66809f; }
+    :root { --muted: #374151; --line: #6b7280; --accent-border: #3b5bdb; }
+    input, select, textarea { border-color: #4b5563; }
   }
   @media (forced-colors: active) {
     .sidebar nav button.active, .flowDepartment[aria-pressed="true"],
@@ -102,3 +161,40 @@
     }
   }
 }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Check-in: arrival type as three large choices instead of a dropdown. */
+.arrivalChoices { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.arrivalChoices legend { padding: 0 0 6px; font-size: 14px; font-weight: 700; }
+.arrivalChoice { display: flex !important; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; border: 2px solid var(--line); border-radius: 10px; background: var(--surface); font-weight: 500; cursor: pointer; }
+.arrivalChoice input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; }
+.arrivalChoice span { display: grid; gap: 2px; }
+.arrivalChoice strong { font-size: 16px; }
+.arrivalChoice small { color: var(--muted); font-size: 13px; }
+.arrivalChoice:has(input:checked) { border-color: var(--blue); background: var(--accent-soft); }
+.emergencyChoice strong { color: #b42318; }
+.emergencyChoice:has(input:checked) { border-color: #b42318; background: #fef3f2; }
+.arrivalChoices:disabled .arrivalChoice { cursor: not-allowed; opacity: .75; }
+/* Triage: numbered steps and the category as four colour-coded choices. */
+.triageStep { margin: 8px 0 0; font-size: 17px; color: var(--ink); }
+legend.triageStep { padding: 0 0 4px; font-weight: 700; color: #1e3a8a; }
+.triageCategories { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.triageCategories legend { padding: 0 0 6px; font-size: 14px; font-weight: 700; }
+.triageCategory { --tc: #15803d; --tc-soft: #ecfdf3; display: flex !important; align-items: center; gap: 10px; min-height: 56px; padding: 10px 14px; border: 2px solid var(--line); border-left: 10px solid var(--tc); border-radius: 10px; background: var(--surface); font-size: 16px; font-weight: 700; cursor: pointer; }
+.triageCategory.yellow { --tc: #ca8a04; --tc-soft: #fefce8; }
+.triageCategory.orange { --tc: #ea580c; --tc-soft: #fff7ed; }
+.triageCategory.red { --tc: #b42318; --tc-soft: #fef3f2; }
+.triageCategory input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; accent-color: var(--tc); }
+.triageCategory:has(input:checked) { border-color: var(--tc); background: var(--tc-soft); }
+fieldset:disabled .triageCategory { cursor: not-allowed; opacity: .75; }
+/* Consultation: numbered sections and Previous / Next at the foot of each pane. */
+.encounterStepNumber { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 10px; border-radius: 999px; background: rgb(255 255 255 / 16%); font-size: 13px; font-weight: 800; flex: none; }
+.encounterRailMenu nav button { display: flex; align-items: center; }
+.encounterRailMenu nav button[aria-current="step"] .encounterStepNumber { background: var(--blue); color: #fff; }
+.encounterStepOf { margin: 0 0 2px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.encounterStepFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.encounterStepFooter button { min-height: 48px; padding-inline: 20px; font-size: 16px; }
+.encounterUpNext { margin-left: auto; color: var(--muted); }
+/* Prescription: a short step title and a clear read-back of what will be saved. */
+.rxStepTitle { grid-column: 1 / -1; margin: 4px 0 0; font-size: 15px; font-weight: 750; color: #1e3a8a; }
+.rxSummary { margin: 0 0 10px; padding: 12px 14px; border: 1px solid var(--accent-border); border-left: 6px solid var(--blue); border-radius: 10px; background: var(--accent-soft); color: var(--ink); font-size: 16px; font-weight: 600; }
+.rxCheck { min-height: 44px; align-items: center; }

@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { rolesSummary } from "@/lib/role-labels";
+import { departmentForScreen, departmentQueueCounts, FORMS_PERMISSION, homeWorkTiles, visibleDepartments } from "@/lib/department-modules";
 import dynamic from "next/dynamic";
 import { flushSync } from "react-dom";
 import { confirmWorkspaceNavigation } from "@/components/useUnsavedConsultation";
@@ -327,28 +329,11 @@ export default function ClinicalApp() {
     }
   }
 
-  const allNav: [Screen, string, string?][] = [
-    ["dashboard", "Home"],
-    ["registration", "Registration", "patient.create"],
-    ["appointments", "Appointments", "visit.create"],
-    ["followUps", "Follow-up work", "visit.read"],
-    ["triage", "Triage", user.permissions.includes("triage.write") ? "triage.write" : "vitals.write"],
-    ["servicePoints", "Service points", "encounter.write"],
-    ["consultation", "Consultation", "encounter.write"],
-    ["diagnostics", "Laboratory", "laboratory.write"],
-    ["diagnosticReviews", "Diagnostic review work", "clinical.results.read"],
-    ["imaging", "Imaging", "imaging.write"],
-    ["pharmacy", "Pharmacy & stock", "inventory.view"],
-    ["billing", "Billing", "billing.read"],
-    ["summaries", "Patient records", "clinical.summary.read"],
-    ["surveillance", "Local IDSR", "surveillance.read"],
-  ];
-  const nav: [Screen, string][] = allNav.filter(([, , permission]) => !permission || user.permissions.includes(permission)).map(([key, label]) => [key, label]);
-  if (user.permissions.some(permission => ["reports.clinical", "reports.operations"].includes(permission)))
-    nav.push(["reports", "Reports"]);
-  if ((user.permissions || []).includes("admin.dashboard"))
-    nav.push(["admin", "Administration"]);
-  if (documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission))) nav.push(["forms", "Clinic forms"]);
+  // Modules are grouped by department, following the MWEIN_HMIS navigation (§14).
+  // Triage, consultation and service points open from patient queues, not the menu.
+  const departments = visibleDepartments(user.permissions, documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission)) ? [FORMS_PERMISSION] : []);
+  const queueCounts = departmentQueueCounts(visits, user.permissions);
+  const currentDepartment = departmentForScreen(screen);
   return (
     <main className={`shell ${encounterFocused ? "encounterFocused" : ""}`}>
       {!encounterFocused && <button className="mobileNavToggle noPrint" aria-label={mobileNavOpen ? "Close menu" : "☰ Menu"} aria-expanded={mobileNavOpen} aria-controls="main-navigation" onClick={() => setMobileNavOpen(value => !value)}><span>{mobileNavOpen ? "Close menu" : "☰ Menu"}</span><span aria-hidden="true"><BrandWordmark className="mobileWordmark" /></span></button>}
@@ -361,16 +346,28 @@ export default function ClinicalApp() {
             <small>Exceptional care close to you.</small>
           </div>
         </div>
-        <nav>
-          {nav.filter(([key]) => !["triage", "consultation", "servicePoints"].includes(key)).map(([key, label]) => (
-            <button
-              className={screen === key ? "active" : ""}
-              onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
-              key={key}
-            >
-              {label}
-            </button>
-          ))}
+        <nav aria-label="Department modules">
+          {departments.map(department => {
+            const waiting = department.queue ? queueCounts[department.queue] || 0 : 0;
+            const countId = `nav-count-${department.key}`;
+            return (
+              <div className={`navGroup ${currentDepartment?.key === department.key ? "currentDepartment" : ""}`} data-department={department.key} key={department.key} role="group" aria-label={department.label}>
+                {department.key !== "home" && <span className="navGroupLabel" aria-hidden="true">{department.label}{department.queue && <span className={`navCount ${waiting ? "" : "empty"}`}>{waiting}</span>}</span>}
+                {department.queue && <span id={countId} className="visuallyHidden">{waiting} waiting</span>}
+                {department.entries.map(({ screen: key, label }, index) => (
+                  <button
+                    className={screen === key ? "active" : ""}
+                    aria-current={screen === key ? "page" : undefined}
+                    aria-describedby={department.queue && index === 0 ? countId : undefined}
+                    onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); if (key === "visit") { setSelected(null); setAppointment(null); } setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
+                    key={key}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="facility">
           <small>Signed in as</small>
@@ -380,6 +377,7 @@ export default function ClinicalApp() {
         </div>
       </aside>}
       <section className="workspace">
+        {!encounterFocused && currentDepartment && currentDepartment.key !== "home" && <p className="moduleTrail noPrint" data-department={currentDepartment.key}><span>{currentDepartment.label}</span>{currentDepartment.queue && <span className="moduleTrailCount">{queueCounts[currentDepartment.queue] || 0} waiting</span>}</p>}
         {navigationError && <p className="alert" role="alert">{navigationError}</p>}
         {visitsRefreshFailed && user.permissions.includes("visit.read") && (
           <div className="alert syncWarning" role="status">
@@ -489,10 +487,16 @@ export default function ClinicalApp() {
                 setFocusedVisitId(null); setScreen("dashboard");
                 return;
               }
-              const initialStatus = visit.clinic === "Walk-in" ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE";
+              const refill = visit.clinic === "Medicine refill";
+              const initialStatus = refill ? "AWAITING_PHARMACY" : visit.clinic === "Walk-in" ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE";
               if (visit.status && visit.status !== initialStatus) {
                 setNotice(`Check-in saved as ${visit.visitNumber}. This visit has progressed to ${visit.status.replaceAll("_", " ").toLowerCase()}; continue its current task.`);
                 setFocusedVisitId(null); setScreen("dashboard");
+                return;
+              }
+              if (refill) {
+                setNotice(`${visit.visitNumber} started and sent to pharmacy for a medicine refill.`);
+                setScreen(user.permissions.includes("pharmacy.dispense") ? "pharmacy" : "dashboard");
                 return;
               }
               const direct = visit.clinic === "Walk-in";
@@ -650,7 +654,7 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <a className="heroPrimary" href="#sign-in">Open clinical workspace</a>
             <span>Secure · Role-based · Audit-ready</span>
           </div>
-          <img className="loginImage" src="/images/mwein-care-hero.jpg" width={1672} height={941} alt="Clinician reviewing care information with a patient" />
+          <img className="loginImage" src="/images/mwein-care-hero.webp" width={1672} height={941} fetchPriority="high" alt="Clinician reviewing care information with a patient" />
         </div>
         <aside className="loginVisual" id="sign-in">
           <form className="formCard landingLogin" onSubmit={submit}>
@@ -751,7 +755,7 @@ function Dashboard({
         <div>
           <p className="eyebrow">Mwein · care workspace</p>
           <h1>My work now</h1>
-          <p>{user.roles?.join(" · ") || "Clinical operations"} · tasks are ordered by urgency and waiting time.</p>
+          <p>{rolesSummary(user.roles)} · tasks are ordered by urgency and waiting time.</p>
         </div>
       </header>
       {user.permissions.some(permission => ["patient.create", "visit.create"].includes(permission)) && <section className="card" aria-label="Reception">
@@ -764,11 +768,20 @@ function Dashboard({
           </>}
         </div>
       </section>}
-      <section className="card homeEncounterHub" aria-label="Encounter workspace"><div><p className="eyebrow">Clinical care</p><h2>Encounter workspace</h2><p>Open a patient queue to begin or continue care.</p></div><div className="homeEncounterActions">{[
-        { key: "triage" as Screen, label: "Triage", allowed: user.permissions.some(permission => ["triage.write", "vitals.write"].includes(permission)) },
-        { key: "consultation" as Screen, label: "Consultation", allowed: user.permissions.includes("encounter.write") },
-        { key: "servicePoints" as Screen, label: "Service points", allowed: user.permissions.includes("encounter.write") },
-      ].filter(item => item.allowed).map(item => <button key={item.key} type="button" className="secondary" onClick={() => onOpenWorkspace(item.key)}>{item.label}</button>)}</div></section>
+      {(() => {
+        const tiles = homeWorkTiles(user.permissions, departmentQueueCounts(visits, user.permissions));
+        return tiles.length ? <section className="homeWork" aria-label="My work">
+          <h2>My work</h2>
+          <p>Choose your area. The number shows how many patients are waiting.</p>
+          <div className="homeWorkTiles">{tiles.map(tile => {
+            const describedBy = `home-tile-${tile.department}`;
+            return <button key={tile.screen} type="button" className="homeWorkTile" data-department={tile.department} aria-label={tile.label} aria-describedby={describedBy} onClick={() => onOpenWorkspace(tile.screen)}>
+              <strong aria-hidden="true">{tile.label}</strong>
+              <span id={describedBy}>{tile.waiting === undefined ? tile.hint : `${tile.waiting} waiting · ${tile.hint}`}</span>
+            </button>;
+          })}</div>
+        </section> : null;
+      })()}
       <div className="metrics">
         <article>
           <small>My open tasks</small>
@@ -981,16 +994,13 @@ function PatientRegister({
       <header>
         <div>
           <p className="eyebrow">Reception</p>
-          <h1>Reception · Patient registration</h1>
-          <p>
-            Find an existing patient or register a new patient, then continue to
-            clinic check-in.
-          </p>
+          <h1>Patient registration</h1>
+          <p>Search first so the patient is not registered twice. Then check them in.</p>
         </div>
       </header>
       <section className="card search">
         <label>
-          Find an existing patient
+          Step 1 · Search first: is the patient already registered?
           <input
             value={patientQuery}
             onChange={(e) => search(e.target.value)}
@@ -999,6 +1009,7 @@ function PatientRegister({
         </label>
         {patientSearch.loading && <p role="status">Searching patients…</p>}
         {patientSearch.error && <p role="alert">{patientSearch.error}</p>}
+        {patientQuery.trim().length >= 2 && !patientSearch.loading && !patientSearch.error && !patients.length && <p className="registrationHint">No match. Register the patient below.</p>}
         {patients.map((p) => (
           <button
             className="patientResult"
@@ -1017,33 +1028,35 @@ function PatientRegister({
       </section>
       <form className="card registrationForm" aria-label="Patient registration" onSubmit={submit}>
         <header className="registrationHeading"><div>
-          <h2>Register a new patient</h2>
-          <p>Required fields are marked with an asterisk.</p>
+          <h2>Step 2 · Register a new patient</h2>
+          <p>Fill the fields marked *. The rest can be added later.</p>
         </div>
-        <label>Registration route
+        <label>Who is giving the details?
           <select name="registrationMode" value={registrationMode} onChange={(event) => setRegistrationMode(event.target.value)}>
-            <option value="STANDARD">Patient provides identity and consent</option>
-            <option value="GUARDIAN_ASSISTED">Parent, guardian or representative</option>
-            <option value="EMERGENCY_UNKNOWN">Emergency unidentified patient</option>
+            <option value="STANDARD">The patient</option>
+            <option value="GUARDIAN_ASSISTED">A parent, guardian or helper</option>
+            <option value="EMERGENCY_UNKNOWN">Emergency: patient cannot be identified</option>
           </select>
         </label>
         </header>
         {error && <div className="alert" role="alert">{error}</div>}
-        {registrationMode === "EMERGENCY_UNKNOWN" && <div className="wide notice">Create a restricted temporary identity without inventing a name, age, phone or consent. Reconcile identity as soon as clinically safe.</div>}
-        <fieldset className="registrationSection"><legend>Patient details</legend>
+        {registrationMode === "EMERGENCY_UNKNOWN" && <div className="wide notice">Leave unknown details blank. Do not guess a name, age, phone or consent. Update the record as soon as it is safe.</div>}
+        <fieldset className="registrationSection"><legend>Name</legend>
         <div className="registrationFields registrationNames">
         <label>First name {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="givenName" required={registrationMode !== "EMERGENCY_UNKNOWN"} autoComplete="given-name" /></label>
         <label>Middle name<input name="middleName" autoComplete="additional-name" /></label>
         <label>Surname {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="familyName" required={registrationMode !== "EMERGENCY_UNKNOWN"} autoComplete="family-name" /></label>
         </div>
+        </fieldset>
+        <fieldset className="registrationSection"><legend>Age, sex and phone</legend>
         <div className="registrationFields registrationDemographics">
+        <label>
+          Estimated age
+          <input name="estimatedAgeYears" type="number" min="0" max="120" inputMode="numeric" placeholder="Years, if no date of birth" />
+        </label>
         <label>
           Date of birth
           <input name="dateOfBirth" type="date" />
-        </label>
-        <label>
-          Estimated age
-          <input name="estimatedAgeYears" type="number" min="0" max="120" />
         </label>
         <label>
           Sex at birth {registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}
@@ -1051,31 +1064,22 @@ function PatientRegister({
             <option value="" disabled>
               Select
             </option>
-            <option>FEMALE</option>
-            <option>MALE</option>
-            <option>INTERSEX</option>
-            <option>UNKNOWN</option>
+            <option value="FEMALE">Female</option>
+            <option value="MALE">Male</option>
+            <option value="INTERSEX">Intersex</option>
+            <option value="UNKNOWN">Not known</option>
           </select>
         </label>
         <label>
-          {registrationMode === "GUARDIAN_ASSISTED" ? "Representative phone *" : `Phone ${registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}`}<input name="phone" type="tel" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
+          {registrationMode === "GUARDIAN_ASSISTED" ? "Representative phone *" : `Phone ${registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}`}<input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07… or +254…" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
         </label>
         </div>
         </fieldset>
-        <fieldset className="registrationSection"><legend>Identifiers and communication</legend>
-        <div className="registrationFields registrationIdentifiers">
-        <label>
-          National ID
-          <input name="nationalId" />
-        </label>
-        <label>
-          SHA number
-          <input name="shaNumber" />
-        </label>
-        <label>Preferred language<select name="preferredLanguage"><option>English</option><option>Kiswahili</option></select></label>
-        </div>
-        </fieldset>
-        <fieldset className="registrationSection"><legend>Location</legend>
+        {registrationMode === "GUARDIAN_ASSISTED" && <fieldset className="registrationSection"><legend>Parent, guardian or helper</legend><div className="registrationFields">
+          <label>Representative name *<input name="representativeName" required /></label>
+          <label>Relationship *<input name="representativeRelationship" required placeholder="Parent, guardian, spouse…" /></label>
+        </div></fieldset>}
+        <fieldset className="registrationSection"><legend>Where the patient lives</legend>
         <div className="registrationFields registrationLocation">
         <label>
           County {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="county" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
@@ -1083,24 +1087,29 @@ function PatientRegister({
         <label>
           Subcounty {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="subcounty" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
         </label>
-        <label>
-          Ward
-          <input name="ward" />
-        </label>
-        <label>
-          Village
-          <input name="village" />
-        </label>
         </div>
         </fieldset>
-        {registrationMode === "GUARDIAN_ASSISTED" && <fieldset className="registrationSection"><legend>Representative</legend><div className="registrationFields">
-          <label>Representative name *<input name="representativeName" required /></label>
-          <label>Relationship *<input name="representativeRelationship" required placeholder="Parent, guardian, spouse…" /></label>
-        </div></fieldset>}
-        {registrationMode === "EMERGENCY_UNKNOWN" && <label className="wide">Emergency registration reason *<textarea name="emergencyReason" required minLength={5} placeholder="Why identity and consent cannot currently be obtained" /></label>}
+        <fieldset className="registrationSection"><legend>SHA cover</legend>
+        <div className="registrationFields registrationSha">
+        <label>SHA number<input name="shaNumber" aria-describedby="registration-sha-hint" /></label>
+        <p id="registration-sha-hint" className="registrationHint">Ask every patient. Leave blank if they have none.</p>
+        </div>
+        </fieldset>
+        <details className="registrationSection registrationMore">
+          <summary>More details (optional): National ID, language, ward, village</summary>
+          <div className="registrationFields registrationVillage">
+            <label>National ID<input name="nationalId" inputMode="numeric" /></label>
+            <label>Preferred language<select name="preferredLanguage"><option>English</option><option>Kiswahili</option></select></label>
+          </div>
+          <div className="registrationFields registrationVillage">
+            <label>Ward<input name="ward" /></label>
+            <label>Village<input name="village" /></label>
+          </div>
+        </details>
+        {registrationMode === "EMERGENCY_UNKNOWN" && <label className="wide">Emergency registration reason *<textarea name="emergencyReason" required minLength={5} placeholder="Why the patient cannot be identified or give consent now" /></label>}
         <input type="hidden" name="noticeVersion" value="MWEIN-PRIVACY-2026-01" />
         <input type="hidden" name="lawfulBasis" value={registrationMode === "EMERGENCY_UNKNOWN" ? "VITAL_INTERESTS" : "CONSENT"} />
-        <fieldset className="registrationSection"><legend>Consent</legend><div className="registrationConsents">
+        <fieldset className="registrationSection"><legend>Patient agreement {registrationMode === "EMERGENCY_UNKNOWN" ? "(when possible)" : "(ask the patient)"}</legend><div className="registrationConsents">
           <label>
             <input name="treatmentConsent" type="checkbox" required={registrationMode !== "EMERGENCY_UNKNOWN"} /> Consent
             to treatment {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}
@@ -1204,11 +1213,8 @@ function StartVisit({
       <header>
         <div>
           <p className="eyebrow">{fromConsultation ? "Consultation room" : "Reception"}</p>
-          <h1>Clinic check-in</h1>
-          <p>
-            Confirm the destination clinic and arrival type. Specialty and
-            walk-in services use their focused clinical workflow.
-          </p>
+          <h1>Patient check-in</h1>
+          <p>Choose the clinic and how the patient arrived, then press Check in patient.</p>
         </div>
       </header>
       <form className="card" onSubmit={submit}>
@@ -1231,7 +1237,7 @@ function StartVisit({
           <label className="wide">
             Search patient *
             <input
-              placeholder="Name, patient number or phone"
+              placeholder="Name, patient number, phone, National ID or SHA number"
               value={query}
               onChange={event => setQuery(event.target.value)}
             />
@@ -1261,17 +1267,18 @@ function StartVisit({
             ))}
           </select>
         </label>
-        <label>
-          Arrival type *
-          <select name="visitType" defaultValue={appointment ? "APPOINTMENT" : "WALK_IN"} disabled={Boolean(appointment)}>
-            <option value="WALK_IN">Walk-in</option>
-            <option value="APPOINTMENT">Appointment</option>
-            <option value="EMERGENCY">Emergency</option>
-          </select>
-        </label>
+        <fieldset className="arrivalChoices wide" disabled={Boolean(appointment)}>
+          <legend>Arrival type *</legend>
+          {([["WALK_IN", "Walk-in", "Came without booking"], ["APPOINTMENT", "Appointment", "Has a booking"], ["EMERGENCY", "Emergency", "Needs care now"]] as const).map(([value, label, hint]) => (
+            <label key={value} className={`arrivalChoice ${value === "EMERGENCY" ? "emergencyChoice" : ""}`}>
+              <input type="radio" name="visitType" value={value} defaultChecked={value === (appointment ? "APPOINTMENT" : "WALK_IN")} />
+              <span><strong>{label}</strong><small>{hint}</small></span>
+            </label>
+          ))}
+        </fieldset>
         {(appointment?.clinic || clinic) === "ANC" && <fieldset className="coverageItems wide ancAdmission">
           <legend>ANC pregnancy confirmation</legend>
-          <p>Facility routing rule: routine ANC entry requires documented positive pregnancy confirmation. WHO guidance calls for pregnancy confirmation at the first contact and timely, respectful care. Negative, pending or untested results go to pregnancy confirmation or general clinical assessment; emergencies go directly to Emergency.</p>
+          <p>Routine ANC needs a positive pregnancy test on record. If the test is negative, pending or not done, send the patient for pregnancy confirmation or general assessment instead. Emergencies go straight to Emergency.</p>
           <label>Pregnancy-test result *<select name="ancResult" defaultValue="" required><option value="">Select result</option><option value="POSITIVE">Positive</option><option value="NEGATIVE">Negative</option><option value="PENDING">Pending</option><option value="NOT_TESTED">Not tested</option></select></label>
           <label>Confirmation source *<select name="ancMethod" defaultValue="" required><option value="">Select source</option><option value="FACILITY_LAB">Facility laboratory</option><option value="EXTERNAL_LAB">External laboratory</option></select></label>
           <label>Test date *<input name="ancTestedAt" type="date" max={new Date().toISOString().slice(0, 10)} required /></label>
@@ -1281,11 +1288,8 @@ function StartVisit({
         </fieldset>}
         {chosen && <PayerCoverageFields key={chosen.id} shaNumber={chosen.identifiers?.find(identifier => identifier.type === "SHA")?.value} />}
         <div className="privacyNotice wide">
-          <strong>Privacy by design</strong>
-          <span>
-            Do not ask or record symptoms at reception. The clinician will
-            obtain the complaint and history in the consultation room.
-          </span>
+          <strong>Privacy</strong>
+          <span>Do not ask about symptoms here. The clinician will ask in private.</span>
         </div>
         </fieldset>
         <button className="primary" disabled={saving || !chosen || Boolean(existingVisit)}>{saving ? "Confirming check-in…" : confirmedVisit ? "Continue to worklist" : uncertain ? "Retry same check-in" : "Check in patient"}</button>

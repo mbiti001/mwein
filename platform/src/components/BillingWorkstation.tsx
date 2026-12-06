@@ -12,6 +12,9 @@ import { FacilityLetterhead } from "@/components/FacilityBrand";
 import VisitCoveragePanel, { type VisitCoverageView } from "@/components/VisitCoveragePanel";
 import PayerRegisterPanel from "@/components/PayerRegisterPanel";
 type Visit = {
+  /** Present for cash, non-emergency visits: what must be paid before laboratory or pharmacy service. */
+  prepayment?: { dueBeforeService: number; medicineAdvance: number };
+  queues?: { servicePoint: string; status: string }[];
   id: string;
   visitNumber: string;
   status: string;
@@ -127,7 +130,10 @@ export default function BillingWorkstation({
   initialVisitId?: string | null;
   onInitialVisitOpened?: () => void;
 }) {
-  const queue = useMemo(() => visits.filter((v) => v.invoice && ["AWAITING_PAYMENT", "DISCHARGED", "REFERRED"].includes(v.status)), [visits]);
+  // End-of-visit billing, plus cash patients sent to pay before laboratory or pharmacy service.
+  const queue = useMemo(() => visits.filter((v) => v.invoice && (["AWAITING_PAYMENT", "DISCHARGED", "REFERRED"].includes(v.status)
+    || (v.prepayment?.dueBeforeService ?? 0) > 0.004
+    || (v.queues ?? []).some(entry => entry.servicePoint === "BILLING" && ["WAITING", "CALLED", "IN_PROGRESS"].includes(entry.status)))), [visits]);
   const [active, setActive] = useState<Visit | null>(null);
   useEffect(() => { setActive(current => current ? visits.find(visit => visit.id === current.id) || null : null); }, [visits]);
   const [error, setError] = useState("");
@@ -151,7 +157,9 @@ export default function BillingWorkstation({
     contract: { phase: string; activationReady: boolean; draftVersion: string };
   } | null>(null);
   const shaReady = Boolean(shaReadiness?.ready);
-  useEffect(() => { void jsonRequest<{ ready: boolean; contract: { phase: string; activationReady: boolean; draftVersion: string } }>("/api/integrations/sha/readiness", undefined, "SHA readiness could not be checked").then(setShaReadiness).catch(() => setShaReadiness(null)); }, []);
+  // Only staff who may prepare claims can read SHA readiness; others would only get a refused request.
+  const canPrepareClaims = permissions.includes("claims.write");
+  useEffect(() => { if (!canPrepareClaims) return; void jsonRequest<{ ready: boolean; contract: { phase: string; activationReady: boolean; draftVersion: string } }>("/api/integrations/sha/readiness", undefined, "SHA readiness could not be checked").then(setShaReadiness).catch(() => setShaReadiness(null)); }, [canPrepareClaims]);
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
   const emergencyNotifications = useMemo(() => {
@@ -191,7 +199,9 @@ export default function BillingWorkstation({
   const onCoverageLoaded = useCallback((view: VisitCoverageView | null) => setCoverageView(view), []);
   useEffect(() => setCoverageView(null), [active?.id]);
   const activeCoverage = coverageView?.visitId === active?.id ? coverageView?.coverage ?? null : null;
-  const patientDue = activeCoverage && coverageView?.split ? coverageView.split.patientBalance : balance;
+  const prepayment = !activeCoverage ? active?.prepayment : undefined;
+  const credit = Math.max(0, paid - total - (prepayment?.medicineAdvance ?? 0));
+  const patientDue = activeCoverage && coverageView?.split ? coverageView.split.patientBalance : Math.round(Math.max(0, total + (prepayment?.medicineAdvance ?? 0) - paid - claimed) * 100) / 100;
   const splitItem = (id: string) => coverageView?.split?.items.find(item => item.id === id);
   useEffect(() => { if (activeCoverage) { setClaimPayer(activeCoverage.payer.type); if (activeCoverage.shaFund) setShaFund(activeCoverage.shaFund); } }, [activeCoverage]);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -508,6 +518,17 @@ export default function BillingWorkstation({
             Patient pays <strong>{money(balance, invoice.currency)}</strong>
           </span>
         </div>
+        {prepayment && prepayment.dueBeforeService > 0.004 && (
+          <p className="alert prepaymentDue" role="status">
+            <strong>Pay before service: {money(prepayment.dueBeforeService, invoice.currency)}</strong> Cash patients pay for consultation, laboratory tests and medicines before the laboratory or pharmacy serves them.
+            {prepayment.medicineAdvance > 0.004 && <> Includes {money(prepayment.medicineAdvance, invoice.currency)} for prescribed medicines not yet supplied; pharmacy charges each supply against it.</>}
+          </p>
+        )}
+        {credit > 0.004 && (
+          <p className="alert" role="status">
+            <strong>Credit due to patient: {money(credit, invoice.currency)}</strong> More was paid than was supplied. Refund by reversing the receipt and recording the correct amount.
+          </p>
+        )}
         {invoice.payments.length > 0 && (
           <div className="paymentHistory">
             <h3>Payments and receipts</h3>
