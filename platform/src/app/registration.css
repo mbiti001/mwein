@@ -22,3 +22,4 @@
 .registrationMore[open] summary{margin-bottom:12px}
 .registrationSection legend{font-size:15px}
 @container(min-width:650px){.registrationVillage{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.registrationSha{align-items:end}.registrationSha .registrationHint{padding-bottom:12px}

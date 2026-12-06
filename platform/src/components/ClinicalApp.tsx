@@ -1081,11 +1081,16 @@ function PatientRegister({
         </label>
         </div>
         </fieldset>
+        <fieldset className="registrationSection"><legend>SHA cover</legend>
+        <div className="registrationFields registrationSha">
+        <label>SHA number<input name="shaNumber" aria-describedby="registration-sha-hint" /></label>
+        <p id="registration-sha-hint" className="registrationHint">Ask every patient. Leave blank if they have none.</p>
+        </div>
+        </fieldset>
         <details className="registrationSection registrationMore">
-          <summary>More details (optional): National ID, SHA number, language, ward, village</summary>
-          <div className="registrationFields registrationIdentifiers">
+          <summary>More details (optional): National ID, language, ward, village</summary>
+          <div className="registrationFields registrationVillage">
             <label>National ID<input name="nationalId" inputMode="numeric" /></label>
-            <label>SHA number<input name="shaNumber" /></label>
             <label>Preferred language<select name="preferredLanguage"><option>English</option><option>Kiswahili</option></select></label>
           </div>
           <div className="registrationFields registrationVillage">

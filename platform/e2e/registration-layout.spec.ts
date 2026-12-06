@@ -13,8 +13,9 @@ test("registration groups related fields horizontally and retains route-specific
   }
   // Optional details stay folded away until reception needs them.
   await expect(page.getByLabel("National ID")).toBeHidden();
-  await form.getByText("More details (optional)").click();
   await expect(page.getByLabel("SHA number")).toBeVisible();
+  await form.getByText("More details (optional)").click();
+  await expect(page.getByLabel("National ID")).toBeVisible();
   await page.getByLabel("First name *").fill("Synthetic");
   await page.getByLabel("Middle name").fill("Layout");
   await page.getByLabel("Surname *").fill("Reviewer");
