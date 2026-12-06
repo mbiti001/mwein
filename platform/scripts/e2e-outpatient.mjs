@@ -815,6 +815,35 @@ try {
   assert(dispensingPlan.body.available === 100, "Seeded stock was not available to dispense");
   assert(dispensingPlan.body.allocation?.[0]?.batchNumber === "E2E-PARA-001", "FEFO did not select the expected batch");
 
+  // Owner rule: a cash patient pays before pharmacy supplies medicine (emergencies exempt).
+  const unpaidSupply = await requestWithCookie(`/api/orders/${medicationOrder.id}/dispense`, sessionCookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 4, counsellingCompleted: true, notes: "Attempt before payment." }) });
+  assert(unpaidSupply.response.status === 402 && /send the patient to the cashier/.test(unpaidSupply.body.reason || unpaidSupply.body.error), `Pharmacy supplied an unpaid cash prescription: ${unpaidSupply.response.status}`);
+  const cashierQueue = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [visit.id])).rows[0].count;
+  assert(cashierQueue === 1, "Submitting a cash prescription did not send the patient to the cashier");
+  steps.push("refuse unpaid cash medicine supply and route the patient to the cashier");
+  const cashierShift = await api("open cashier shift", "/api/billing/shifts", { method: "POST", body: JSON.stringify({ action: "OPEN", openingFloat: 1000 }) });
+
+  const paymentKey = randomUUID();
+  const paymentRequest = {
+    method: "POST",
+    body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
+  };
+  const payment = await verifyFinancialAbort({ pg, databaseKind: databaseBackend.kind, action: "PAYMENT_RECEIVED", facilityId: facility.id, actorId: admin.id, entityId: invoice.id, successStatus: 201, assert, steps,
+    request: () => requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, paymentRequest) });
+  const paymentReplay = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
+    method: "POST", body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
+  });
+  assert(paymentReplay.response.status === 200 && paymentReplay.body.payment.id === payment.body.payment.id, "Cash retry created a second receipt or failed to replay");
+  const paymentConflict = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
+    method: "POST", body: JSON.stringify({ method: "CASH", amount: 549, idempotencyKey: paymentKey }),
+  });
+  assert(paymentConflict.response.status === 409, "Payment replay key accepted changed details");
+  steps.push("verify payment replay and reject changed payment details");
+  assert(payment.body.visitCompleted === false, "Payment bypassed clinician discharge");
+  assert(payment.body.balance === 0, "Invoice retained a balance after full payment");
+  const releasedCashierQueue = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [visit.id])).rows[0].count;
+  assert(releasedCashierQueue === 0, "Advance payment did not return the patient from the cashier to pharmacy");
+  steps.push("collect cash for prescribed medicine before supply and return the patient to pharmacy");
   const dispensingPath = `/api/orders/${medicationOrder.id}/dispense`;
   const partialRequest = { action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 4, counsellingCompleted: true, notes: "Synthetic partial supply counselling recorded." };
   const concurrentSupply = await Promise.all([1, 2].map(() => requestWithCookie(dispensingPath, sessionCookie, { method: "POST", body: JSON.stringify(partialRequest) })));
@@ -872,26 +901,6 @@ try {
   assert(shaPreflight.body.preflight.draftReady === true, "Complete SHA draft preparation was not ready to save");
   assert(shaPreflight.body.preflight.submissionReady === false && shaPreflight.body.preflight.externalHoldCount === 2, "Unsigned contract and unavailable gateway did not keep SHA submission on external hold");
 
-  const cashierShift = await api("open cashier shift", "/api/billing/shifts", { method: "POST", body: JSON.stringify({ action: "OPEN", openingFloat: 1000 }) });
-
-  const paymentKey = randomUUID();
-  const paymentRequest = {
-    method: "POST",
-    body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
-  };
-  const payment = await verifyFinancialAbort({ pg, databaseKind: databaseBackend.kind, action: "PAYMENT_RECEIVED", facilityId: facility.id, actorId: admin.id, entityId: invoice.id, successStatus: 201, assert, steps,
-    request: () => requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, paymentRequest) });
-  const paymentReplay = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
-    method: "POST", body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
-  });
-  assert(paymentReplay.response.status === 200 && paymentReplay.body.payment.id === payment.body.payment.id, "Cash retry created a second receipt or failed to replay");
-  const paymentConflict = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
-    method: "POST", body: JSON.stringify({ method: "CASH", amount: 549, idempotencyKey: paymentKey }),
-  });
-  assert(paymentConflict.response.status === 409, "Payment replay key accepted changed details");
-  steps.push("verify payment replay and reject changed payment details");
-  assert(payment.body.visitCompleted === false, "Payment bypassed clinician discharge");
-  assert(payment.body.balance === 0, "Invoice retained a balance after full payment");
   const dischargeDenied = await requestWithCookie(`/api/visits/${visit.id}/discharge`, mmsReception.cookie, { method: "POST", body: JSON.stringify({ outcome: "OUTPATIENT", details: "Test discharge attempted by reception" }) });
   assert(dischargeDenied.response.status === 403, "Reception could perform clinical discharge");
   const foreignDischarge = await requestWithCookie(`/api/visits/${visit.id}/discharge`, otherReception.cookie, { method: "POST", body: JSON.stringify({ outcome: "OUTPATIENT", details: "Test cross-facility closure attempt" }) });
@@ -1132,6 +1141,8 @@ try {
   const { verifyPrescribingDefaults } = await import("./e2e-prescribing-defaults.mjs");
   await verifyPrescribingDefaults({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, patient, admin, assert, steps });
 
+  const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
+  await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");
   await verifyAllergyRecord({ pg, requestWithCookie, authenticate, facility, otherFacilityId, admin, assert, steps });
   const { verifyPatientJourney, verifyConcurrentResultHandoff } = await import("./e2e-patient-journey.mjs");
@@ -1144,6 +1155,8 @@ try {
 
   await verifySupplyDocuments({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, medicine, storeId, otherFacilityId, assert, steps });
 
+  const { verifyPayerCoverage } = await import("./e2e-payer-coverage.mjs");
+  await verifyPayerCoverage({ pg, requestWithCookie, authenticate, facility, otherFacilityId, admin, assert, steps });
   await verifyDocumentNumbering({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const auditExport = await requestWithCookie("/api/admin/audit/export", sessionCookie);
   assert(auditExport.response.ok, `Audit export failed: ${JSON.stringify(auditExport.body)}`);

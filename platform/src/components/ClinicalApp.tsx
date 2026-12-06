@@ -26,6 +26,7 @@ import { shaCancellationOutcomes, visitCancellationReasons } from "@/lib/visit-c
 import { useWorklist } from "@/lib/use-worklist";
 import type { FollowUpPatient } from "@/lib/follow-ups";
 import { isOpenClinicalVisit } from "@/lib/visit-check-in";
+import PayerCoverageFields, { coverageFromForm } from "@/components/PayerCoverageFields";
 
 const ClinicForms = dynamic(() => import("@/components/ClinicForms"));
 
@@ -64,6 +65,7 @@ type Patient = {
   dateOfBirth?: string | null;
   estimatedAgeYears?: number | null;
   contacts?: { value: string }[];
+  identifiers?: { type: string; value: string }[];
   allergies?: {
     substance: string;
     reaction?: string | null;
@@ -1180,6 +1182,7 @@ function StartVisit({
                 evidenceReference: f.get("ancEvidenceReference"),
                 consentConfirmed: f.get("ancConsentConfirmed") === "on",
               } : undefined,
+              coverage: coverageFromForm(f),
           }) };
         }
         saved = (await api<{ visit: Visit }>("/api/visits", { method: "POST", body: attempt.current.body })).visit;
@@ -1283,6 +1286,7 @@ function StartVisit({
           <label className="wide"><input name="ancConsentConfirmed" type="checkbox" required /> The patient gave informed consent to record this pregnancy-test evidence.</label>
           {chosen && patientClinicalGroup(chosen).age !== null && patientClinicalGroup(chosen).age! < 15 && <div className="alert wide"><strong>Confidential safeguarding review required.</strong> Do not ask the patient to justify the pregnancy at reception and do not deny ANC. A clinician must provide a private, non-judgemental safeguarding assessment.</div>}
         </fieldset>}
+        {chosen && <PayerCoverageFields key={chosen.id} shaNumber={chosen.identifiers?.find(identifier => identifier.type === "SHA")?.value} />}
         <div className="privacyNotice wide">
           <strong>Privacy</strong>
           <span>Do not ask about symptoms here. The clinician will ask in private.</span>

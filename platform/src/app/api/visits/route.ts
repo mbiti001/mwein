@@ -13,8 +13,11 @@ import { appointmentClinics } from "@/lib/appointments";
 import { assessAncAdmission } from "@/lib/clinic-admission";
 import { visitAccessProfile, visitOrderTypes } from "@/lib/visit-access";
 import { orderCharge } from "@/lib/order-charges";
+import { dueBeforeService, pendingMedicineEstimate, prepaymentApplies } from "@/lib/prepayment";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
 import { verifiedResultWhere } from "@/lib/verified-results";
+import { coverageInputSchema } from "@/lib/payer-coverage";
+import { recordVisitCoverage } from "@/lib/visit-coverage-store";
 
 const visitInput = z.object({
   idempotencyKey: z.uuid().optional(),
@@ -30,6 +33,8 @@ const visitInput = z.object({
     evidenceReference: z.string().trim().min(3).max(160),
     consentConfirmed: z.boolean(),
   }).optional(),
+  // Omit for cash / self-pay. SHA, private insurer or employer cover otherwise.
+  coverage: coverageInputSchema.optional(),
 });
 
 export async function GET() {
@@ -151,7 +156,26 @@ export async function GET() {
         a.arrivedAt.getTime() - b.arrivedAt.getTime(),
     );
     await recordClinicalAccess(user, "VISIT_WORKLIST", visits.map(({ id }) => ({ type: "Visit", id })));
-    return NextResponse.json({ visits: visits.map(visit => ({ ...visit, ...("orders" in visit ? { orders: visit.orders?.map(order => ({ ...order, charge: orderCharge(order), invoiceItems: undefined })) } : {}) })) }, { headers: { "Cache-Control": "private, no-store" } });
+    // Cashiers see what a cash patient must pay before laboratory or pharmacy service,
+    // including the quoted value of prescribed medicine not yet supplied.
+    const prepayments = new Map<string, { dueBeforeService: number; medicineAdvance: number }>();
+    if (access.billing && visits.length) {
+      const scope = await db.visit.findMany({
+        where: { id: { in: visits.map(visit => visit.id) }, facilityId: user.facilityId },
+        select: {
+          id: true, priority: true, visitType: true, clinic: true,
+          coverages: { where: { active: true }, select: { id: true } },
+          invoice: { select: { items: { select: { serviceCode: true, quantity: true, unitPrice: true } }, payments: { where: { status: "CONFIRMED" }, select: { amount: true } } } },
+          orders: { where: { type: "MEDICATION" }, select: { status: true, quotedUnitPrice: true, prescription: { select: { quantity: true, dispensedQuantity: true } } } },
+        },
+      });
+      for (const visit of scope) {
+        if (!visit.invoice || !prepaymentApplies(visit, visit.coverages.length)) continue;
+        const paid = visit.invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+        prepayments.set(visit.id, { dueBeforeService: dueBeforeService({ lines: visit.invoice.items, paid, pendingMedicines: visit.orders }), medicineAdvance: pendingMedicineEstimate(visit.orders) });
+      }
+    }
+    return NextResponse.json({ visits: visits.map(visit => ({ ...visit, ...(prepayments.has(visit.id) ? { prepayment: prepayments.get(visit.id) } : {}), ...("orders" in visit ? { orders: visit.orders?.map(order => ({ ...order, charge: orderCharge(order), invoiceItems: undefined })) } : {}) })) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return apiError(error);
   }
@@ -337,6 +361,9 @@ export async function POST(request: Request) {
           entityId: visit.id,
           afterHash: `${visit.visitNumber}:${visit.status}`,
         });
+        const coverage = input.coverage
+          ? await recordVisitCoverage(tx, user, { id: visit.id, patientId: patient.id }, input.coverage)
+          : null;
         if (ancDecision?.admitted)
           await appendAudit(tx, {
             userId: user.id,
@@ -357,7 +384,7 @@ export async function POST(request: Request) {
           });
         }
         const { checkInKey: _key, checkInFingerprint: _fingerprint, ...createdVisit } = visit;
-        return { visit: createdVisit, replayed: false, conflict: false };
+        return { visit: coverage ? { ...createdVisit, coverage } : createdVisit, replayed: false, conflict: false };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );

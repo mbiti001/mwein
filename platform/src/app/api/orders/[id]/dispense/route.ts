@@ -15,6 +15,7 @@ import {
 } from "@/lib/pharmacy";
 import { assertStoresNotFrozen, postInventoryJournal } from "@/lib/inventory-accounting";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
+import { dispenseClearance, prepaymentApplies, prepaymentMessage } from "@/lib/prepayment";
 import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
 import { HANDOFF_TRANSACTION_ATTEMPTS, workflowRetryDelay } from "@/lib/workflow-transaction";
 
@@ -227,7 +228,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       const order = await tx.clinicalOrder.findFirst({
         where: { id, visit: { facilityId: user.facilityId }, type: "MEDICATION", status: { in: ["REQUESTED", "IN_PROGRESS"] } },
-        include: { prescription: true, visit: { include: { orders: true, invoice: true } } },
+        include: { prescription: true, visit: { include: { orders: true, invoice: { include: { items: true, payments: { where: { status: "CONFIRMED" } } } }, coverages: { where: { active: true }, select: { id: true } } } } },
       });
       if (!order?.prescription) fail("Active prescription not found", 404);
       if (order.visit.clinicallyClosedAt || ["DISCHARGED", "COMPLETED", "CANCELLED"].includes(order.visit.status)) fail("Clinical visit is closed", 409);
@@ -370,6 +371,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       } });
       if (input.action === "DISPENSE") {
         const price = supplyPrice(order, dispensedItem!, substituted);
+        // Owner rule: a cash, non-emergency patient pays for this supply before it is handed over.
+        if (prepaymentApplies(order.visit, order.visit.coverages.length)) {
+          const paid = (order.visit.invoice?.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0);
+          // Cleared at the prescription's quoted price, which is what the cashier collected in advance;
+          // a substitution price difference is settled with the rest of the bill.
+          const clearance = dispenseClearance(order.visit.invoice?.items ?? [], paid, quantity * Number(order.quotedUnitPrice ?? price.unitPrice));
+          if (!clearance.cleared) fail(prepaymentMessage("pharmacy", clearance.outstanding, order.visit.invoice?.currency), 402);
+        }
         await tx.invoiceItem.create({
           data: {
             invoiceId: order.visit.invoice!.id,

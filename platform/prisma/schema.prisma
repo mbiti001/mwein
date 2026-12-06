@@ -129,6 +129,9 @@ model Facility {
   clinicDocuments         ClinicDocument[]
   surveillanceRecords     SurveillanceRecord[]
   localReportRevisions    LocalReportRevision[]
+  payers                  PayerRecord[]
+  payerContributionRules  PayerContributionRule[]
+  visitCoverages          VisitCoverage[]
   id                      String                          @id @default(uuid()) @db.Uuid
   code                    String                          @unique
   name                    String
@@ -289,6 +292,13 @@ model User {
   allergiesRecorded             Allergy[]                       @relation("AllergyRecordedBy")
   allergiesEnded                Allergy[]                       @relation("AllergyEndedBy")
   allergyStatusReviews          Patient[]                       @relation("PatientAllergyStatusReviewedBy")
+  payersCreated                 PayerRecord[]                   @relation("PayerCreatedBy")
+  contributionRulesApproved     PayerContributionRule[]         @relation("ContributionRuleApprovedBy")
+  contributionRulesRetired      PayerContributionRule[]         @relation("ContributionRuleRetiredBy")
+  coveragesRecorded             VisitCoverage[]                 @relation("CoverageRecordedBy")
+  coveragesEnded                VisitCoverage[]                 @relation("CoverageEndedBy")
+  coveragesVerified             VisitCoverage[]                 @relation("CoverageEligibilityCheckedBy")
+  patientSharesDecided          InvoiceItem[]                   @relation("InvoiceItemShareDecidedBy")
   id                            String                          @id @default(uuid()) @db.Uuid
   facilityId                    String                          @db.Uuid
   email                         String
@@ -629,6 +639,7 @@ model Allergy {
 }
 
 model Visit {
+  coverages             VisitCoverage[]
   servicePointRevisions ServicePointRevision[]
   clinicDocuments       ClinicDocument[]
   measuredVitals        MeasuredVitals[]
@@ -1614,20 +1625,28 @@ model Invoice {
 }
 
 model InvoiceItem {
-  id             String               @id @default(uuid()) @db.Uuid
-  invoiceId      String               @db.Uuid
-  orderId        String?              @db.Uuid
-  catalogItemId  String?              @db.Uuid
-  priceVersionId String?              @db.Uuid
-  serviceCode    String
-  description    String
-  quantity       Decimal              @db.Decimal(12, 3)
-  unitPrice      Decimal              @db.Decimal(14, 2)
-  invoice        Invoice              @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  order          ClinicalOrder?       @relation(fields: [orderId], references: [id])
-  catalogItem    CatalogItem?         @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
-  priceVersion   CatalogPriceVersion? @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
-  claimLines     ClaimLine[]
+  id                 String               @id @default(uuid()) @db.Uuid
+  invoiceId          String               @db.Uuid
+  orderId            String?              @db.Uuid
+  catalogItemId      String?              @db.Uuid
+  priceVersionId     String?              @db.Uuid
+  serviceCode        String
+  description        String
+  quantity           Decimal              @db.Decimal(12, 3)
+  unitPrice          Decimal              @db.Decimal(14, 2)
+  invoice            Invoice              @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  order              ClinicalOrder?       @relation(fields: [orderId], references: [id])
+  catalogItem        CatalogItem?         @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  priceVersion       CatalogPriceVersion? @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
+  claimLines         ClaimLine[]
+  // Payer/patient split for visits with payer cover. Null = not yet decided;
+  // an undecided line is not collectible from the patient while cover is active.
+  patientShareAmount Decimal?             @db.Decimal(14, 2)
+  patientShareReason String?
+  patientShareNote   String?
+  shareDecidedById   String?              @db.Uuid
+  shareDecidedAt     DateTime?
+  shareDecidedBy     User?                @relation("InvoiceItemShareDecidedBy", fields: [shareDecidedById], references: [id], onDelete: Restrict)
 
   @@index([catalogItemId])
   @@index([priceVersionId])
@@ -1716,22 +1735,26 @@ model IdentityRoleMapping {
 }
 
 model Claim {
-  id             String      @id @default(uuid()) @db.Uuid
-  invoiceId      String      @db.Uuid
-  createdById    String      @db.Uuid
+  id             String         @id @default(uuid()) @db.Uuid
+  invoiceId      String         @db.Uuid
+  createdById    String         @db.Uuid
   payer          String
   memberNumber   String
-  claimNumber    String      @unique
-  amount         Decimal     @db.Decimal(14, 2)
-  status         ClaimStatus @default(DRAFT)
+  claimNumber    String         @unique
+  amount         Decimal        @db.Decimal(14, 2)
+  status         ClaimStatus    @default(DRAFT)
   notes          String?
   shaPreparation Json?
   submittedAt    DateTime?
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
-  invoice        Invoice     @relation(fields: [invoiceId], references: [id])
-  createdBy      User        @relation(fields: [createdById], references: [id])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  invoice        Invoice        @relation(fields: [invoiceId], references: [id])
+  createdBy      User           @relation(fields: [createdById], references: [id])
   lines          ClaimLine[]
+  payerId        String?        @db.Uuid
+  coverageId     String?        @db.Uuid
+  payerRecord    PayerRecord?   @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  coverage       VisitCoverage? @relation(fields: [coverageId], references: [id], onDelete: Restrict)
 
   @@index([invoiceId, status])
 }
@@ -1761,12 +1784,13 @@ model ShaContractProfile {
 }
 
 model ClaimLine {
-  id            String      @id @default(uuid()) @db.Uuid
-  claimId       String      @db.Uuid
-  invoiceItemId String      @db.Uuid
-  amount        Decimal     @db.Decimal(14, 2)
-  claim         Claim       @relation(fields: [claimId], references: [id], onDelete: Cascade)
-  invoiceItem   InvoiceItem @relation(fields: [invoiceItemId], references: [id], onDelete: Restrict)
+  id                 String      @id @default(uuid()) @db.Uuid
+  claimId            String      @db.Uuid
+  invoiceItemId      String      @db.Uuid
+  amount             Decimal     @db.Decimal(14, 2)
+  patientShareAmount Decimal     @default(0) @db.Decimal(14, 2)
+  claim              Claim       @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  invoiceItem        InvoiceItem @relation(fields: [invoiceItemId], references: [id], onDelete: Restrict)
 
   @@unique([claimId, invoiceItemId])
   @@index([invoiceItemId])
@@ -2112,4 +2136,94 @@ model PaymentRequest {
   @@unique([facilityId, key])
   @@unique([facilityId, externalKey])
   @@index([invoiceId])
+}
+
+enum PayerType {
+  SHA
+  PRIVATE_INSURER
+  EMPLOYER
+}
+
+// Facility payer register. SHA is seeded per facility; other insurers and
+// employer schemes are entered by authorised staff. No tariff is inferred.
+model PayerRecord {
+  id                String                  @id @default(uuid()) @db.Uuid
+  facilityId        String                  @db.Uuid
+  code              String
+  name              String
+  type              PayerType
+  active            Boolean                 @default(true)
+  notes             String?
+  createdById       String?                 @db.Uuid
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  facility          Facility                @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  createdBy         User?                   @relation("PayerCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  contributionRules PayerContributionRule[]
+  coverages         VisitCoverage[]
+  claims            Claim[]
+
+  @@unique([facilityId, code])
+  @@index([facilityId, type, active])
+  @@map("Payer")
+}
+
+// A patient contribution on a payer-covered service is permitted only where an
+// approved rule backed by a contract or circular reference exists for that
+// payer (and SHA fund, when given) and reason.
+model PayerContributionRule {
+  id                String      @id @default(uuid()) @db.Uuid
+  facilityId        String      @db.Uuid
+  payerId           String      @db.Uuid
+  fund              String?
+  reason            String
+  evidenceReference String
+  notes             String?
+  active            Boolean     @default(true)
+  approvedById      String      @db.Uuid
+  approvedAt        DateTime    @default(now())
+  retiredById       String?     @db.Uuid
+  retiredAt         DateTime?
+  retiredReason     String?
+  facility          Facility    @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  payer             PayerRecord @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  approvedBy        User        @relation("ContributionRuleApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  retiredBy         User?       @relation("ContributionRuleRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
+
+  @@index([facilityId, payerId, active])
+}
+
+// Payer cover for a visit. At most one active row per visit (partial unique
+// index in SQL). No active row means cash / self-pay.
+model VisitCoverage {
+  id                        String      @id @default(uuid()) @db.Uuid
+  facilityId                String      @db.Uuid
+  visitId                   String      @db.Uuid
+  payerId                   String      @db.Uuid
+  memberNumber              String
+  principalMemberNumber     String?
+  relationshipToPrincipal   String?
+  shaFund                   String?
+  schemeName                String?
+  eligibilityStatus         String      @default("NOT_CHECKED")
+  eligibilityReference      String?
+  eligibilityCheckedAt      DateTime?
+  eligibilityCheckedById    String?     @db.Uuid
+  preauthorisationReference String?
+  active                    Boolean     @default(true)
+  recordedById              String      @db.Uuid
+  recordedAt                DateTime    @default(now())
+  endedById                 String?     @db.Uuid
+  endedAt                   DateTime?
+  endReason                 String?
+  facility                  Facility    @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  visit                     Visit       @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  payer                     PayerRecord @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  recordedBy                User        @relation("CoverageRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  endedBy                   User?       @relation("CoverageEndedBy", fields: [endedById], references: [id], onDelete: Restrict)
+  eligibilityCheckedBy      User?       @relation("CoverageEligibilityCheckedBy", fields: [eligibilityCheckedById], references: [id], onDelete: Restrict)
+  claims                    Claim[]
+
+  @@index([visitId, active])
+  @@index([facilityId, payerId, recordedAt])
 }

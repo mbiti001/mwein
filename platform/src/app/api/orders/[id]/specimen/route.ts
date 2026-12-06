@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
 import { appendAudit } from "@/lib/audit";
+import { laboratoryClearance, prepaymentApplies, prepaymentMessage } from "@/lib/prepayment";
 
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("COLLECT"), collectedAt: z.coerce.date() }),
@@ -39,7 +40,7 @@ export async function POST(
           type: "LABORATORY",
           visit: { facilityId: user.facilityId },
         },
-        include: { laboratory: true, visit: { include: { facility: true } } },
+        include: { laboratory: true, visit: { include: { facility: true, coverages: { where: { active: true }, select: { id: true } }, invoice: { include: { items: true, payments: { where: { status: "CONFIRMED" } } } } } } },
       });
       if (!order?.laboratory)
         throw Object.assign(new Error("Laboratory order not found"), {
@@ -50,6 +51,12 @@ export async function POST(
           new Error("A completed order cannot receive another specimen"),
           { status: 409 },
         );
+      if (input.action === "COLLECT" && prepaymentApplies(order.visit, order.visit.coverages.length)) {
+        const paid = (order.visit.invoice?.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0);
+        const clearance = laboratoryClearance(order.visit.invoice?.items ?? [], paid);
+        if (!clearance.cleared)
+          throw Object.assign(new Error(prepaymentMessage("laboratory", clearance.outstanding, order.visit.invoice?.currency)), { status: 402 });
+      }
       if (input.action === "COLLECT") {
         const year = new Date().getFullYear();
         const sequence = await tx.referenceSequence.upsert({
