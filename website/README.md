@@ -1,6 +1,6 @@
 # Mwein public website
 
-Source for https://mweinmedical.co.ke/, hosted with PHP on cPanel. This is separate from the HMIS application in `platform/`.
+Source for https://mweinmedical.co.ke/, hosted with PHP on cPanel. This is separate from the HMIS application in `../platform/`.
 
 ## Current release
 
@@ -23,10 +23,10 @@ For a new installation only, run `php tools/setup.php /absolute/private-director
 From the repository root:
 
 ```sh
-PHP_BIN=/path/to/php python3 website-rewrite/tests/backend_test.py
-php website-rewrite/tests/jpeg_metadata_test.php
-node website-rewrite/tests/cookie_choices_test.cjs
-node website-rewrite/tests/interaction_states_test.cjs
+PHP_BIN=/path/to/php python3 website/tests/backend_test.py
+php website/tests/jpeg_metadata_test.php
+node website/tests/cookie_choices_test.cjs
+node website/tests/interaction_states_test.cjs
 ```
 
 Backend tests create temporary data, credentials and a local HTTP server; they do not submit production feedback. The release passed 26 backend test groups, 185 internal-link/anchor checks and live mobile navigation, ratings and comment-form checks. The seven final HTML pages were verified byte-for-byte after publication on 27 September 2026.

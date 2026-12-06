@@ -163,7 +163,7 @@ class WebsiteTests(unittest.TestCase):
         response=self.client.open(self.origin+'/media.php?id='+str(mid));self.assertEqual(response.headers['Content-Type'],'image/jpeg');self.assertTrue(response.read().startswith(bytes([255,216])))
         self.assertEqual(self.req('/manage/maintenance.php',{'csrf':csrf,'action':'backup'})[0],303)
         import json
-        report=json.loads((Path(self.tmp.name)/'backup-status.json').read_text());self.assertEqual(len(report['media_sha256']),1)
+        report=json.loads((Path(self.tmp.name)/'backup-status.json').read_text(encoding='utf-8'));self.assertEqual(len(report['media_sha256']),1)
     def test_backup_restore_and_access(self):
         self.assertEqual(self.req('/manage/maintenance.php')[0],303)
         self.login()
@@ -171,7 +171,7 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(self.req('/manage/maintenance.php',{'csrf':'bad','action':'backup'})[0],403)
         self.assertEqual(self.req('/manage/maintenance.php',{'csrf':csrf,'action':'backup'})[0],303)
         import json
-        report=json.loads((Path(self.tmp.name)/'backup-status.json').read_text())
+        report=json.loads((Path(self.tmp.name)/'backup-status.json').read_text(encoding='utf-8'))
         folder=Path(self.tmp.name)/'backups'/report['snapshot']
         restored=sqlite3.connect(folder/'website.sqlite')
         self.assertEqual(restored.execute('PRAGMA integrity_check').fetchone()[0],'ok')
@@ -183,7 +183,7 @@ class WebsiteTests(unittest.TestCase):
         before=set(self.mail_dir.iterdir())
         self.assertEqual(self.req('/api/message.php',self.payload())[0],303)
         sent=list(set(self.mail_dir.iterdir())-before);self.assertEqual(len(sent),1)
-        mail=json.loads(sent[0].read_text())
+        mail=json.loads(sent[0].read_text(encoding='utf-8'))
         self.assertEqual(mail['to'],'admin@example.test')
         self.assertEqual(mail['from'],'info@mweinmedical.co.ke')
         self.assertNotIn('visitor@example.test',mail['body']);self.assertNotIn(self.payload()['message'],mail['body'])
@@ -234,7 +234,7 @@ class WebsiteTests(unittest.TestCase):
     def test_one_time_setup(self):
         import hashlib
         path=Path(self.tmp.name)/'config.php'
-        original=path.read_text()
+        original=path.read_text(encoding='utf-8')
         token='test-bootstrap-token'
         script="<?php $p=$argv[1]; $c=require $p; $c['setup_token_hash']=$argv[2]; $c['setup_expires']=time()+3600; file_put_contents($p, '<?php return '.var_export($c,true).';');"
         installer=Path(self.tmp.name)/'bootstrap.php'; installer.write_text(script)
@@ -246,11 +246,11 @@ class WebsiteTests(unittest.TestCase):
             _,text,_=self.req('/manage/setup.php'); self.assertIn('Confirm password',text)
             self.assertEqual(self.req('/manage/setup.php',{'csrf':csrf,'action':'password','password':self.password,'confirmation':self.password})[0],303)
             self.assertEqual(self.req('/manage/setup.php')[0],404)
-            self.assertNotIn('setup_token_hash',path.read_text())
+            self.assertNotIn('setup_token_hash',path.read_text(encoding='utf-8'))
         finally: path.write_text(original)
     def test_email_recovery_tokens(self):
         import json, hashlib
-        original=(Path(self.tmp.name)/'config.php').read_text()
+        original=(Path(self.tmp.name)/'config.php').read_text(encoding='utf-8')
         self.store.execute('DELETE FROM password_resets');self.store.commit()
         before=set(self.mail_dir.iterdir())
         _,text,_=self.req('/manage/forgot.php');csrf=re.search('name="csrf" value="([a-f0-9]+)"',text)[1]
@@ -259,7 +259,7 @@ class WebsiteTests(unittest.TestCase):
         known=self.req('/manage/forgot.php',{'csrf':csrf,'email':'admin@example.test'})[1]
         self.assertEqual(generic,known)
         sent=list(set(self.mail_dir.iterdir())-before);self.assertEqual(len(sent),1)
-        mail=json.loads(sent[0].read_text());self.assertEqual(mail['from'],'admin@mweinmedical.co.ke');token=re.search('token=([a-f0-9]{64})',mail['body'])[1]
+        mail=json.loads(sent[0].read_text(encoding='utf-8'));self.assertEqual(mail['from'],'admin@mweinmedical.co.ke');token=re.search('token=([a-f0-9]{64})',mail['body'])[1]
         self.assertNotIn(token,str(self.store.execute('SELECT * FROM password_resets').fetchall()))
         self.req('/manage/reset.php?token='+token)
         _,text,_=self.req('/manage/reset.php');self.assertIn('Confirm password',text)
@@ -286,8 +286,8 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(self.req(path,payload)[0],303)
         self.assertEqual(self.req(path,payload)[0],303)
         sent=list(set(self.mail_dir.iterdir())-before);self.assertEqual(len(sent),1)
-        self.assertEqual(json.loads(sent[0].read_text())['to'],'visitor@example.test')
-        self.assertEqual(json.loads(sent[0].read_text())['from'],'info@mweinmedical.co.ke')
+        self.assertEqual(json.loads(sent[0].read_text(encoding='utf-8'))['to'],'visitor@example.test')
+        self.assertEqual(json.loads(sent[0].read_text(encoding='utf-8'))['from'],'info@mweinmedical.co.ke')
         self.assertEqual(self.req(path,{'csrf':csrf,'request_key':keys[2],'action':'note','body':'<script>private note</script>'})[0],303)
         text=self.req(path)[1];self.assertIn('&lt;script&gt;private note',text);self.assertIn('Accepted by mail server',text)
         self.assertIn('Test visitor',self.req('/manage/?q=visitor%40example.test')[1])
@@ -322,11 +322,11 @@ class WebsiteTests(unittest.TestCase):
         before=set(self.mail_dir.iterdir())
         self.assertEqual(self.req(path,{'csrf':csrf,'request_key':key,'action':'reply','body':'Official test reply.'})[0],303)
         sent=list(set(self.mail_dir.iterdir())-before)
-        self.assertEqual(json.loads(sent[0].read_text())['from'],'admin@mweinmedical.co.ke')
+        self.assertEqual(json.loads(sent[0].read_text(encoding='utf-8'))['from'],'admin@mweinmedical.co.ke')
     def test_contact_hierarchy_and_whatsapp(self):
         for page in (ROOT/'site').glob('*.html'):
-            self.assertNotIn('tel:',page.read_text(),str(page))
-        text=(ROOT/'site/contact.html').read_text()
+            self.assertNotIn('tel:',page.read_text(encoding='utf-8'),str(page))
+        text=(ROOT/'site/contact.html').read_text(encoding='utf-8')
         self.assertLess(text.index('id="send-message"'),text.index('id="email-options"'))
         self.assertLess(text.index('id="email-options"'),text.index('ALTERNATIVE CONTACT'))
         self.assertIn('WhatsApp follow-up',text)
@@ -485,6 +485,19 @@ class WebsiteTests(unittest.TestCase):
         public=json.loads(self.req('/api/care-summary.php')[1]);self.assertNotIn('note',public);self.assertNotIn('actor',public)
         self.assertEqual(self.req('/api/care-summary.php',{})[0],405)
 
+    def test_service_context_preserved_and_saved(self):
+        payload=self.payload()|{'service':'Ultrasound'}
+        invalid=payload|{'contact':'invalid'}
+        code,body,_=self.req('/api/message.php',invalid)
+        self.assertEqual(code,422);self.assertIn('<option selected>Ultrasound</option>',body)
+        self.assertEqual(self.req('/api/message.php',payload|{'service':'unlisted'})[0],422)
+        first=self.req('/api/message.php',payload)
+        self.assertEqual(first[0],303)
+        saved=self.store.execute('SELECT message FROM messages ORDER BY id DESC LIMIT 1').fetchone()[0]
+        self.assertEqual(saved,'Service: Ultrasound\n\n'+payload['message'])
+        self.assertEqual(self.req('/api/message.php',payload)[2]['Location'],first[2]['Location'])
+        self.assertEqual(self.req('/api/message.php',payload|{'service':'Laboratory testing'})[0],409)
+
     def test_enquiry_retries_and_preserved_errors(self):
         payload=self.payload()
         before=self.store.execute('SELECT COUNT(*) FROM messages').fetchone()[0]
@@ -497,7 +510,7 @@ class WebsiteTests(unittest.TestCase):
         code,body,_=self.req('/api/message.php',bad)
         self.assertEqual(code,422);self.assertIn('value="not-an-email"',body);self.assertIn('aria-invalid="true"',body)
         self.assertIn('A &lt;script&gt;private&lt;/script&gt; message',body);self.assertNotIn('<script>private</script>',body)
-        self.assertIn('action="/api/message.php"',body);self.assertIn('href="/assets/experience.css',body)
+        self.assertIn('action="/api/message.php"',body);self.assertRegex(body, r'href="/assets/home\.[a-f0-9]{12}\.css"')
         nojs=self.payload();nojs.pop('request_key');nojs['message']='No JavaScript fallback retry test.'
         first=self.req('/api/message.php',nojs);second=self.req('/api/message.php',nojs)
         self.assertEqual(first[0],303);self.assertEqual(second[2]['Location'],first[2]['Location'])

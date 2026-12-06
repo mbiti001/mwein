@@ -11,6 +11,8 @@
  });
  const source=()=>location.pathname==='/blog.php'&&/^\d+$/.test(new URLSearchParams(location.search).get('id')||'')?'post:'+new URLSearchParams(location.search).get('id'):location.pathname;
  for(const a of document.querySelectorAll('a[href]')){const url=new URL(a.href,location.href);if(url.origin===location.origin&&url.pathname==='/contact.html'&&url.hash==='#send-message'&&location.pathname!=='/contact.html'){url.searchParams.set('from',source());a.href=url.href;}}
+ const service=document.querySelector('.enquiry-form select[name="service"]');
+ if(service&&!service.value){const value=new URLSearchParams(location.search).get('service');if([...service.options].some(option=>option.value===value))service.value=value;}
  const category=document.querySelector('.enquiry-form select[name="category"]');
  const chooseCategory=value=>{if(category&&[...category.options].some(option=>option.value===value))category.value=value;};
  if(category&&!category.value)chooseCategory(new URLSearchParams(location.search).get('category'));
@@ -34,15 +36,15 @@
   const reset=()=>{clearTimeout(timer);button.disabled=false;form.removeAttribute('aria-busy');status.textContent='';};
   form.addEventListener('submit',e=>{
    if(button.disabled){e.preventDefault();return;}
-   button.disabled=true;form.setAttribute('aria-busy','true');status.textContent='Sending… Please wait for confirmation.';
+   button.disabled=true;form.setAttribute('aria-busy','true');status.textContent='Sendingâ€¦ Please wait for confirmation.';
    timer=setTimeout(()=>{button.disabled=false;form.removeAttribute('aria-busy');status.textContent='No confirmation yet. You can retry this submission; a saved submission will not be duplicated.';},15000);
   });
   window.addEventListener('pageshow',reset);
  }
  document.querySelector('.form-errors')?.focus();
  const copy=document.querySelector('[data-copy-reference]');if(copy)copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(copy.dataset.copyReference);copy.textContent='Reference copied';}catch{copy.textContent='Select the reference above to copy';}});
- const latest=document.querySelector('#latest-posts');if(latest)fetch('/api/latest.php').then(r=>r.ok?r.json():Promise.reject()).then(posts=>{
+ const latest=document.querySelector('#latest-posts');if(latest)(window.Mwein?.whenNear || ((element, load) => load()))(latest, () => fetch('/api/latest.php').then(r=>r.ok?r.json():Promise.reject()).then(posts=>{
   const grid=document.createElement('div');grid.className='post-grid';
   for(const post of posts){const card=document.createElement('article');card.className='contact-card';if(post.image){const img=document.createElement('img');img.src=post.image;img.alt=post.alt;img.loading='lazy';img.className='post-image';card.append(img);}const h=document.createElement('h3'),a=document.createElement('a');a.href=post.url;a.textContent=post.title;h.append(a);const p=document.createElement('p');p.textContent=post.summary;card.append(h,p);grid.append(card);}if(posts.length)latest.replaceChildren(grid);
- }).catch(()=>{});
+ }).catch(()=>{}));
 })();

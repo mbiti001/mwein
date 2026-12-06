@@ -30,7 +30,7 @@
           node.textContent = total.toLocaleString('en-KE');
           node.parentElement.querySelector('.impact-exact').textContent = node.textContent;
         }
-        const dateLabel = document.querySelector('.care-impact time');
+        const dateLabel = document.querySelector('.impact-heading time');
         dateLabel.dateTime = data.recorded_on;
         dateLabel.textContent = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
       } catch {
@@ -45,12 +45,12 @@
       counters.forEach(node => observer.observe(node));
     }
   }
-  initialiseCounters();
+  (window.Mwein?.whenNear || ((element, load) => load()))(document.querySelector('.care-impact'), initialiseCounters);
   const summary = document.querySelector('[data-review-summary]');
-  if (summary) fetch('/api/review-summary.php').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(data => {
+  if (summary) (window.Mwein?.whenNear || ((element, load) => load()))(summary, () => fetch('/api/review-summary.php').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(data => {
     if (!Number.isInteger(data.count) || data.count < 0) return;
     summary.textContent = data.count && Number.isFinite(data.average) && data.average >= 1 && data.average <= 5
       ? `${data.average.toFixed(1)} / 5 from ${data.count} published ${data.count === 1 ? 'review' : 'reviews'}`
       : 'No ratings yet. Share your experience of visiting Mwein.';
-  }).catch(() => {});
+  }).catch(() => {}));
 })();
