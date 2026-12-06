@@ -4,6 +4,40 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Two intermittent Playwright failures fixed (one app bug, one test race)
+
+**Branch:** `claude/hopeful-wozniak-haux4o` (from `main` @ 1122754).
+
+**1. `e2e/local-reports.spec.ts:14`: app bug.**
+- **Cause:** `PATCH`/`POST /api/reports/local` ran a bare Serializable `db.$transaction` with no retry. After "Save draft changes", the workstation refreshes the month list. That `GET` writes a `SENSITIVE_DATA_ACCESSED` disclosure event to the same facility `AuditChainHead`. When the following "Request review" PATCH overlapped it, PostgreSQL aborted the PATCH at `appendAudit`'s `SELECT … FROM "AuditChainHead" … FOR UPDATE` with 40001. `apiError` mapped that to 409 "The record changed while it was being saved", so the heading stayed DRAFT.
+- **Evidence:** In CI run 47667770326 attempt 1 (commit 95304a1), test 95 failed at about 15:39:45–52. The Postgres service log shows `could not serialize access due to concurrent update` on that audit-head statement at 15:39:46.323. The race did not reproduce locally (the original route passed 20 of 20 here), so the CI log is the evidence.
+- **Fix:** Both writers now use the existing `workflowTransaction` (Serializable, 3 attempts with backoff on P2034/40001/40P01). A real concurrent edit is still a 409: on retry, the version check fails explicitly, and the spec's `[200, 409]` concurrent-SAVE assertion still passes.
+- **New unit test:** a P2034 is re-run, not returned.
+- **Spec change:** the spec now uses a unique synthetic source reference per run. Before this, `--repeat-each` failed on iteration 2+ with a strict-mode violation, because the reports from earlier runs for 2026-09 shared the same row name. This was a repeatability problem only, not the CI flake.
+
+**2. `e2e/triage-consolidation.spec.ts:60`: test race.**
+- **Cause:** `expect(bodies).toHaveLength(2)` ran synchronously right after `click()`. The retry POST reaches the `page.route` handler asynchronously, after the click resolves.
+- **Fix:** `await expect.poll(() => bodies.length).toBe(2)`. The UI was already correct.
+
+**Commands (from `platform/`, local Postgres 16, synthetic fixture data, production build, `E2E_PRODUCTION=1 E2E_HOLD=1 node scripts/e2e-outpatient.mjs`, Playwright against the held fixture with `--workers=1 --trace off`):**
+
+| Command | Result |
+|---|---|
+| `npx playwright test e2e/local-reports.spec.ts:14 --repeat-each=20` | 20 passed |
+| `npx playwright test e2e/triage-consolidation.spec.ts:60 --repeat-each=20` | 20 passed |
+| `npm run lint` | pass |
+| `npm test` | 148 files / 1501 tests passed |
+
+**Not done:**
+- The full browser suite and `npm run test:e2e` were not re-run.
+- The `sourceSha256` for `reports/local` in `certification/audit-route-review.json` was deliberately not re-pinned, so `ops:audit-coverage` reports the route as `requires-classification` until it is independently reviewed.
+
+**Next:**
+- Independent review of the route change, then re-pin its hash.
+- Consider moving the other bare Serializable audited writers to `workflowTransaction`: CI attempt 2 of the same run failed fixture setup with the same 40001→409 pattern (`1 of 60 parallel result verifications failed`).
+
+---
+
 ## 2026-12-06 — Claude — Payer slice implemented (SHA main cover, co-pay, cash, other insurers)
 
 **Assignment:** owner instruction to implement payer handling, plus a DHA compliance step for every increment. The owner's master requirements (`MWEIN_HMIS.docx`) were received and reconciled in BUILD_PLAN §10.
