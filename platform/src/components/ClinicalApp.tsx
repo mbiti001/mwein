@@ -1204,11 +1204,8 @@ function StartVisit({
       <header>
         <div>
           <p className="eyebrow">{fromConsultation ? "Consultation room" : "Reception"}</p>
-          <h1>Clinic check-in</h1>
-          <p>
-            Confirm the destination clinic and arrival type. Specialty and
-            walk-in services use their focused clinical workflow.
-          </p>
+          <h1>Patient check-in</h1>
+          <p>Choose the clinic and how the patient arrived, then press Check in patient.</p>
         </div>
       </header>
       <form className="card" onSubmit={submit}>
@@ -1231,7 +1228,7 @@ function StartVisit({
           <label className="wide">
             Search patient *
             <input
-              placeholder="Name, patient number or phone"
+              placeholder="Name, patient number, phone, National ID or SHA number"
               value={query}
               onChange={event => setQuery(event.target.value)}
             />
@@ -1261,17 +1258,18 @@ function StartVisit({
             ))}
           </select>
         </label>
-        <label>
-          Arrival type *
-          <select name="visitType" defaultValue={appointment ? "APPOINTMENT" : "WALK_IN"} disabled={Boolean(appointment)}>
-            <option value="WALK_IN">Walk-in</option>
-            <option value="APPOINTMENT">Appointment</option>
-            <option value="EMERGENCY">Emergency</option>
-          </select>
-        </label>
+        <fieldset className="arrivalChoices wide" disabled={Boolean(appointment)}>
+          <legend>Arrival type *</legend>
+          {([["WALK_IN", "Walk-in", "Came without booking"], ["APPOINTMENT", "Appointment", "Has a booking"], ["EMERGENCY", "Emergency", "Needs care now"]] as const).map(([value, label, hint]) => (
+            <label key={value} className={`arrivalChoice ${value === "EMERGENCY" ? "emergencyChoice" : ""}`}>
+              <input type="radio" name="visitType" value={value} defaultChecked={value === (appointment ? "APPOINTMENT" : "WALK_IN")} />
+              <span><strong>{label}</strong><small>{hint}</small></span>
+            </label>
+          ))}
+        </fieldset>
         {(appointment?.clinic || clinic) === "ANC" && <fieldset className="coverageItems wide ancAdmission">
           <legend>ANC pregnancy confirmation</legend>
-          <p>Facility routing rule: routine ANC entry requires documented positive pregnancy confirmation. WHO guidance calls for pregnancy confirmation at the first contact and timely, respectful care. Negative, pending or untested results go to pregnancy confirmation or general clinical assessment; emergencies go directly to Emergency.</p>
+          <p>Routine ANC needs a positive pregnancy test on record. If the test is negative, pending or not done, send the patient for pregnancy confirmation or general assessment instead. Emergencies go straight to Emergency.</p>
           <label>Pregnancy-test result *<select name="ancResult" defaultValue="" required><option value="">Select result</option><option value="POSITIVE">Positive</option><option value="NEGATIVE">Negative</option><option value="PENDING">Pending</option><option value="NOT_TESTED">Not tested</option></select></label>
           <label>Confirmation source *<select name="ancMethod" defaultValue="" required><option value="">Select source</option><option value="FACILITY_LAB">Facility laboratory</option><option value="EXTERNAL_LAB">External laboratory</option></select></label>
           <label>Test date *<input name="ancTestedAt" type="date" max={new Date().toISOString().slice(0, 10)} required /></label>
@@ -1280,11 +1278,8 @@ function StartVisit({
           {chosen && patientClinicalGroup(chosen).age !== null && patientClinicalGroup(chosen).age! < 15 && <div className="alert wide"><strong>Confidential safeguarding review required.</strong> Do not ask the patient to justify the pregnancy at reception and do not deny ANC. A clinician must provide a private, non-judgemental safeguarding assessment.</div>}
         </fieldset>}
         <div className="privacyNotice wide">
-          <strong>Privacy by design</strong>
-          <span>
-            Do not ask or record symptoms at reception. The clinician will
-            obtain the complaint and history in the consultation room.
-          </span>
+          <strong>Privacy</strong>
+          <span>Do not ask about symptoms here. The clinician will ask in private.</span>
         </div>
         </fieldset>
         <button className="primary" disabled={saving || !chosen || Boolean(existingVisit)}>{saving ? "Confirming check-in…" : confirmedVisit ? "Continue to worklist" : uncertain ? "Retry same check-in" : "Check in patient"}</button>

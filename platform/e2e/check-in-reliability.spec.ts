@@ -107,7 +107,7 @@ test("lost confirmation keeps routing locked and retries the exact request, even
   await page.getByRole("button", { name: "Check in patient", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "The request may have been saved" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Clinic *", exact: true })).toBeDisabled();
-  await expect(page.getByRole("combobox", { name: "Arrival type *", exact: true })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: /Walk-in/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Change patient", exact: true })).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath("check-in-recovery-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });

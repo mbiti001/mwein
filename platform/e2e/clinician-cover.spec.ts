@@ -32,8 +32,8 @@ test("shortage-cover clinician starts in consultation, records vitals, bills and
   await page.screenshot({ path: testInfo.outputPath("consultation-cover.png"), fullPage: true });
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: "Check in existing patient" }).click();
-  await expect(page.getByRole("heading", { name: "Clinic check-in" })).toBeVisible();
-  await expect(page.getByPlaceholder("Name, patient number or phone")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Patient check-in" })).toBeVisible();
+  await expect(page.getByLabel("Search patient *")).toBeVisible();
   await page.getByRole("button", { name: "Registration", exact: true }).click();
   await page.getByLabel("First name *").fill("Browser");
   await page.getByLabel("Surname *").fill("Shortage Cover");
