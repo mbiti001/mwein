@@ -708,6 +708,8 @@ model Appointment {
   status             AppointmentStatus  @default(SCHEDULED)
   notes              String?
   reminderPreparedAt DateTime?
+  sourceEncounterId  String?            @unique @db.Uuid
+  sourceEncounter    Encounter?         @relation("AppointmentSourceEncounter", fields: [sourceEncounterId], references: [id], onDelete: Restrict)
   facility           Facility           @relation(fields: [facilityId], references: [id])
   patient            Patient            @relation(fields: [patientId], references: [id])
   visit              Visit?
@@ -825,6 +827,7 @@ model Encounter {
   addenda             EncounterAddendum[]
   servicePointRecord  ServicePointRecord?
   referrals           Referral[]
+  followUpAppointment Appointment?        @relation("AppointmentSourceEncounter")
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 

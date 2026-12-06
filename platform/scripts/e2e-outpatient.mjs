@@ -682,6 +682,7 @@ try {
         generalExamination: "Well appearing and clinically stable.",
         systemicExamination: "Neurological examination grossly normal.",
         plan: "Supportive care, safety-net advice and referral record.",
+        followUpDate: new Date(Date.now() + 7 * 86400000).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }),
         disposition: "OUTPATIENT",
       },
     }),
@@ -909,6 +910,20 @@ try {
   assert(operationsReport.body.departments.cashiers.some(item => item.cashier === "Mwein System Administrator" && item.confirmed > 0), "Cashier payment attribution was missing from operational reporting");
   const followUps = await api("load recall and follow-up worklists", "/api/follow-ups");
   assert(followUps.body.worklists.appointments.some(item => item.id === appointmentId), "Missed appointment was absent from the recall worklist");
+  // A clinician's signed review date becomes one booked appointment, then leaves the unbooked list.
+  const plannedFollowUp = followUps.body.worklists.clinical.find(item => item.visitId === visit.id);
+  assert(plannedFollowUp, "The signed consultation's review date was absent from clinical follow-ups");
+  const followUpBody = scheduledAt => JSON.stringify({ patientId: patient.id, sourceEncounterId: plannedFollowUp.id, clinic: "Outpatient", scheduledAt });
+  const followUpTime = new Date(new Date(plannedFollowUp.followUpAt).getTime() + 9 * 3600000).toISOString();
+  const otherPatientFollowUp = await requestWithCookie("/api/appointments", sessionCookie, { method: "POST", body: JSON.stringify({ patientId: (await pg.query(`SELECT "id" FROM "Patient" WHERE "id" <> $1 AND "active" LIMIT 1`, [patient.id])).rows[0].id, sourceEncounterId: plannedFollowUp.id, clinic: "Outpatient", scheduledAt: followUpTime }) });
+  assert(otherPatientFollowUp.response.status === 404, `Another patient's appointment linked this follow-up plan: ${otherPatientFollowUp.response.status}`);
+  const bookedFollowUp = await api("book clinical follow-up from the signed plan", "/api/appointments", { method: "POST", body: followUpBody(followUpTime) });
+  const secondFollowUp = await requestWithCookie("/api/appointments", sessionCookie, { method: "POST", body: followUpBody(new Date(new Date(followUpTime).getTime() + 3600000).toISOString()) });
+  assert(secondFollowUp.response.status === 409, `The same follow-up plan was booked twice: ${secondFollowUp.response.status}`);
+  const followUpsAfterBooking = await api("confirm booked follow-up leaves the unbooked list", "/api/follow-ups");
+  assert(!followUpsAfterBooking.body.worklists.clinical.some(item => item.id === plannedFollowUp.id), "A booked clinical follow-up was still listed as unbooked");
+  const followUpLink = (await pg.query(`SELECT a."sourceEncounterId", (SELECT COUNT(*)::int FROM "AuditEvent" e WHERE e."entityId" = a."id"::text AND e."action" = 'FOLLOW_UP_APPOINTMENT_BOOKED') AS audits FROM "Appointment" a WHERE a."id" = $1`, [bookedFollowUp.body.appointment.id])).rows[0];
+  assert(followUpLink.sourceEncounterId === plannedFollowUp.id && followUpLink.audits === 1, "The follow-up booking was not linked to its plan or not audited");
   const dataQuality = await api("scan facility data quality", "/api/admin/data-quality");
   assert(typeof dataQuality.body.summary.incompleteVisits === "number", "Data-quality workbench did not return operational issue counts");
 

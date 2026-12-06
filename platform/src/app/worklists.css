@@ -58,3 +58,7 @@
   .workflowTable thead{display:table-header-group}
   .queueOperations .cardHead{break-inside:avoid}
 }
+.followUpActions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.followUpBooking{display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--accent-border,#b5d6cf);border-radius:8px;background:var(--accent-soft,#eaf4f1)}
+.followUpBooking label{display:grid;gap:3px;font-size:.85rem}
+.followUpBooking small{color:var(--muted,#566d6d)}
