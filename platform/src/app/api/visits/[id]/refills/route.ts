@@ -10,6 +10,7 @@ import { orderPriceSnapshot } from "@/lib/order-charges";
 import { normalizeMedicationConcept, sameVisitMedicationKey, treatmentStopDate } from "@/lib/medication";
 import { ensureServiceTask } from "@/lib/visit-handoff";
 import { nairobiToday, REFILL_CLINIC, refillDecision } from "@/lib/refills";
+import { prepaymentApplies } from "@/lib/prepayment";
 
 const closed = ["DISCHARGED", "COMPLETED", "CANCELLED"];
 const inputSchema = z.object({ prescriptionId: z.uuid(), idempotencyKey: z.uuid() });
@@ -26,7 +27,7 @@ const originalInclude = {
 async function refillVisit(tx: Prisma.TransactionClient | typeof db, id: string, facilityId: string) {
   const visit = await tx.visit.findFirst({
     where: { id, facilityId },
-    select: { id: true, patientId: true, clinic: true, status: true, priority: true, clinicallyClosedAt: true, patient: { select: { allergies: { where: { active: true }, select: { substance: true } } } } },
+    select: { id: true, patientId: true, clinic: true, status: true, priority: true, visitType: true, clinicallyClosedAt: true, coverages: { where: { active: true }, select: { id: true } }, patient: { select: { allergies: { where: { active: true }, select: { substance: true } } } } },
   });
   if (!visit) fail("Visit not found", 404);
   if (visit.clinicallyClosedAt || closed.includes(visit.status)) fail("This visit is closed. Check the patient in again for a refill.");
@@ -136,6 +137,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         await ensureServiceTask(tx, visit, "PHARMACY");
         await tx.visit.update({ where: { id: visit.id }, data: { status: "AWAITING_PHARMACY" } });
       }
+      // Cash patients pay for the refill before it is supplied: send them to the cashier now.
+      if (prepaymentApplies(visit, visit.coverages.length)) await ensureServiceTask(tx, visit, "BILLING");
       await appendAudit(tx, {
         facilityId: user.facilityId, userId: user.id, sessionId: user.sessionId,
         action: "PRESCRIPTION_REFILL_ISSUED", entityType: "ClinicalOrder", entityId: order.id,

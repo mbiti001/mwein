@@ -81,7 +81,8 @@ export async function verifyConcurrentResultHandoff({ pg, requestWithCookie, ses
     for (const type of ['LABORATORY', 'LABORATORY', 'IMAGING']) {
       const orderId = randomUUID();
       await pg.query(`INSERT INTO "ClinicalOrder" (id,"visitId","orderedById",type,status,"displayName") VALUES ($1,$2,$3,$4,'REQUESTED',$5)`, [orderId, id, admin.id, type, `Synthetic ${type}`]);
-      if (type === 'LABORATORY') await pg.query(`INSERT INTO "LaboratoryOrder" (id,"orderId","testCode","specimenType","specimenStatus") VALUES ($1,$2,'JOURNEY-TEST','Blood','ACCEPTED')`, [randomUUID(), orderId]);
+      // Two different tests: one visit may not hold the same outstanding test twice.
+      if (type === 'LABORATORY') await pg.query(`INSERT INTO "LaboratoryOrder" (id,"orderId","testCode","specimenType","specimenStatus") VALUES ($1,$2,$3,'Blood','ACCEPTED')`, [randomUUID(), orderId, `JOURNEY-TEST-${(orders.LABORATORY?.length ?? 0) + 1}`]);
       else await pg.query(`INSERT INTO "ImagingOrder" (id,"orderId","examinationCode",modality) VALUES ($1,$2,'JOURNEY-IMAGE','XRAY')`, [randomUUID(), orderId]);
       (orders[type] ||= []).push(orderId);
     }

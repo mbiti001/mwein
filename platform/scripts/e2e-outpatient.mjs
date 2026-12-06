@@ -990,11 +990,25 @@ try {
   const refillOrderId = issuedRefills[0].body.orderId;
   const refillRow = (await pg.query(`SELECT p."refillNumber", p."refillOfId", p."refillsAllowed", p."quantity"::float AS quantity, o."orderedById", o."status" FROM "Prescription" p JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."id" = $1`, [refillOrderId])).rows[0];
   assert(refillRow.refillNumber === 1 && refillRow.refillOfId === paracetamolRefill.prescriptionId && refillRow.refillsAllowed === 0 && refillRow.quantity === 10 && refillRow.status === "REQUESTED", "Refill order did not copy the authorised prescription");
+  // Cash patients pay for a refill before pharmacy supplies it (owner rule); issuing the refill sends them to the cashier.
+  const unpaidRefill = await requestWithCookie(`/api/orders/${refillOrderId}/dispense`, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 10, counsellingCompleted: true, notes: "Attempt before payment." }) });
+  assert(unpaidRefill.response.status === 402 && /send the patient to the cashier/.test(unpaidRefill.body.reason || unpaidRefill.body.error), `Pharmacy supplied an unpaid cash refill: ${unpaidRefill.response.status}`);
+  const refillCashier = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [refillVisit.id])).rows[0].count;
+  assert(refillCashier === 1, "Issuing a cash refill did not send the patient to the cashier");
+  const refillDue = (await pg.query(
+    `SELECT i."id", (SELECT COALESCE(SUM(ii."quantity" * ii."unitPrice"), 0) FROM "InvoiceItem" ii WHERE ii."invoiceId" = i."id" AND (ii."serviceCode" LIKE 'CONSULT-%' OR ii."serviceCode" LIKE 'LAB-%' OR ii."serviceCode" LIKE 'MED-%'))
+        + (SELECT COALESCE(SUM(o."quotedUnitPrice" * p."quantity"), 0) FROM "ClinicalOrder" o JOIN "Prescription" p ON p."orderId" = o."id" WHERE o."id" = $2) AS due
+     FROM "Invoice" i WHERE i."visitId" = $1`, [refillVisit.id, refillOrderId])).rows[0];
+  const refillPayment = await requestWithCookie(`/api/invoices/${refillDue.id}/payments`, sessionCookie, { method: "POST", body: JSON.stringify({ method: "MPESA", amount: Number(refillDue.due), externalReference: "E2E-REFILL-PAY", idempotencyKey: randomUUID() }) });
+  assert(refillPayment.response.status === 201, `Refill advance payment failed: ${refillPayment.response.status} ${JSON.stringify(refillPayment.body)}`);
+  const refillCashierAfter = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [refillVisit.id])).rows[0].count;
+  assert(refillCashierAfter === 0, "Refill payment did not return the patient from the cashier to pharmacy");
+  steps.push("refuse an unpaid cash refill, collect payment and return the patient to pharmacy");
   const refillSupply = await requestWithCookie(`/api/orders/${refillOrderId}/dispense`, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 10, counsellingCompleted: true, notes: "Synthetic refill counselling recorded." }) });
   assert(refillSupply.response.ok && refillSupply.body.dispenseStatus === "DISPENSED", "Refill was not supplied through normal dispensing");
   assert(JSON.stringify(refillSupply.body.refill) === JSON.stringify({ refillNumber: 1, refillsAllowed: 1, remaining: 0 }), `Dispensing label refill state was wrong after the refill (${JSON.stringify(refillSupply.body.refill)})`);
   steps.push("return the refill state for the dispensing label after the original supply and after the last refill");
-  const afterRefill = (await pg.query(`SELECT v."status", (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'BILLING') AS billing, (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'CONSULTATION') AS consultation, (SELECT COUNT(*)::int FROM "InvoiceItem" line JOIN "Invoice" i ON i."id" = line."invoiceId" WHERE i."visitId" = v."id" AND line."orderId" = $2) AS charges FROM "Visit" v WHERE v."id" = $1`, [refillVisit.id, refillOrderId])).rows[0];
+  const afterRefill = (await pg.query(`SELECT v."status", (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'BILLING' AND q."status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')) AS billing, (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'CONSULTATION') AS consultation, (SELECT COUNT(*)::int FROM "InvoiceItem" line JOIN "Invoice" i ON i."id" = line."invoiceId" WHERE i."visitId" = v."id" AND line."orderId" = $2) AS charges FROM "Visit" v WHERE v."id" = $1`, [refillVisit.id, refillOrderId])).rows[0];
   assert(afterRefill.status === "AWAITING_PAYMENT" && afterRefill.billing === 1 && afterRefill.consultation === 0 && afterRefill.charges === 1, `Refill visit did not go from pharmacy to billing (${JSON.stringify(afterRefill)})`);
   const usedUp = await requestWithCookie(refillsPath, pharmacyStaff.cookie);
   const usedUpRow = usedUp.body.refills.find(item => item.prescriptionId === paracetamolRefill.prescriptionId);
