@@ -101,6 +101,17 @@ Legend:
 | One KES 500 consultation per eligible visit, stable across retries, transfers and payer changes | Functionality, Integrity | Storage refuses a second consultation line per visit (single-charge migration). Check-in replays return the same visit and charge; transfers and coverage changes do not add or reprice it. | migration `20261206130000_single_charge_per_service`, `api/visits`, coverage route | native E2E `e2e-consultation-charge.mjs` (concurrent replay, repeated check-in 409, transfer loop, cash→SHA→cash, raw second insert refused) | Done |
 | Concurrent registrations do not fail with a conflict (§16 transactional integrity) | Integrity | Patient registration now runs in `workflowTransaction`, so a known-aborted serialization conflict is retried as a whole new transaction instead of returning 409. | `api/patients/route.ts` | route test (retry); Playwright `payment-replay.spec.ts` | Done |
 
+### I-6 Visit cancellation guards (ported from PR #11; branch `claude/cancellation-guards`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| A visit with delivered or documented care cannot be voided (§16 integrity) | Functionality, Integrity | Cancellation is also refused after clinical closure or a signed clinical document (sick sheet, maternity, delivery; gate passes excluded). | `lib/visit-cancellation.ts` | unit (20) | Done |
+| Money and claims are resolved before a visit is voided | Integrity | Refused while a payment is PENDING or CONFIRMED, the invoice is PAID, or a claim is in any state but DRAFT/CANCELLED (e.g. REJECTED). A discount-only part-paid invoice does not block. | lib, cancel route | unit; native E2E | Done |
+| Cancelled visits cannot be revived by stale writes | Integrity | Specimen, laboratory-result and imaging-result routes refuse a cancelled visit inside their transaction; claim status re-reads the claim, invoice and visit inside a retried serializable transaction; an unsigned clinic document on a cancelled visit cannot be saved or signed. Cancel only voids unstarted (DRAFT/REQUESTED) orders and only the facility's own appointment. | order, claim and clinic-document routes | route tests (`diagnostic-cancellation.test.ts`, claim status, clinic documents) | Done |
+| Data minimization in operational messages | Security | Cancellation blockers no longer name completed clinical services. | lib | unit | Done |
+| Emergency care is not cancelled for cover reasons | Clinical safety | The emergency safeguard now also covers "Other cover unavailable", not only SHA outcomes. | lib | unit | Done |
+| Who may cancel | Security | Unchanged: reception, billing, finance manager, facility and system admins. Frontline clinical roles were not added (owner decision). | — | — | Decided |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |
