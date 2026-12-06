@@ -198,3 +198,37 @@ test("a prescription that allows generics keeps the product choice open", async 
   await expect(page.locator('[name="catalogItemId"]')).toBeEnabled();
   await expect(page.getByText("No generic allowed.")).toHaveCount(0);
 });
+
+for (const [name, refill, line] of [
+  ["prints the refills left and the prescriber's dates on the medicine label", { refillNumber: null, refillsAllowed: 2, remaining: 2, nextRefillFrom: "2027-01-03", validUntil: "2027-03-31" }, "Refills: 2 · 2 left · Next from 2027-01-03 · Until 2027-03-31"],
+  ["tells the patient on the label when the last refill was supplied", { refillNumber: 2, refillsAllowed: 2, remaining: 0 }, "Refill 2 of 2 · No refills left. See a clinician for a new prescription."],
+] as const) test(name, async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/orders/*/dispense", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    Object.assign(state.visits[0].orders[0].prescription, { dispensedQuantity: "4", dispenseStatus: "PARTIALLY_DISPENSED" });
+    return route.fulfill({ json: { ...result(), refill } });
+  });
+  await quantity(page).fill("4"); await counselling(page).check();
+  await page.getByRole("button", { name: "Confirm partial supply" }).click();
+  await page.getByRole("button", { name: "← Back to queue" }).click();
+  const label = page.locator(".medicineLabel");
+  await expect(label.locator(".medicineLabelRefills")).toHaveText(line);
+  await page.emulateMedia({ media: "print" });
+  await page.evaluate(() => document.body.classList.add("printingMedicineLabel"));
+  await expect(label.locator(".medicineLabelRefills")).toBeVisible();
+});
+
+test("medicines without refills print no refill line on the label", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/orders/*/dispense", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    Object.assign(state.visits[0].orders[0].prescription, { dispensedQuantity: "4", dispenseStatus: "PARTIALLY_DISPENSED" });
+    return route.fulfill({ json: { ...result(), refill: null } });
+  });
+  await quantity(page).fill("4"); await counselling(page).check();
+  await page.getByRole("button", { name: "Confirm partial supply" }).click();
+  await page.getByRole("button", { name: "← Back to queue" }).click();
+  await expect(page.locator(".medicineLabel")).toContainText("Synthetic one");
+  await expect(page.locator(".medicineLabelRefills")).toHaveCount(0);
+});

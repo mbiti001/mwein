@@ -1,10 +1,11 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { SearchablePicker } from "./SearchablePicker";
 import { chargeMoney, orderCharge, type OrderCharge } from "@/lib/order-charges";
 import { directIssueConversion, frequencyLabel, prescriptionCalculation, readPrescribingDefaults, type PrescribingDefaults } from "@/lib/prescribing-defaults";
 import { jsonRequest } from "@/lib/client-http";
+import { RefillHistoryList, type HistoryRow } from "./RefillHistory";
 import { additionalInstructions, instructionDisplay, MAX_REFILLS, prescriptionPriorities } from "@/lib/eprescription";
 
 const prescriptionColumns = ["Duration", "Medication", "Instructions", "Quantity", "Unit price", "Total", "Status / action"] as const;
@@ -232,8 +233,11 @@ export default function PrescriptionComposer({
   onSave,
   onSaved,
   summary,
+  patientId,
 }: {
   summary?: PrescriptionSummary;
+  /** When given, the printed prescription carries a refill record for medicines with refills. */
+  patientId?: string;
   visitId: string;
   catalogue: Medicine[];
   orders: PrescriptionOrder[];
@@ -620,7 +624,7 @@ export default function PrescriptionComposer({
                   <PrescriptionCell label="Total">{chargeMoney(charge.total)}</PrescriptionCell>
                   <PrescriptionCell label="Status / action">
                     {status}
-                    {canCorrect && <button type="button" className="secondary" disabled={locked} onClick={() => editSaved(order)}>Correct</button>}
+                    {canCorrect && <button type="button" className="secondary noPrint" disabled={locked} onClick={() => editSaved(order)}>Correct</button>}
                   </PrescriptionCell>
                 </tr>;
               })}
@@ -628,6 +632,35 @@ export default function PrescriptionComposer({
           </table>
         </div>
       </section>
+      {patientId && <RefillRecord patientId={patientId} visitId={visitId} orders={saved} />}
     </div>
   );
+}
+
+/**
+ * Printed with the prescription: for each medicine on this visit that has refills, how many were
+ * authorised and used, each supply so far and the next allowed date. Read-only.
+ */
+function RefillRecord({ patientId, visitId, orders }: { patientId: string; visitId: string; orders: PrescriptionOrder[] }) {
+  const withRefills = orders.filter(order => order.status !== "DRAFT" && order.status !== "CANCELLED" && Number(order.prescription?.refillsAllowed || 0) > 0);
+  const key = withRefills.map(order => `${order.id}:${order.status}:${order.prescription?.dispenseStatus}:${order.prescription?.refillsAllowed}`).join("|");
+  const [rows, setRows] = useState<HistoryRow[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!key) { setRows(null); return; }
+    let current = true;
+    setError("");
+    jsonRequest<{ prescriptions: HistoryRow[] }>(`/api/patients/${patientId}/refill-history?visitId=${visitId}`, undefined, "The refill record could not be loaded")
+      .then(result => { if (current) setRows(result.prescriptions); })
+      .catch(reason => { if (current) setError((reason as Error).message); });
+    return () => { current = false; };
+  }, [key, patientId, visitId]);
+  if (!key) return null;
+  return <section className="rxRefillRecord" aria-label="Refill record">
+    <h3>Refill record</h3>
+    {error ? <p className="alert noPrint" role="alert">{error}</p>
+      : rows === null ? <p className="noPrint">Loading refill record…</p>
+      : rows.length ? <RefillHistoryList rows={rows} compact />
+      : <p>No refills recorded yet.</p>}
+  </section>;
 }

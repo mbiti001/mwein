@@ -407,3 +407,6 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .refillSupplyList { margin:4px 0 0; padding-left:1.2rem; display:grid; gap:6px; }
 .refillHistoryList .refillSupplyList li { display:list-item; padding:0; border:0; }
 .refillSupplyList small { display:block; color:#475569; }
+.rxRefillRecord { display:grid; gap:8px; margin-top:16px; }
+.rxRefillRecord h3 { margin:0; }
+@media print { .rxRefillRecord { break-inside: avoid; } .rxRefillRecord .refillHistoryList li { border-color:#94a3b8; } }

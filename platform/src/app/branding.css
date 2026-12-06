@@ -69,3 +69,5 @@ body .documentRegister > button.secondary[aria-pressed="true"] { background: #ef
 .documentAttestation input { width: auto; }
 .facilityLetterheadDocument p { overflow-wrap: anywhere; }
 @media print { .documentSignature { break-inside: avoid; } }
+.medicineLabelRefills { font-weight: 700; }
+@media print { .medicineLabelRefills { font-size: 9pt; } }
