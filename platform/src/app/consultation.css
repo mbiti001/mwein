@@ -365,3 +365,24 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 @media(max-width:1050px) { .rxCompactEditor { grid-template-columns:repeat(3,minmax(0,1fr)); } .rxCompactEditor > .rxMedicine { grid-column:1/-1; } }
 @media(max-width:600px) { .rxCompactEditor { grid-template-columns:repeat(2,minmax(0,1fr)); } .rxCompactEditor > label:has(select[name="frequencyPerDay"]) { grid-column:1/-1; } }
 .rxCompactEditor .rxSelected { overflow-wrap:anywhere; font-size:12px; font-weight:400; }
+
+/* Prescription header and ePrescription fields (DHA ePrescription IG, Mwein styling) */
+.rxHeader { display:grid; grid-template-columns: 1fr auto; gap:12px 20px; align-items:start; padding:14px 16px; border:1px solid #bfdbfe; border-left:4px solid var(--blue, #1d4ed8); border-radius:10px; background:#eff6ff; margin-bottom:12px; }
+.rxHeaderFacts { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:8px 16px; margin:0; }
+.rxHeaderFacts div { min-width:0; }
+.rxHeaderFacts dt { font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; color:#475569; }
+.rxHeaderFacts dd { margin:2px 0 0; overflow-wrap:anywhere; }
+.rxHeaderFacts dd span { color:#475569; }
+.rxHeaderFacts .rxAllergy { color:#b91c1c; font-weight:600; }
+.rxPriority { display:flex; gap:8px; border:0; padding:0; margin:0; flex-wrap:wrap; }
+.rxPriority legend { font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; color:#475569; padding:0; margin-bottom:4px; }
+.rxPriority label { display:flex; align-items:center; gap:6px; min-height:44px; padding:0 14px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; cursor:pointer; font-weight:600; }
+.rxPriority label:has(input:checked) { border-color:var(--blue, #1d4ed8); background:#dbeafe; }
+.rxPriority label.rxPriorityUrgent:has(input:checked) { border-color:#b91c1c; background:#fee2e2; color:#991b1b; }
+.rxInstructionChips { display:flex; flex-wrap:wrap; gap:6px; list-style:none; padding:0; margin:0; }
+.rxInstructionChips li { display:flex; align-items:center; gap:4px; padding:2px 2px 2px 10px; border-radius:999px; background:#e0f2fe; border:1px solid #bae6fd; }
+.rxInstructionChips button { min-height:32px; min-width:32px; padding:0; border-radius:999px; }
+.rxDispensingNotes, .rxUrgentTag { display:block; margin-top:4px; }
+.rxDispensingNotes { color:#92400e; }
+.rxUrgentTag { width:max-content; padding:1px 8px; border-radius:999px; background:#fee2e2; color:#991b1b; font-size:.78rem; font-weight:700; }
+@media (max-width: 720px) { .rxHeader { grid-template-columns: 1fr; } }

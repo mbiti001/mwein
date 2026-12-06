@@ -1,3 +1,4 @@
+import { additionalInstructionCodes, MAX_REFILLS } from "./eprescription";
 import { prescribingDefaultsSchema } from "@/lib/prescribing-defaults";
 import { z } from "zod";
 import { consultationDispositionCodes, visitDispositionSchema } from "./visit-disposition";
@@ -103,6 +104,7 @@ export const prescriptionSchema = z.object({
   idempotencyKey: z.uuid(),
   duplicateAction: z.enum(["EDIT_EXISTING", "REPLACE_EXISTING", "KEEP_BOTH"]).optional(),
   duplicateReason: z.string().trim().min(10).max(500).optional(),
+  priority: z.enum(["ROUTINE", "URGENT"]).default("ROUTINE"),
   prescriptions: z
     .array(
       z.object({
@@ -126,6 +128,11 @@ export const prescriptionSchema = z.object({
         quantityConfirmed: z.boolean().default(false),
         instructions: z.string().trim().min(2).max(500),
         needsRefill: z.boolean().optional(),
+        refillsAllowed: z.coerce.number().int().min(0).max(MAX_REFILLS).default(0),
+        earliestRefillDate: z.coerce.date().optional(),
+        substitutionAllowed: z.boolean().default(true),
+        substitutionReason: z.string().trim().max(240).optional(),
+        additionalInstructionCodes: z.array(z.enum(additionalInstructionCodes)).max(6).default([]),
         isPrn: z.boolean().optional(),
         prnIndication: z.string().trim().max(240).optional(),
         doseTiming: z.enum(["SCHEDULED", "STAT", "STAT_THEN_SCHEDULED"]).default("SCHEDULED"),
@@ -146,6 +153,10 @@ export const prescriptionSchema = z.object({
     if (!item.duration && !item.stopDate) context.addIssue({ code: "custom", path: ["prescriptions", index, "duration"], message: "Duration or stop date is required" });
     if (item.stopDate && item.stopDate < item.startDate) context.addIssue({ code: "custom", path: ["prescriptions", index, "stopDate"], message: "Stop date cannot be before start date" });
     if (item.doseTiming === "STAT_THEN_SCHEDULED" && !item.sequenceNote) context.addIssue({ code: "custom", path: ["prescriptions", index, "sequenceNote"], message: "Document the intended STAT-to-course sequence" });
+    if (item.earliestRefillDate && !item.refillsAllowed) context.addIssue({ code: "custom", path: ["prescriptions", index, "earliestRefillDate"], message: "Set the number of refills before the earliest refill date" });
+    if (item.earliestRefillDate && item.earliestRefillDate < item.startDate) context.addIssue({ code: "custom", path: ["prescriptions", index, "earliestRefillDate"], message: "Earliest refill date cannot be before the start date" });
+    if (!item.substitutionAllowed && (item.substitutionReason?.length ?? 0) < 5) context.addIssue({ code: "custom", path: ["prescriptions", index, "substitutionReason"], message: "Give a reason why the generic cannot be substituted" });
+    if (new Set(item.additionalInstructionCodes).size !== item.additionalInstructionCodes.length) context.addIssue({ code: "custom", path: ["prescriptions", index, "additionalInstructionCodes"], message: "Choose each standard instruction once" });
     if (item.doseQuantity && item.frequencyPerDay && item.durationDays && !item.quantityConfirmed) context.addIssue({ code: "custom", path: ["prescriptions", index, "quantityConfirmed"], message: "Confirm the calculated dispensing quantity" });
   });
   if (value.duplicateAction && value.prescriptions.length !== 1) context.addIssue({ code: "custom", path: ["duplicateAction"], message: "Review duplicate exceptions one medicine at a time" });

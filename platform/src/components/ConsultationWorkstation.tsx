@@ -1873,7 +1873,13 @@ function ConsultationEditor({
             </div>
           </ClinicalSection>
           <ClinicalSection step="prescription" active={activeStep} group="prescription">
-            <PrescriptionComposer visitId={visit.id} catalogue={catalogue} orders={visit.orders || []} indication={savedDiagnoses.find(item => item.primary)?.description || ""} busy={savingAction || signing} onSave={data => run("SAVE_PRESCRIPTION", data, "Prescription list saved. Sent medicines are available to pharmacy; billing follows confirmed supply.")} onSaved={() => changes.resetAfterRender("prescription")} />
+            <PrescriptionComposer visitId={visit.id} catalogue={catalogue} orders={visit.orders || []} indication={savedDiagnoses.find(item => item.primary)?.description || ""} busy={savingAction || signing} onSave={data => run("SAVE_PRESCRIPTION", data, "Prescription list saved. Sent medicines are available to pharmacy; billing follows confirmed supply.")} onSaved={() => changes.resetAfterRender("prescription")} summary={{
+              patientName: visit.patient.fullName, patientNumber: visit.patient.patientNumber,
+              ageSex: patientClinicalGroup(visit.patient).label,
+              cover: coverage,
+              diagnosis: (() => { const primary = savedDiagnoses.find(item => item.primary); return primary ? `${primary.description}${primary.code ? ` (${primary.code})` : ""}` : undefined; })(),
+              allergies: (visit.patient.allergies || []).map(item => item.substance),
+            }} />
           </ClinicalSection>
           <ClinicalSection step="procedures" active={activeStep} group="procedures">
             <ProcedureDocumentation savedPlan={draft?.plan} catalogue={catalogue} onRecorded={async () => changes.resetAfterRender("procedures")} onSave={async data => { const result = await run("RECORD_PROCEDURE", data, "Procedure recorded."); return result && result.procedure ? { procedure: result.procedure } : false; }} />
