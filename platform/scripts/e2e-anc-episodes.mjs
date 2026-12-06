@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 export async function verifyAncEpisodes({ pg, requestWithCookie, authenticate, facility, assert, steps }) {
   const reception = await authenticate("MMS", "reception@example.test");
   const clinician = await authenticate("MMS", "clinician@example.test");
-  const isoDay = offset => { const day = new Date(); day.setUTCDate(day.getUTCDate() + offset); return day.toISOString().slice(0, 10); };
+  // Dates in the facility's own time zone, as the application counts them.
+  const isoDay = offset => { const day = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" })}T00:00:00Z`); day.setUTCDate(day.getUTCDate() + offset); return day.toISOString().slice(0, 10); };
 
   const newPatient = async label => {
     const id = randomUUID();

@@ -143,7 +143,7 @@ test("shows WHO-aligned ANC confirmation and adolescent safeguarding controls", 
 
 test("blocks senseless ANC counts and alerts on abnormal clinical ranges", async ({ page }) => {
   await login(page, "clinician@example.test");
-  await page.getByRole("button", { name: "Service points", exact: true }).click();
+  await page.getByRole("button", { name: "Specialty clinics", exact: true }).first().click();
   await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /ANC/ }).first().click();
   await page.getByLabel("Find patient in this queue").fill("Safiya");
   await page.getByRole("button", { name: /Safiya ANC Safety/ }).click();
@@ -166,7 +166,7 @@ for (const role of [
   { email: "clinician.cover@example.test", visible: ["Consultation", "Registration", "Triage", "Billing"], hidden: ["Pharmacy & stock", "Administration"] },
   { email: "shared.user@example.test", visible: ["Registration", "Appointments", "Triage"], hidden: ["Vitals", "Consultation", "Billing"] },
   { email: "nurse@example.test", visible: ["Triage"], hidden: ["Registration", "Consultation", "Billing"] },
-  { email: "clinician@example.test", visible: ["Consultation", "Service points", "Patient records"], hidden: ["Registration", "Billing", "Administration"] },
+  { email: "clinician@example.test", visible: ["Consultation", "Specialty clinics", "Patient records"], hidden: ["Registration", "Billing", "Administration"] },
   { email: "laboratory@example.test", visible: ["Laboratory"], hidden: ["Consultation", "Pharmacy & stock", "Billing"] },
   { email: "imaging@example.test", visible: ["Imaging"], hidden: ["Laboratory", "Pharmacy & stock", "Billing"] },
   { email: "pharmacy@example.test", visible: ["Pharmacy & stock", "Administration"], hidden: ["Registration", "Consultation", "Billing"] },
@@ -177,7 +177,7 @@ for (const role of [
   test(`shows only the intended work areas for ${role.email}`, async ({ page }) => {
     await login(page, role.email);
     await expect(page.getByRole("heading", { name: "My work now" })).toBeVisible();
-    for (const label of role.visible) await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
+    for (const label of role.visible) await expect(page.getByRole("button", { name: label, exact: true }).first()).toBeVisible();
     for (const label of role.hidden) await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
   });
 }

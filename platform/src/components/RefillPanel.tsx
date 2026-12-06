@@ -49,7 +49,7 @@ export default function RefillPanel({ visitId, onIssued }: { visitId: string; on
     finally { setBusy(""); }
   }
   return <section className="card refillPanel" aria-label="Medicine refills">
-    <header><h2>Medicine refills</h2><p>Only refills the prescriber authorised are listed. If a medicine cannot be refilled, send the patient to a clinician from Service points.</p></header>
+    <header><h2>Medicine refills</h2><p>Only refills the prescriber authorised are listed. If a medicine cannot be refilled, send the patient to a clinician from Specialty clinics.</p></header>
     {error && <p className="alert" role="alert">{error}</p>}
     {rows === null ? <p>Loading refills…</p> : !rows.length ? <p className="empty"><strong>No refills authorised for this patient.</strong> Send the patient to a clinician for a new prescription.</p> :
       <div className="workflowTableScroll"><table className="workflowOrderTable" aria-label="Refills for this patient">

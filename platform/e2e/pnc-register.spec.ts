@@ -93,7 +93,7 @@ test("a postnatal assessment shows the delivery and starts with its date", async
       liveBirths: 2, stillbirths: 0, mother, newborns: [baby], contactNumber: null, contactCount: 1 },
   } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Specialty service points", exact: true }).click();
+  await page.getByRole("button", { name: "Specialty clinics", exact: true }).first().click();
   await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /MCH \/ PNC/ }).first().click();
   await page.getByRole("button", { name: /Synthetic Baby Wanjiru/ }).click();
   const banner = page.getByRole("region", { name: "Delivery record" });
