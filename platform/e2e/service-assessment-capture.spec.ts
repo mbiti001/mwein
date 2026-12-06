@@ -24,7 +24,8 @@ test("browser saves capture successive revisions and reload the persisted assess
   const open = async () => {
     await page.reload();
     await page.getByRole("button", { name: "Service points", exact: true }).click();
-    await page.locator(".careServiceCard").filter({ has: page.locator("strong", { hasText: /^Walk-in$/ }) }).click();
+    await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /^Walk-in\b/ }).click();
+    await page.getByLabel("Find patient in this queue").fill(familyName);
     await page.getByRole("button", { name: new RegExp(familyName) }).click();
   };
   await open();

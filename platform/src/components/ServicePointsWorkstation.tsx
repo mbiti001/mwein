@@ -3,7 +3,7 @@ import { RecordFields, recordValue } from "./RecordFields";
 import { AssessmentSnapshotFields } from "./AssessmentSnapshotFields";
 import { AssessmentHistory } from "./AssessmentHistory";
 
-import { FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   careServiceForClinic,
   careServiceProfile,
@@ -233,39 +233,38 @@ export default function ServicePointsWorkstation({
   }, [initialVisitId, onInitialVisitOpened, visits]);
 
   const selectedProfile = careServiceProfile(selectedCode)!;
+  const clinicVisits = useMemo(() => visits.filter((visit) => careServiceForClinic(visit.clinic)?.code === selectedCode), [selectedCode, visits]);
   const matchingVisits = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return visits
-      .filter((visit) => careServiceForClinic(visit.clinic)?.code === selectedCode)
+    return clinicVisits
       .filter((visit) => !term || `${visit.patient.fullName} ${visit.patient.patientNumber} ${visit.visitNumber}`.toLowerCase().includes(term))
       .slice(0, 8);
-  }, [query, selectedCode, visits]);
+  }, [query, clinicVisits]);
+  const selectedMetric = metrics[selectedCode] || emptyMetric();
 
   return (
     <>
       <header>
         <div>
-          <p className="eyebrow">Connected clinical care</p>
-          <h1>Service points</h1>
-          <p>Specialty workflows use the same patient, visit, orders, results, prescription, invoice and audit trail.</p>
+          <p className="eyebrow">Clinic work queues</p>
+          <h1>Specialty clinics</h1>
+          <p>Choose a clinic to see its patients with an open visit.</p>
         </div>
       </header>
       {error && <div className="alert">{error}</div>}
-      <section className="careServiceGrid" aria-label="Clinical service points">
+      <section className="clinicTabs" aria-label="Clinical service points">
         {careServiceProfiles.map((profile) => {
-          const metric = metrics[profile.code] || emptyMetric();
+          const count = profile.code === "REFERRAL" ? (metrics[profile.code] || emptyMetric()).waiting : visits.filter((visit) => careServiceForClinic(visit.clinic)?.code === profile.code).length;
+          const active = selectedCode === profile.code;
           return (
             <button
               type="button"
-              className={`careServiceCard ${selectedCode === profile.code ? "active" : ""}`}
-              style={{ "--service-accent": profile.accent } as CSSProperties}
+              className={active ? "active" : ""}
+              aria-pressed={active}
               onClick={() => { setSelectedCode(profile.code); setActiveVisit(null); setReferralVisitId(null); setQuery(""); setError(""); }}
               key={profile.code}
             >
-              <span className="careServiceIcon" aria-hidden="true">{profile.label.slice(0, 2).toUpperCase()}</span>
-              <div><strong>{profile.label}</strong><small>{profile.description}</small></div>
-              <b>{metric.waiting}</b>
-              <span className="careServiceStats">{profile.code === "REFERRAL" ? `${metric.beingSeen} active · ${metric.completed} returned/closed today · ${metric.referrals} sent today` : `${metric.beingSeen} active · ${metric.pendingInvestigations} tests · ${metric.followUps} follow-ups`}</span>
+              {profile.label}<span className="clinicTabCount" aria-hidden="true">{count}</span><span className="visuallyHidden">, {count} {profile.code === "REFERRAL" ? "waiting" : `open visit${count === 1 ? "" : "s"}`}</span>
             </button>
           );
         })}
@@ -290,15 +289,24 @@ export default function ServicePointsWorkstation({
           onSaved={async () => { await Promise.all([loadMetrics(), onUpdated()]); }}
         />
       ) : (
-        <section className="card compact careQueue">
-          <div className="cardHead"><div><h2>{selectedProfile.label} work queue</h2><p>Only open visits checked into this service are shown.</p></div><span className="templateBadge">{selectedProfile.templateVersion}</span></div>
-          <label className="listSearch">Find patient in this queue<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Patient name, number or visit" /></label>
-          <p className="listCount">Showing {matchingVisits.length} matching patient{matchingVisits.length === 1 ? "" : "s"}; the list is capped at eight.</p>
-          {matchingVisits.length ? <div className="queue">{matchingVisits.map((visit) => (
-            <button type="button" className={`row ${visit.priority.toLowerCase()}`} key={visit.id} onClick={() => setActiveVisit(visit)}>
-              <span className="dot" /><div><strong>{visit.patient.fullName}</strong><small>{visit.patient.patientNumber} · {visit.visitNumber} · {visit.status.replaceAll("_", " ")}</small></div><b>{visit.priority}</b><time>{new Date(visit.arrivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
-            </button>
-          ))}</div> : <div className="empty"><strong>No matching {selectedProfile.label} visits</strong><p>Check the patient into {selectedProfile.clinic} at reception; they will appear here automatically.</p></div>}
+        <section className="card careQueue" aria-label={`${selectedProfile.label} open visits`}>
+          <div className="careQueueHead">
+            <h2>{selectedProfile.label} — {clinicVisits.length} open visit{clinicVisits.length === 1 ? "" : "s"}</h2>
+            <label className="listSearch">Find patient in this queue<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, patient number or visit" /></label>
+          </div>
+          {matchingVisits.length ? <table className="careQueueTable">
+            <thead><tr><th scope="col">Patient</th><th scope="col">Visit</th><th scope="col">Arrived</th><th scope="col">Priority</th><th scope="col"><span className="visuallyHidden">Action</span></th></tr></thead>
+            <tbody>{matchingVisits.map((visit) => (
+              <tr key={visit.id} className={visit.priority.toLowerCase()}>
+                <td data-label="Patient"><strong>{visit.patient.fullName}</strong><small>{visit.patient.patientNumber}</small></td>
+                <td data-label="Visit">{visit.visitNumber}<small>{visit.status.replaceAll("_", " ").toLowerCase()}</small></td>
+                <td data-label="Arrived"><time dateTime={visit.arrivedAt}>{new Date(visit.arrivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></td>
+                <td data-label="Priority"><span className={`priorityPill ${visit.priority.toLowerCase()}`}>{visit.priority.charAt(0) + visit.priority.slice(1).toLowerCase()}</span></td>
+                <td><button type="button" className="primary" aria-label={`Open ${visit.patient.fullName} (${visit.visitNumber})`} onClick={() => setActiveVisit(visit)}>Open</button></td>
+              </tr>
+            ))}</tbody>
+          </table> : <div className="empty"><strong>No {query.trim() ? "matching " : ""}open {selectedProfile.label} visits</strong><p>Check the patient into {selectedProfile.clinic} at reception; they will appear here automatically.</p></div>}
+          <p className="careQueueToday">Today: {selectedMetric.beingSeen} being seen · {selectedMetric.pendingInvestigations} test{selectedMetric.pendingInvestigations === 1 ? "" : "s"} pending · {selectedMetric.followUps} follow-up{selectedMetric.followUps === 1 ? "" : "s"}{matchingVisits.length < clinicVisits.length && !query.trim() ? " · Only the first eight are listed; search to find others." : ""}</p>
         </section>
       )}
     </>

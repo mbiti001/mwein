@@ -151,6 +151,13 @@ Legend:
 | MOH postnatal register export and KHIS indicators | Reporting | Not built. Needs verified forms and approved mapping (D5). | — | — | Gap |
 | Immunization / CWC (KEPI schedule); labour and delivery documentation | Functionality | Not built. The schedule needs validation before activation. | — | — | Gap |
 
+### I-10 Specialty clinics screen layout (BUILD_PLAN §18; branch `claude/specialty-clinics-layout`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Simple, usable interface for low-skilled users | Functionality, Usability | Owner-chosen layout: clinic tabs and a plain patient table with explicit "Open" buttons. Counts on the tabs match the table. Accessible names on tabs and buttons; works at 390 px. | `ServicePointsWorkstation.tsx`, `service-points.css` | Playwright full suite (service-assessment, authenticated-workflows, pnc-register specs drive the new layout) | Done |
+| No change to data, permissions or audit | Security, Integrity | Presentation only. The same APIs, permission checks and audited reads are used. | diff limited to the component, its CSS and specs | vitest; Playwright | Done |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |

@@ -442,3 +442,14 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
   - **The MOH postnatal register export and KHIS mapping** need verified forms and approved indicators.
   - **Immunization and child welfare (CWC)** with the KEPI schedule.
   - **Labour and delivery (maternity) documentation** itself.
+
+## 18. Implemented: simpler specialty clinics screen (owner request)
+
+- The owner asked to replace the specialty clinic card format and chose the "tabs across the top" layout from two mock-ups (2026-12-06).
+- The coloured cards, icons and long descriptions are gone. The screen is now "Specialty clinics":
+  - one row of clinic tabs, each showing how many patients have an open visit there (Referral shows its waiting referrals);
+  - a plain table of those patients (patient, visit, arrival time, priority) with an Open button on each row;
+  - a search box;
+  - a one-line summary for today.
+  On a phone the tabs wrap and each table row becomes a stacked card.
+- Layout only: no clinic, record, register, permission or API changed. The assessment screen opened from a row is unchanged.
