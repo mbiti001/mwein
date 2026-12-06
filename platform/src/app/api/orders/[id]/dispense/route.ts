@@ -16,6 +16,7 @@ import {
 import { assertStoresNotFrozen, postInventoryJournal } from "@/lib/inventory-accounting";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
 import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
+import { HANDOFF_TRANSACTION_ATTEMPTS, workflowRetryDelay } from "@/lib/workflow-transaction";
 
 const reason = z.string().trim().min(5).max(500).optional();
 const inputSchema = z.object({
@@ -416,7 +417,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       catch (error) {
         // Preserve actor/payload replay reconciliation and one shared attempt budget.
-        if (attempt >= 2 || (!isRetryableTransactionConflict(error) && (error as { code?: string }).code !== "P2002")) throw error;
+        if (attempt >= HANDOFF_TRANSACTION_ATTEMPTS - 1 || (!isRetryableTransactionConflict(error) && (error as { code?: string }).code !== "P2002")) throw error;
+        // Wait outside the aborted transaction so competing department writers can finish.
+        const delay = workflowRetryDelay(attempt);
+        await new Promise<void>(resolve => setTimeout(resolve, delay));
       }
     }
   } catch (error) { return apiError(error); }

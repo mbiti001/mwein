@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./db", () => ({ db: { $transaction: vi.fn() } }));
 import { db } from "./db";
-import { workflowTransaction } from "./workflow-transaction";
+import { HANDOFF_TRANSACTION_ATTEMPTS, workflowRetryDelay, workflowTransaction } from "./workflow-transaction";
 
 beforeEach(() => vi.resetAllMocks());
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -103,5 +103,34 @@ describe("whole workflow transaction retry", () => {
     await expect(workflowTransaction(work)).rejects.toBe(error);
     expect(work).toHaveBeenCalledTimes(1); expect(db.$transaction).toHaveBeenCalledTimes(1);
     expect(timer).not.toHaveBeenCalled();
+  });
+  it("gives department handoffs a longer budget so a burst of conflicts can clear", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    vi.mocked(db.$transaction).mockImplementation(async (callback: any) => {
+      calls++;
+      if (calls < HANDOFF_TRANSACTION_ATTEMPTS) throw { code: "P2010", meta: { code: "40001" } };
+      return callback({});
+    });
+    const result = workflowTransaction(async () => "saved after contention", { attempts: HANDOFF_TRANSACTION_ATTEMPTS });
+    await vi.runAllTimersAsync();
+    expect(await result).toBe("saved after contention");
+    expect(calls).toBe(HANDOFF_TRANSACTION_ATTEMPTS);
+  });
+  it("stops at the handoff budget and rethrows the last conflict", async () => {
+    vi.useFakeTimers();
+    const failures = Array.from({ length: HANDOFF_TRANSACTION_ATTEMPTS }, (_, attempt) => ({ code: "P2034", attempt }));
+    let calls = 0;
+    vi.mocked(db.$transaction).mockImplementation(async () => { throw failures[calls++]; });
+    const result = workflowTransaction(async () => true, { attempts: HANDOFF_TRANSACTION_ATTEMPTS }).then(value => ({ value }), error => ({ error }));
+    await vi.runAllTimersAsync();
+    expect(await result).toEqual({ error: failures[HANDOFF_TRANSACTION_ATTEMPTS - 1] });
+    expect(calls).toBe(HANDOFF_TRANSACTION_ATTEMPTS);
+  });
+  it("doubles the wait per retry up to a cap, so the worst-case handoff wait stays bounded", () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map(attempt => workflowRetryDelay(attempt, 0))).toEqual([20, 40, 80, 160, 320, 640, 640]);
+    expect(workflowRetryDelay(0, 0.999999)).toBe(40);
+    const worst = Array.from({ length: HANDOFF_TRANSACTION_ATTEMPTS - 1 }, (_, attempt) => workflowRetryDelay(attempt, 0.999999)).reduce((sum, delay) => sum + delay, 0);
+    expect(worst).toBeLessThanOrEqual(4000);
   });
 });
