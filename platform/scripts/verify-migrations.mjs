@@ -317,4 +317,50 @@ await db.exec(`UPDATE "Claim" SET "status" = 'REJECTED' WHERE "id" = 'c1c1c1c1-c
 await db.exec(`INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c111', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 300)`);
 await expectRejected(`UPDATE "Claim" SET "status" = 'DRAFT' WHERE "id" = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110'`, "A rejected claim was reactivated while its charge sat on another active claim");
 console.log("verified single charge per order and consultation, no duplicate outstanding test request, and one active claim per charge");
+// ePrescription fields: refill count range, refill date only with refills, a reason when generic substitution is refused.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName", "priority")
+  VALUES ('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic metformin', 'URGENT'),
+         ('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic amlodipine', 'ROUTINE')`);
+const rxInsert = (orderId, extra = "", values = "") => `INSERT INTO "Prescription" ("id", "orderId", "medicineCode", "dose", "route", "frequency", "quantity", "instructions"${extra}) VALUES (gen_random_uuid(), '${orderId}', 'SYN-MED', '1 tablet', 'Oral', 'Twice daily', 60, 'Synthetic instructions'${values})`;
+await db.exec(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201', ', "refillsAllowed", "earliestRefillDate", "substitutionAllowed", "substitutionReason", "additionalInstructionCodes"', ", 2, CURRENT_DATE + 25, false, 'Synthetic narrow therapeutic index', ARRAY['TAKE-WITH-OR-AFTER-FOOD','SWALLOW-WHOLE']"));
+const savedRx = await db.query(`SELECT "refillsAllowed", "substitutionAllowed", "additionalInstructionCodes" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201'`);
+if (savedRx.rows[0].refillsAllowed !== 2 || savedRx.rows[0].substitutionAllowed !== false || savedRx.rows[0].additionalInstructionCodes.length !== 2) throw new Error("ePrescription fields were not stored");
+await expectRejected(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', ', "refillsAllowed"', ', -1'), "A negative refill count was accepted");
+await expectRejected(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', ', "earliestRefillDate"', ', CURRENT_DATE'), "A refill date was accepted without refills");
+await expectRejected(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202', ', "substitutionAllowed"', ', false'), "Generic substitution was refused without a reason");
+await db.exec(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202'));
+const defaultRx = await db.query(`SELECT "refillsAllowed", "substitutionAllowed", "additionalInstructionCodes" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202'`);
+if (defaultRx.rows[0].refillsAllowed !== 0 || defaultRx.rows[0].substitutionAllowed !== true || defaultRx.rows[0].additionalInstructionCodes.length !== 0) throw new Error("ePrescription defaults are wrong");
+console.log("verified ePrescription refill, substitution and coded-instruction columns");
+// Refills: each refill number once per original, refills grant no further refills, shape is all-or-nothing.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c301', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill one'),
+         ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c302', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill duplicate'),
+         ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill bad shape')`);
+const original = (await db.query(`SELECT "id" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201'`)).rows[0].id;
+await db.exec(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c301', ', "refillOfId", "refillNumber"', `, '${original}', 1`));
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c302', ', "refillOfId", "refillNumber"', `, '${original}', 1`), "The same refill number was issued twice");
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refillOfId"', `, '${original}'`), "A refill was stored without its number");
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refillOfId", "refillNumber", "refillsAllowed"', `, '${original}', 2, 1`), "A refill granted further refills");
+await expectRejected(`DELETE FROM "Prescription" WHERE "id" = '${original}'`, "An original prescription with refills was deleted");
+console.log("verified refill numbering, shape and original-prescription protection");
+// Refill expiry and minimum gap: only with refills, sane interval, expiry not before start or earliest refill.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic limited refills'),
+         ('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c402', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic bad limits')`);
+await db.exec(rxInsert('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401', ', "refillsAllowed", "earliestRefillDate", "refillValidUntil", "refillIntervalDays"', ', 2, CURRENT_DATE + 20, CURRENT_DATE + 90, 28'));
+const limitsCase = 'c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c402';
+await expectRejected(rxInsert(limitsCase, ', "refillValidUntil"', ', CURRENT_DATE + 30'), "Refill expiry was stored without refills");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "refillIntervalDays"', ', 1, 0'), "A zero-day refill gap was accepted");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "refillValidUntil"', ', 1, CURRENT_DATE - 1'), "Refills expired before the prescription started");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "earliestRefillDate", "refillValidUntil"', ', 1, CURRENT_DATE + 40, CURRENT_DATE + 30'), "The earliest refill date fell after refill expiry");
+console.log("verified refill expiry and minimum-gap limits");
+// Refill appointments: refill clinic only, one open appointment per prescription, history kept.
+const refillRx = (await db.query(`SELECT "id" FROM "Prescription" WHERE "orderId" = 'c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401'`)).rows[0].id;
+const refillAppointment = (minutes, status = 'SCHEDULED', clinic = 'Medicine refill') => `INSERT INTO "Appointment" ("id", "facilityId", "patientId", "scheduledAt", "clinic", "status", "refillPrescriptionId", "updatedAt") VALUES (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', CURRENT_TIMESTAMP + interval '${minutes} minutes', '${clinic}', '${status}', '${refillRx}', CURRENT_TIMESTAMP)`;
+await db.exec(refillAppointment(60 * 24 * 30));
+await expectRejected(refillAppointment(60 * 24 * 31), "Two open refill appointments were booked for one prescription");
+await expectRejected(refillAppointment(60 * 24 * 32, 'CANCELLED', 'Outpatient'), "A refill appointment was booked outside the refill clinic");
+await db.exec(refillAppointment(60 * 24 * 33, 'CANCELLED'));
+console.log("verified refill appointment clinic and single open appointment per prescription");
 await db.close();

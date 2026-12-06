@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { departmentForScreen, departmentModules, departmentQueueCounts, FORMS_PERMISSION, visibleDepartments } from "./department-modules";
+import { departmentForScreen, departmentModules, departmentQueueCounts, FORMS_PERMISSION, homeWorkTiles, visibleDepartments } from "./department-modules";
 
 const visit = (id: string, status: string, queues?: { servicePoint: string; status: string }[]) => ({ id, status, priority: "ROUTINE", arrivedAt: "2026-12-06T07:00:00.000Z", patient: { fullName: "Synthetic", patientNumber: id }, queues });
 
@@ -31,5 +31,17 @@ describe("department modules", () => {
     expect(departmentQueueCounts(visits, ["triage.write", "encounter.write", "laboratory.write"])).toEqual({ TRIAGE: 1, CONSULTATION: 1, LABORATORY: 1 });
     expect(departmentQueueCounts(visits, ["vitals.write"])).toEqual({ TRIAGE: 1 });
     expect(departmentQueueCounts(visits, [])).toEqual({});
+  });
+
+  it("gives each user one home tile per queue they work, in patient-flow order, with counts", () => {
+    const tiles = homeWorkTiles(["vitals.write", "billing.read", "laboratory.write"], { TRIAGE: 2, BILLING: 1 });
+    expect(tiles.map(tile => [tile.label, tile.waiting])).toEqual([["Triage", 2], ["Lab queue", 0], ["Cashier queue", 1]]);
+    expect(homeWorkTiles(["visit.create", "patient.create"], {})).toEqual([]);
+    const clinician = homeWorkTiles(["encounter.write"], { CONSULTATION: 4 });
+    expect(clinician.map(tile => tile.label)).toEqual(["Consultation", "Service points"]);
+    expect(clinician[1].waiting).toBeUndefined();
+    // Each tile opens a screen that its department's menu also offers.
+    for (const tile of homeWorkTiles(["triage.write", "encounter.write", "laboratory.write", "imaging.write", "pharmacy.dispense", "inventory.view", "billing.read"], {}))
+      expect(departmentForScreen(tile.screen)?.key).toBe(tile.department);
   });
 });

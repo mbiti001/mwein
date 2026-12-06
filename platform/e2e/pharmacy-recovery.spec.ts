@@ -11,8 +11,9 @@ function visit(id = "one") { return {
 }; }
 function preview(quantity = 10, available = 20) { return { quantityToSupply: quantity, unitPrice: 10, currency: "KES", supplyTotal: quantity * 10,  outstanding: 10, available, allocation: [{ ...batch, quantity: Math.min(quantity, available) }], standardAllocation: [], batches: [batch], fefoOverridden: false, substitutionRequired: false, prescribedCatalogItem: medicine, selectedCatalogItem: medicine, medicines: [{ ...medicine, available }] }; }
 function result(quantity = 4) { return { allocations: [{ ...batch, quantity }], remainingOrders: quantity < 10 ? 1 : 0, remainingQuantity: 10 - quantity, dispenseStatus: quantity < 10 ? "PARTIALLY_DISPENSED" : "DISPENSED", dispensedMedicine: medicine }; }
-async function fixture(page: Page) {
+async function fixture(page: Page, adjust?: (state: { visits: ReturnType<typeof visit>[] }) => void) {
   const state = { visits: [visit(), visit("two")], failRefresh: false };
+  adjust?.(state);
   await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { displayName: "Synthetic pharmacist", facility: { name: "Synthetic clinic", timezone: "Africa/Nairobi" }, permissions: ["visit.read", "pharmacy.dispense", "inventory.view"], roles: [], mustChangePassword: false } } }));
   await page.route("**/api/visits", route => route.fulfill(state.failRefresh ? { status: 503, json: { error: "Synthetic refresh failure" } } : { json: { visits: state.visits } }));
   await page.route("**/api/queues", route => route.fulfill({ json: { entries: [], controls: [], history: [] } }));
@@ -182,4 +183,52 @@ test("dispensed and not-supplied queue entries reopen their recorded outcomes wi
     await page.getByRole("button", { name: "← Back to queue" }).click();
   }
   expect(stockChecks).toBe(0);
+});
+
+test("a no-generic prescription locks pharmacy to the prescribed product and shows the prescriber's reason", async ({ page }) => {
+  await fixture(page, state => Object.assign(state.visits[0].orders[0].prescription, { substitutionAllowed: false, substitutionReason: "Synthetic narrow therapeutic index" }));
+  await expect(page.locator('[name="catalogItemId"]')).toBeDisabled();
+  await expect(page.getByRole("note")).toContainText("No generic allowed.");
+  await expect(page.getByRole("note")).toContainText("prescriber's reason: Synthetic narrow therapeutic index");
+  await expect(page.getByText("No generic substitution: Synthetic narrow therapeutic index")).toBeVisible();
+});
+
+test("a prescription that allows generics keeps the product choice open", async ({ page }) => {
+  await fixture(page);
+  await expect(page.locator('[name="catalogItemId"]')).toBeEnabled();
+  await expect(page.getByText("No generic allowed.")).toHaveCount(0);
+});
+
+for (const [name, refill, line] of [
+  ["prints the refills left and the prescriber's dates on the medicine label", { refillNumber: null, refillsAllowed: 2, remaining: 2, nextRefillFrom: "2027-01-03", validUntil: "2027-03-31" }, "Refills: 2 · 2 left · Next from 2027-01-03 · Until 2027-03-31"],
+  ["tells the patient on the label when the last refill was supplied", { refillNumber: 2, refillsAllowed: 2, remaining: 0 }, "Refill 2 of 2 · No refills left. See a clinician for a new prescription."],
+] as const) test(name, async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/orders/*/dispense", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    Object.assign(state.visits[0].orders[0].prescription, { dispensedQuantity: "4", dispenseStatus: "PARTIALLY_DISPENSED" });
+    return route.fulfill({ json: { ...result(), refill } });
+  });
+  await quantity(page).fill("4"); await counselling(page).check();
+  await page.getByRole("button", { name: "Confirm partial supply" }).click();
+  await page.getByRole("button", { name: "← Back to queue" }).click();
+  const label = page.locator(".medicineLabel");
+  await expect(label.locator(".medicineLabelRefills")).toHaveText(line);
+  await page.emulateMedia({ media: "print" });
+  await page.evaluate(() => document.body.classList.add("printingMedicineLabel"));
+  await expect(label.locator(".medicineLabelRefills")).toBeVisible();
+});
+
+test("medicines without refills print no refill line on the label", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/api/orders/*/dispense", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    Object.assign(state.visits[0].orders[0].prescription, { dispensedQuantity: "4", dispenseStatus: "PARTIALLY_DISPENSED" });
+    return route.fulfill({ json: { ...result(), refill: null } });
+  });
+  await quantity(page).fill("4"); await counselling(page).check();
+  await page.getByRole("button", { name: "Confirm partial supply" }).click();
+  await page.getByRole("button", { name: "← Back to queue" }).click();
+  await expect(page.locator(".medicineLabel")).toContainText("Synthetic one");
+  await expect(page.locator(".medicineLabelRefills")).toHaveCount(0);
 });

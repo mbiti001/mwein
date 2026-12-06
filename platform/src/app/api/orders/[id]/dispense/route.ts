@@ -1,4 +1,6 @@
 import { advanceAfterService } from "@/lib/visit-handoff";
+import { substitutionRefusal } from "@/lib/eprescription";
+import { nairobiToday, refillDecision, type LabelRefillState } from "@/lib/refills";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -14,6 +16,7 @@ import {
 import { assertStoresNotFrozen, postInventoryJournal } from "@/lib/inventory-accounting";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
 import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
+import { HANDOFF_TRANSACTION_ATTEMPTS, workflowRetryDelay } from "@/lib/workflow-transaction";
 
 const reason = z.string().trim().min(5).max(500).optional();
 const inputSchema = z.object({
@@ -103,6 +106,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const outstanding = Math.max(0, Number(order.prescription.quantity) - Number(order.prescription.dispensedQuantity || 0));
     const requested = z.coerce.number().positive().max(outstanding).optional().parse(url.searchParams.get("quantity") || undefined);
     const identity = prescriptionIdentity(order.prescription, prescribedItem);
+    const noGeneric = order.prescription.substitutionAllowed === false;
+    const blockedSelection = substitutionRefusal(order.prescription, prescribedItem.id, selectedId);
+    if (blockedSelection) fail(blockedSelection, 409);
     const candidates = (await db.catalogItem.findMany({
       where: {
         facilityId: user.facilityId,
@@ -110,8 +116,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         active: true,
         OR: [
           { id: prescribedItem.id },
-          ...(identity.medicationConceptId ? [{ medicationConceptId: identity.medicationConceptId }] : []),
-          ...(identity.genericName ? [{ genericName: { equals: identity.genericName, mode: "insensitive" as const } }] : []),
+          // "No generic": pharmacy is only offered the prescribed product.
+          ...(!noGeneric && identity.medicationConceptId ? [{ medicationConceptId: identity.medicationConceptId }] : []),
+          ...(!noGeneric && identity.genericName ? [{ genericName: { equals: identity.genericName, mode: "insensitive" as const } }] : []),
         ],
       },
       include: {
@@ -156,6 +163,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       standardAllocation: plan.standardAllocation,
       fefoOverridden: plan.fefoOverridden,
       substitutionRequired: selectedItem.id !== prescribedItem.id,
+      substitutionAllowed: !noGeneric,
+      prescriberSubstitutionReason: noGeneric ? order.prescription.substitutionReason : null,
       prescribedCatalogItem: { id: prescribedItem.id, code: prescribedItem.code, name: prescribedItem.name },
       selectedCatalogItem: { id: selectedItem.id, code: selectedItem.code, name: selectedItem.name },
       medicines: candidates.map((item) => ({
@@ -167,6 +176,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       batches,
     });
   } catch (error) { return apiError(error); }
+}
+
+async function labelRefillState(orderId: string, facilityId: string): Promise<LabelRefillState | null> {
+  const supplied = await db.prescription.findFirst({
+    where: { orderId, order: { visit: { facilityId } } },
+    select: { id: true, refillOfId: true, refillNumber: true },
+  });
+  if (!supplied) return null;
+  const original = await db.prescription.findFirst({
+    where: { id: supplied.refillOfId || supplied.id, refillOfId: null, order: { visit: { facilityId } } },
+    select: {
+      refillOfId: true, refillsAllowed: true, earliestRefillDate: true, refillValidUntil: true, refillIntervalDays: true,
+      dispensedAt: true, dispenseStatus: true, medicationConceptId: true, genericName: true, order: { select: { status: true } },
+      refills: { select: { refillNumber: true, dispenseStatus: true, dispensedAt: true, order: { select: { status: true } } } },
+    },
+  });
+  if (!original || original.refillsAllowed <= 0) return null;
+  const decision = refillDecision(original, original.refills, nairobiToday());
+  return { refillNumber: supplied.refillNumber, refillsAllowed: original.refillsAllowed, remaining: decision.remaining,
+    ...(decision.nextRefillFrom ? { nextRefillFrom: decision.nextRefillFrom } : {}), ...(decision.validUntil ? { validUntil: decision.validUntil } : {}) };
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -239,6 +268,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         });
         if (!dispensedItem) fail("Selected medicine is not active in the formulary");
         substituted = dispensedItem.id !== prescribedItem.id;
+        const refusal = substitutionRefusal(order.prescription, prescribedItem.id, dispensedItem.id);
+        if (refusal) fail(refusal, 409);
         if (substituted && !isEquivalentMedication(prescriptionIdentity(order.prescription, prescribedItem), dispensedItem))
           fail("Substitution must keep the prescribed ingredient, strength and dosage form");
         if (substituted && !input.substitutionReason)
@@ -377,10 +408,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     for (let attempt = 0; ; attempt++) {
-      try { return privateJson(await transact()); }
+      try {
+        const result = await transact();
+        // Read after the supply commits: the refill state the label prints (same rule that issues refills).
+        // Best effort: the supply is already recorded, so a failed read only leaves the refill line off the label.
+        const refill = result.allocations.length ? await labelRefillState(id, user.facilityId).catch(() => null) : null;
+        return privateJson({ ...result, refill });
+      }
       catch (error) {
         // Preserve actor/payload replay reconciliation and one shared attempt budget.
-        if (attempt >= 2 || (!isRetryableTransactionConflict(error) && (error as { code?: string }).code !== "P2002")) throw error;
+        if (attempt >= HANDOFF_TRANSACTION_ATTEMPTS - 1 || (!isRetryableTransactionConflict(error) && (error as { code?: string }).code !== "P2002")) throw error;
+        // Wait outside the aborted transaction so competing department writers can finish.
+        const delay = workflowRetryDelay(attempt);
+        await new Promise<void>(resolve => setTimeout(resolve, delay));
       }
     }
   } catch (error) { return apiError(error); }

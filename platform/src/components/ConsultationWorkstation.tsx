@@ -8,8 +8,9 @@ import ConsultationRecovery from "@/components/ConsultationRecovery";
 import { patientClinicalGroup } from "@/lib/domain";
 import { jsonRequest } from "@/lib/client-http";
 import ProcedureDocumentation from "./ProcedureDocumentation";
+import RefillHistory from "./RefillHistory";
 import PrescriptionComposer from "@/components/PrescriptionComposer";
-import { EncounterNavigation, encounterSections, type EncounterStep, type EncounterExitActions } from "./EncounterNavigation";
+import { EncounterNavigation, encounterSections, neighbourSections, type EncounterStep, type EncounterExitActions } from "./EncounterNavigation";
 import VisitVitalsPanel from "@/components/VisitVitalsPanel";
 import InvestigationReviewPanel from "@/components/InvestigationReviewPanel";
 import { isVerifiedResult } from "@/lib/verified-results";
@@ -1530,7 +1531,7 @@ function ConsultationEditor({
           onSubmit={(event) => event.preventDefault()}
         >
           <div className="encounterPaneHeading">
-            <h1 ref={paneTitle} tabIndex={-1}>{activeSection.label}</h1>
+            <div><p className="encounterStepOf">Step {neighbourSections(activeStep).number} of {neighbourSections(activeStep).total}</p><h1 ref={paneTitle} tabIndex={-1}>{activeSection.label}</h1></div>
             {activeStep !== "examination" && (["history", "background", "disposition"].includes(activeStep) || changes.hasUnsavedNotes) &&
               <button type="button" className="primary" disabled={savingAction || signing} onClick={event => void act(event, "SAVE_NOTES")}>Save notes</button>}
           </div>
@@ -1873,7 +1874,13 @@ function ConsultationEditor({
             </div>
           </ClinicalSection>
           <ClinicalSection step="prescription" active={activeStep} group="prescription">
-            <PrescriptionComposer visitId={visit.id} catalogue={catalogue} orders={visit.orders || []} indication={savedDiagnoses.find(item => item.primary)?.description || ""} busy={savingAction || signing} onSave={data => run("SAVE_PRESCRIPTION", data, "Prescription list saved. Sent medicines are available to pharmacy; billing follows confirmed supply.")} onSaved={() => changes.resetAfterRender("prescription")} />
+            <PrescriptionComposer visitId={visit.id} patientId={visit.patient.id} catalogue={catalogue} orders={visit.orders || []} indication={savedDiagnoses.find(item => item.primary)?.description || ""} busy={savingAction || signing} onSave={data => run("SAVE_PRESCRIPTION", data, "Prescription list saved. Sent medicines are available to pharmacy; billing follows confirmed supply.")} onSaved={() => changes.resetAfterRender("prescription")} summary={{
+              patientName: visit.patient.fullName, patientNumber: visit.patient.patientNumber,
+              ageSex: patientClinicalGroup(visit.patient).label,
+              cover: coverage,
+              diagnosis: (() => { const primary = savedDiagnoses.find(item => item.primary); return primary ? `${primary.description}${primary.code ? ` (${primary.code})` : ""}` : undefined; })(),
+              allergies: (visit.patient.allergies || []).map(item => item.substance),
+            }} />
           </ClinicalSection>
           <ClinicalSection step="procedures" active={activeStep} group="procedures">
             <ProcedureDocumentation savedPlan={draft?.plan} catalogue={catalogue} onRecorded={async () => changes.resetAfterRender("procedures")} onSave={async data => { const result = await run("RECORD_PROCEDURE", data, "Procedure recorded."); return result && result.procedure ? { procedure: result.procedure } : false; }} />
@@ -2071,6 +2078,14 @@ function ConsultationEditor({
               Sign &amp; send to next service
             </button>
           </div>
+          {(() => {
+            const { previous, next } = neighbourSections(activeStep);
+            return <nav className="encounterStepFooter noPrint" aria-label="Move between sections">
+              {previous ? <button type="button" className="secondary" onClick={() => openSection(previous.id)}>← Previous section</button> : <span />}
+              {next && <span className="encounterUpNext">Up next: <strong>{next.label}</strong></span>}
+              {next && <button type="button" className="primary" onClick={() => openSection(next.id)}>Next section →</button>}
+            </nav>;
+          })()}
         </form>
       </div>
       <aside className="encounterOverview" aria-label="Patient overview" id="encounter-patient-overview" tabIndex={-1}>
@@ -2112,6 +2127,7 @@ function ConsultationEditor({
           <button className="secondary" disabled={savingProblem || signing}>Add problem</button>
         </form>
       </details>
+      <RefillHistory key={visit.patient.id} patientId={visit.patient.id} variant="record" />
       <details className="card historyPanel">
         <summary><strong>Patient clinical timeline</strong><span>{timeline.length} longitudinal event(s)</span></summary>
         <div className="timelineList">{timeline.map(item => <article key={item.id}><time>{new Date(item.occurredAt).toLocaleString()}</time><h3>{item.title}</h3><p><strong>{item.type.replaceAll("_", " ")}</strong> · {item.detail}</p></article>)}{!timeline.length && <p>No earlier longitudinal events found.</p>}</div>
