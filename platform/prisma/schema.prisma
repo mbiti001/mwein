@@ -1164,6 +1164,8 @@ model Prescription {
   needsRefill                Boolean                      @default(false)
   refillsAllowed             Int                          @default(0)
   earliestRefillDate         DateTime?                    @db.Date
+  refillValidUntil           DateTime?                    @db.Date
+  refillIntervalDays         Int?
   substitutionAllowed        Boolean                      @default(true)
   substitutionReason         String?
   additionalInstructionCodes String[]                     @default([])

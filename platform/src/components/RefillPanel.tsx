@@ -20,6 +20,9 @@ type RefillRow = {
   reason?: string;
   used: number;
   remaining: number;
+  nextRefillFrom?: string;
+  validUntil?: string;
+  refillIntervalDays?: number | null;
 };
 
 const day = (value?: string | null) => value ? value.slice(0, 10) : "—";
@@ -55,7 +58,7 @@ export default function RefillPanel({ visitId, onIssued }: { visitId: string; on
           <td><strong>{row.medicine}</strong><small>{row.instructions}</small>{!row.substitutionAllowed && <small className="rxDispensingNotes">No generic substitution</small>}</td>
           <td>{day(row.prescribedOn)}<small>{row.prescribedBy} · {row.visitNumber}</small></td>
           <td>{row.used} of {row.refillsAllowed}<small>{row.remaining} left</small></td>
-          <td>{day(row.lastSuppliedAt)}{row.earliestRefillDate && <small>Not before {day(row.earliestRefillDate)}</small>}</td>
+          <td>{day(row.lastSuppliedAt)}{row.nextRefillFrom && <small>Next from {row.nextRefillFrom}</small>}{row.refillIntervalDays && <small>At least {row.refillIntervalDays} days apart</small>}{row.validUntil && <small>Expires {row.validUntil}</small>}</td>
           <td>{row.eligible
             ? <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => void issue(row)}>{busy === row.prescriptionId ? "Issuing…" : "Issue refill"}</button>
             : <span className="refillRefused">{row.onThisVisit ? "Issued on this visit — supply it below." : row.reason}</span>}</td>

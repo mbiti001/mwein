@@ -65,6 +65,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
           visitNumber: original.order.visit.visitNumber,
           refillsAllowed: original.refillsAllowed,
           earliestRefillDate: original.earliestRefillDate,
+          refillIntervalDays: original.refillIntervalDays,
           substitutionAllowed: original.substitutionAllowed,
           lastSuppliedAt: lastSupply ? new Date(lastSupply).toISOString() : null,
           onThisVisit: original.refills.some(refill => refill.order.visitId === visit.id && refill.order.status !== "CANCELLED"),

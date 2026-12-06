@@ -972,6 +972,21 @@ try {
   assert(usedUpRow.eligible === false && usedUpRow.used === 1 && /All authorised refills/.test(usedUpRow.reason), "Used-up refill was still offered");
   const refillAudit = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'PRESCRIPTION_REFILL_ISSUED' AND "entityId" = $1`, [refillOrderId])).rows[0].count;
   assert(refillAudit === 1, "Refill issue was not audited exactly once");
+  // Minimum gap and expiry: give the original a second refill with limits, then ask again on the same visit.
+  const original = paracetamolRefill.prescriptionId;
+  await pg.query(`UPDATE "Prescription" SET "refillsAllowed" = 2, "refillIntervalDays" = 28 WHERE "id" = $1`, [original]);
+  const tooSoon = (await requestWithCookie(refillsPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  const kenyaToday = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
+  const gapEnd = new Date(`${kenyaToday}T00:00:00Z`); gapEnd.setUTCDate(gapEnd.getUTCDate() + 28);
+  assert(tooSoon.eligible === false && tooSoon.nextRefillFrom === gapEnd.toISOString().slice(0, 10) && /Too soon/.test(tooSoon.reason), `Minimum refill gap was not applied (${JSON.stringify(tooSoon)})`);
+  const gapIssue = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, idempotencyKey: randomUUID() }) });
+  assert(gapIssue.response.status === 409, "A refill was issued inside the minimum gap");
+  await pg.query(`UPDATE "Prescription" SET "refillIntervalDays" = NULL, "startDate" = CURRENT_DATE - 2, "refillValidUntil" = CURRENT_DATE - 2 WHERE "id" = $1`, [original]);
+  const expired = (await requestWithCookie(refillsPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  assert(expired.eligible === false && /Refills expired on/.test(expired.reason), `Expired refills were still offered (${JSON.stringify(expired)})`);
+  const expiredIssue = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, idempotencyKey: randomUUID() }) });
+  assert(expiredIssue.response.status === 409, "A refill was issued after expiry");
+  steps.push("refuse refills inside the prescriber's minimum gap and after refill expiry");
   // Close the synthetic refill visit so later isolated steps start from the same patient state.
   await pg.query(`UPDATE "Visit" SET "status" = 'COMPLETED' WHERE "id" = $1`, [refillVisit.id]);
   steps.push("check in a medicine refill, issue the authorised refill once under concurrent retries, supply it through pharmacy, route to billing and stop further refills");

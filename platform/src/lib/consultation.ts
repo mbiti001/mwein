@@ -130,6 +130,8 @@ export const prescriptionSchema = z.object({
         needsRefill: z.boolean().optional(),
         refillsAllowed: z.coerce.number().int().min(0).max(MAX_REFILLS).default(0),
         earliestRefillDate: z.coerce.date().optional(),
+        refillValidUntil: z.coerce.date().optional(),
+        refillIntervalDays: z.coerce.number().int().min(1).max(365).optional(),
         substitutionAllowed: z.boolean().default(true),
         substitutionReason: z.string().trim().max(240).optional(),
         additionalInstructionCodes: z.array(z.enum(additionalInstructionCodes)).max(6).default([]),
@@ -155,6 +157,9 @@ export const prescriptionSchema = z.object({
     if (item.doseTiming === "STAT_THEN_SCHEDULED" && !item.sequenceNote) context.addIssue({ code: "custom", path: ["prescriptions", index, "sequenceNote"], message: "Document the intended STAT-to-course sequence" });
     if (item.earliestRefillDate && !item.refillsAllowed) context.addIssue({ code: "custom", path: ["prescriptions", index, "earliestRefillDate"], message: "Set the number of refills before the earliest refill date" });
     if (item.earliestRefillDate && item.earliestRefillDate < item.startDate) context.addIssue({ code: "custom", path: ["prescriptions", index, "earliestRefillDate"], message: "Earliest refill date cannot be before the start date" });
+    if ((item.refillValidUntil || item.refillIntervalDays) && !item.refillsAllowed) context.addIssue({ code: "custom", path: ["prescriptions", index, "refillsAllowed"], message: "Set the number of refills before refill limits" });
+    if (item.refillValidUntil && item.refillValidUntil < item.startDate) context.addIssue({ code: "custom", path: ["prescriptions", index, "refillValidUntil"], message: "Refills cannot expire before the start date" });
+    if (item.refillValidUntil && item.earliestRefillDate && item.earliestRefillDate > item.refillValidUntil) context.addIssue({ code: "custom", path: ["prescriptions", index, "earliestRefillDate"], message: "The earliest refill date must be on or before refill expiry" });
     if (!item.substitutionAllowed && (item.substitutionReason?.length ?? 0) < 5) context.addIssue({ code: "custom", path: ["prescriptions", index, "substitutionReason"], message: "Give a reason why the generic cannot be substituted" });
     if (new Set(item.additionalInstructionCodes).size !== item.additionalInstructionCodes.length) context.addIssue({ code: "custom", path: ["prescriptions", index, "additionalInstructionCodes"], message: "Choose each standard instruction once" });
     if (item.doseQuantity && item.frequencyPerDay && item.durationDays && !item.quantityConfirmed) context.addIssue({ code: "custom", path: ["prescriptions", index, "quantityConfirmed"], message: "Confirm the calculated dispensing quantity" });

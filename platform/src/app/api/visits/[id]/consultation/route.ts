@@ -523,6 +523,8 @@ export async function POST(
             const eprescriptionFields = {
               refillsAllowed: medicine.refillsAllowed,
               earliestRefillDate: medicine.refillsAllowed ? medicine.earliestRefillDate ?? null : null,
+              refillValidUntil: medicine.refillsAllowed ? medicine.refillValidUntil ?? null : null,
+              refillIntervalDays: medicine.refillsAllowed ? medicine.refillIntervalDays ?? null : null,
               substitutionAllowed: medicine.substitutionAllowed,
               substitutionReason: medicine.substitutionAllowed ? null : medicine.substitutionReason ?? null,
               additionalInstructionCodes: medicine.additionalInstructionCodes,

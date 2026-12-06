@@ -40,6 +40,7 @@ type Prescription = {
   medicineCode: string; genericName?: string | null; strength?: string | null; dosageForm?: string | null; dose: string; route: string; frequency: string; duration?: string | null;
   startDate?: string; stopDate?: string | null; needsRefill?: boolean; doseTiming?: string;
   refillsAllowed?: number; earliestRefillDate?: string | null; substitutionAllowed?: boolean; substitutionReason?: string | null;
+  refillValidUntil?: string | null; refillIntervalDays?: number | null;
   quantity: string; instructions?: string | null; dispensedQuantity?: string | null;
   dispenseStatus: string; dispenseNotes?: string | null; dispensedAt?: string | null;
   dispensedBy?: { displayName: string } | null;

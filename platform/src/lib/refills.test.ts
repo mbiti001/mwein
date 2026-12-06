@@ -37,3 +37,30 @@ describe("refill decision", () => {
     expect(refillDecision(original, [], "2026-12-06", ["Penicillin"]).eligible).toBe(true);
   });
 });
+
+describe("refill expiry and minimum gap", () => {
+  const supplied = { ...original, dispensedAt: new Date("2026-11-01T08:00:00Z") };
+  it("stops refills after the validity date and reports it", () => {
+    const limited = { ...supplied, refillValidUntil: new Date("2026-12-31T00:00:00Z") };
+    expect(refillDecision(limited, [], "2026-12-31")).toMatchObject({ eligible: true, validUntil: "2026-12-31" });
+    expect(refillDecision(limited, [], "2027-01-01").reason).toBe("Refills expired on 2026-12-31. The patient needs a new prescription.");
+  });
+  it("counts the gap from the most recent supply, in Kenya dates", () => {
+    const gapped = { ...supplied, refillIntervalDays: 28 };
+    expect(refillDecision(gapped, [], "2026-11-28")).toMatchObject({ eligible: false, nextRefillFrom: "2026-11-29" });
+    expect(refillDecision(gapped, [], "2026-11-29")).toMatchObject({ eligible: true, nextRefillFrom: "2026-11-29" });
+    // A refill supplied late in the evening UTC is already the next day in Nairobi.
+    const afterRefill = [{ ...refill(1), dispensedAt: new Date("2026-11-29T22:30:00Z") }];
+    expect(refillDecision(gapped, afterRefill, "2026-12-27").reason).toContain("next refill from 2026-12-28");
+    expect(refillDecision(gapped, afterRefill, "2026-12-28").eligible).toBe(true);
+  });
+  it("ignores refills that were not supplied when measuring the gap", () => {
+    const gapped = { ...supplied, refillIntervalDays: 28 };
+    const unsupplied = [{ ...refill(1, "NOT_DISPENSED"), dispensedAt: null }];
+    expect(refillDecision(gapped, unsupplied, "2026-11-29").eligible).toBe(true);
+  });
+  it("uses the later of the earliest refill date and the gap", () => {
+    const both = { ...supplied, refillIntervalDays: 7, earliestRefillDate: new Date("2026-11-20T00:00:00Z") };
+    expect(refillDecision(both, [], "2026-11-10")).toMatchObject({ eligible: false, nextRefillFrom: "2026-11-20" });
+  });
+});

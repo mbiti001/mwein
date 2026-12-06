@@ -56,12 +56,18 @@ test("a refill visit waits in pharmacy, issues the authorised refill once and ha
 });
 
 test("refused refills explain why and offer no button", async ({ page }) => {
-  await fixture(page, [row({ eligible: false, used: 2, remaining: 0, reason: "All authorised refills have been used. The patient needs a new prescription." }), row({ prescriptionId: "22222222-2222-4222-8222-222222222222", medicine: "Synthetic metformin", eligible: false, reason: "Not due yet. The earliest refill date is 2026-12-20.", earliestRefillDate: "2026-12-20T00:00:00Z" })]);
+  await fixture(page, [row({ eligible: false, used: 2, remaining: 0, reason: "All authorised refills have been used. The patient needs a new prescription." }), row({ prescriptionId: "22222222-2222-4222-8222-222222222222", medicine: "Synthetic metformin", eligible: false, reason: "Too soon. The prescriber set at least 28 days between supplies; next refill from 2026-12-20.", refillIntervalDays: 28, nextRefillFrom: "2026-12-20" }), row({ prescriptionId: "33333333-3333-4333-8333-333333333333", medicine: "Synthetic losartan", eligible: false, reason: "Refills expired on 2026-12-01. The patient needs a new prescription.", validUntil: "2026-12-01" })]);
   await page.getByRole("region", { name: "Refill visits waiting" }).getByRole("button", { name: /Synthetic Refill/ }).click();
   const panel = page.getByRole("region", { name: "Medicine refills" });
   await expect(panel.getByRole("button", { name: "Issue refill" })).toHaveCount(0);
   await expect(panel).toContainText("All authorised refills have been used");
-  await expect(panel).toContainText("Not before 2026-12-20");
+  const metformin = panel.getByRole("row", { name: /Synthetic metformin/ });
+  await expect(metformin).toContainText("Next from 2026-12-20");
+  await expect(metformin).toContainText("At least 28 days apart");
+  await expect(metformin).toContainText("next refill from 2026-12-20");
+  const losartan = panel.getByRole("row", { name: /Synthetic losartan/ });
+  await expect(losartan).toContainText("Expires 2026-12-01");
+  await expect(losartan).toContainText("Refills expired on 2026-12-01");
 });
 
 test("a patient with no authorised refills is told to see a clinician", async ({ page }) => {

@@ -12,6 +12,7 @@ use SHA branding, does not call SHA, and does not check SHA eligibility.
 |---|---|---|
 | `MedicationRequest.priority` (routine, urgent; `medication-request-priorityCS`) | `ClinicalOrder.priority` = `ROUTINE` / `URGENT`, chosen once per prescription | Stored |
 | `extension:RefillAuthorization.authorizedRefills` | `Prescription.refillsAllowed` (0–12) | Stored. The ceiling of 12 is a local safety limit awaiting clinical sign-off, not a DHA rule |
+| `dispenseRequest.validityPeriod` / `dispenseInterval` | `Prescription.refillValidUntil`, `refillIntervalDays` | Stored and enforced at refill (see below) |
 | `extension:RefillAuthorization.earliestRefillDate` | `Prescription.earliestRefillDate` (only when refills > 0, not before start) | Stored |
 | `substitution.allowed[x]` / `substitution.reason` | `Prescription.substitutionAllowed`, `substitutionReason` (reason required when not allowed) | Stored |
 | `dosageInstruction.additionalInstruction` (`additional-instruction-cs`, 25 codes) | `Prescription.additionalInstructionCodes` (up to 6), codes copied verbatim in `src/lib/eprescription.ts` | Stored; display text also added to the written instructions |
@@ -34,6 +35,8 @@ A refill is refused, and the patient is sent to a clinician, when:
 - the prescriber authorised no refills, or all of them are used;
 - the original supply is not complete, or a refill is still waiting to be supplied;
 - it is before `earliestRefillDate` (Kenya date);
+- it is after `refillValidUntil` (expiry);
+- fewer than `refillIntervalDays` days have passed since the most recent supply (Kenya dates);
 - an active allergy now recorded matches the medicine;
 - the medicine is no longer active in the formulary.
 
@@ -41,9 +44,15 @@ A cancelled refill, or one recorded as not supplied, does not use up the authori
 never reused (unique per original). Each issue is audited as `PRESCRIPTION_REFILL_ISSUED`. The authorising
 prescriber stays on the order.
 
-Not mapped yet: `remainingRefills` is derived rather than stored. `dispenseRequest.validityPeriod` and
-`dispenseInterval` are not captured, so refills do not expire and there is no minimum gap after the first.
-Both need a clinical decision before use.
+Refill limits set by the prescriber (both optional, only with refills):
+
+| IG element | Mwein field | Rule |
+|---|---|---|
+| `dispenseRequest.validityPeriod` (end) | `Prescription.refillValidUntil` | No refill after this date; not before the start date or the earliest refill date |
+| `dispenseRequest.dispenseInterval` | `Prescription.refillIntervalDays` (1–365) | Next refill no sooner than this many days after the most recent completed supply |
+
+There are no defaults: an empty field means no limit. The form only hints at the course length.
+`remainingRefills` is derived rather than stored.
 
 Not done here: sending prescriptions to the HIE, QR/reference to the patient, digital signature,
 controlled-substance schedule.
