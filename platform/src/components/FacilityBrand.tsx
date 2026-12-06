@@ -9,6 +9,8 @@ export const MWEIN_BRAND = {
   availability: "Open 24 hours, 7 days",
   logoPath: "/brand/mwein-pulse-icon.png",
   wordmarkPath: "/brand/mwein-wordmark.png",
+  /** Same wordmark at 600×200, lossless WebP: 37 KB instead of 138 KB on every screen. */
+  wordmarkWebpPath: "/brand/mwein-wordmark.webp",
 } as const;
 
 export function BrandMark({
@@ -31,7 +33,12 @@ export function BrandMark({
 }
 
 export function BrandWordmark({ className = "brandWordmark" }: { className?: string }) {
-  return <img className={className} src={MWEIN_BRAND.wordmarkPath} alt="Mwein Medical Services" width={1024} height={344} />;
+  return (
+    <picture className="brandPicture">
+      <source srcSet={MWEIN_BRAND.wordmarkWebpPath} type="image/webp" />
+      <img className={className} src={MWEIN_BRAND.wordmarkPath} alt="Mwein Medical Services" width={1024} height={344} decoding="async" />
+    </picture>
+  );
 }
 
 export function FacilityLetterhead({

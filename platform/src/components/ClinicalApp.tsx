@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { rolesSummary } from "@/lib/role-labels";
 import dynamic from "next/dynamic";
 import { flushSync } from "react-dom";
 import { confirmWorkspaceNavigation } from "@/components/useUnsavedConsultation";
@@ -325,28 +326,37 @@ export default function ClinicalApp() {
     }
   }
 
-  const allNav: [Screen, string, string?][] = [
-    ["dashboard", "Home"],
-    ["registration", "Registration", "patient.create"],
-    ["appointments", "Appointments", "visit.create"],
-    ["followUps", "Follow-up work", "visit.read"],
-    ["triage", "Triage", user.permissions.includes("triage.write") ? "triage.write" : "vitals.write"],
-    ["servicePoints", "Service points", "encounter.write"],
-    ["consultation", "Consultation", "encounter.write"],
-    ["diagnostics", "Laboratory", "laboratory.write"],
-    ["diagnosticReviews", "Diagnostic review work", "clinical.results.read"],
-    ["imaging", "Imaging", "imaging.write"],
-    ["pharmacy", "Pharmacy & stock", "inventory.view"],
-    ["billing", "Billing", "billing.read"],
-    ["summaries", "Patient records", "clinical.summary.read"],
-    ["surveillance", "Local IDSR", "surveillance.read"],
+  const can = (permission?: string) => !permission || user.permissions.includes(permission);
+  const canAny = (permissions: string[]) => permissions.some(permission => user.permissions.includes(permission));
+  // Modules are grouped by department, following the MWEIN_HMIS navigation (§14).
+  // Triage, consultation and service points open from patient queues, not the menu.
+  const navGroups: { label: string | null; items: [Screen, string, boolean][] }[] = [
+    { label: null, items: [["dashboard", "Home", true]] },
+    { label: "Front office", items: [
+      ["registration", "Registration", can("patient.create")],
+      ["appointments", "Appointments", can("visit.create")],
+      ["followUps", "Follow-up work", can("visit.read")],
+    ] },
+    { label: "Clinical care", items: [
+      ["summaries", "Patient records", can("clinical.summary.read")],
+      ["diagnosticReviews", "Diagnostic review work", can("clinical.results.read")],
+      ["forms", "Clinic forms", documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission))],
+    ] },
+    { label: "Diagnostics", items: [
+      ["diagnostics", "Laboratory", can("laboratory.write")],
+      ["imaging", "Imaging", can("imaging.write")],
+    ] },
+    { label: "Pharmacy & inventory", items: [["pharmacy", "Pharmacy & stock", can("inventory.view")]] },
+    { label: "Billing & insurance", items: [["billing", "Billing", can("billing.read")]] },
+    { label: "Reports & public health", items: [
+      ["reports", "Reports", canAny(["reports.clinical", "reports.operations"])],
+      ["surveillance", "Local IDSR", can("surveillance.read")],
+    ] },
+    { label: "Administration", items: [["admin", "Administration", can("admin.dashboard")]] },
   ];
-  const nav: [Screen, string][] = allNav.filter(([, , permission]) => !permission || user.permissions.includes(permission)).map(([key, label]) => [key, label]);
-  if (user.permissions.some(permission => ["reports.clinical", "reports.operations"].includes(permission)))
-    nav.push(["reports", "Reports"]);
-  if ((user.permissions || []).includes("admin.dashboard"))
-    nav.push(["admin", "Administration"]);
-  if (documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission))) nav.push(["forms", "Clinic forms"]);
+  const visibleNavGroups = navGroups
+    .map(group => ({ ...group, items: group.items.filter(([, , allowed]) => allowed) }))
+    .filter(group => group.items.length > 0);
   return (
     <main className={`shell ${encounterFocused ? "encounterFocused" : ""}`}>
       {!encounterFocused && <button className="mobileNavToggle noPrint" aria-label={mobileNavOpen ? "Close menu" : "☰ Menu"} aria-expanded={mobileNavOpen} aria-controls="main-navigation" onClick={() => setMobileNavOpen(value => !value)}><span>{mobileNavOpen ? "Close menu" : "☰ Menu"}</span><span aria-hidden="true"><BrandWordmark className="mobileWordmark" /></span></button>}
@@ -359,15 +369,21 @@ export default function ClinicalApp() {
             <small>Exceptional care close to you.</small>
           </div>
         </div>
-        <nav>
-          {nav.filter(([key]) => !["triage", "consultation", "servicePoints"].includes(key)).map(([key, label]) => (
-            <button
-              className={screen === key ? "active" : ""}
-              onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
-              key={key}
-            >
-              {label}
-            </button>
+        <nav aria-label="Modules">
+          {visibleNavGroups.map(group => (
+            <div className="navGroup" key={group.label || "home"} role="group" aria-label={group.label || "Home"}>
+              {group.label && <span className="navGroupLabel" aria-hidden="true">{group.label}</span>}
+              {group.items.map(([key, label]) => (
+                <button
+                  className={screen === key ? "active" : ""}
+                  aria-current={screen === key ? "page" : undefined}
+                  onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
+                  key={key}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="facility">
@@ -648,7 +664,7 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <a className="heroPrimary" href="#sign-in">Open clinical workspace</a>
             <span>Secure · Role-based · Audit-ready</span>
           </div>
-          <img className="loginImage" src="/images/mwein-care-hero.jpg" width={1672} height={941} alt="Clinician reviewing care information with a patient" />
+          <img className="loginImage" src="/images/mwein-care-hero.webp" width={1672} height={941} fetchPriority="high" alt="Clinician reviewing care information with a patient" />
         </div>
         <aside className="loginVisual" id="sign-in">
           <form className="formCard landingLogin" onSubmit={submit}>
@@ -749,7 +765,7 @@ function Dashboard({
         <div>
           <p className="eyebrow">Mwein · care workspace</p>
           <h1>My work now</h1>
-          <p>{user.roles?.join(" · ") || "Clinical operations"} · tasks are ordered by urgency and waiting time.</p>
+          <p>{rolesSummary(user.roles)} · tasks are ordered by urgency and waiting time.</p>
         </div>
       </header>
       {user.permissions.some(permission => ["patient.create", "visit.create"].includes(permission)) && <section className="card" aria-label="Reception">
