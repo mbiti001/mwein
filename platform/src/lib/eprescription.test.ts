@@ -43,3 +43,17 @@ describe("ePrescription portal fields", () => {
     expect(prescriptionSnapshot({ ...base, refillsAllowed: 1, substitutionAllowed: false, substitutionReason: "Brand needed", additionalInstructionCodes: ["SWALLOW-WHOLE"] })).toMatchObject({ refillsAllowed: 1, substitutionAllowed: false, substitutionReason: "Brand needed", additionalInstructionCodes: ["SWALLOW-WHOLE"] });
   });
 });
+
+describe("pharmacy substitution block", () => {
+  it("allows the prescribed product and any equivalent when substitution is allowed", async () => {
+    const { substitutionRefusal } = await import("./eprescription");
+    expect(substitutionRefusal({ substitutionAllowed: true }, "a", "b")).toBeNull();
+    expect(substitutionRefusal({}, "a", "b")).toBeNull();
+  });
+  it("refuses any other product when the prescriber said no generic", async () => {
+    const { substitutionRefusal } = await import("./eprescription");
+    expect(substitutionRefusal({ substitutionAllowed: false, substitutionReason: "Narrow therapeutic index" }, "a", "a")).toBeNull();
+    expect(substitutionRefusal({ substitutionAllowed: false, substitutionReason: "Narrow therapeutic index" }, "a", undefined)).toBeNull();
+    expect(substitutionRefusal({ substitutionAllowed: false, substitutionReason: "Narrow therapeutic index" }, "a", "b")).toContain("did not allow a generic for this medicine (Narrow therapeutic index)");
+  });
+});

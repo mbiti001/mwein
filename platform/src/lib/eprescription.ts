@@ -52,3 +52,16 @@ export function instructionDisplay(code: string) {
 export function instructionSummary(codes: readonly string[], freeText?: string | null) {
   return [...codes.map(instructionDisplay), freeText?.trim()].filter(Boolean).join(". ");
 }
+
+/**
+ * The prescriber's "no generic" decision (DHA IG `substitution.allowed` = false) binds pharmacy:
+ * only the prescribed catalogue product may be supplied. Returns the refusal message, or null.
+ */
+export function substitutionRefusal(
+  prescription: { substitutionAllowed?: boolean | null; substitutionReason?: string | null },
+  prescribedItemId: string,
+  selectedItemId: string | undefined,
+) {
+  if (prescription.substitutionAllowed !== false || !selectedItemId || selectedItemId === prescribedItemId) return null;
+  return `The prescriber did not allow a generic for this medicine${prescription.substitutionReason ? ` (${prescription.substitutionReason})` : ""}. Supply the prescribed product, or ask the prescriber to change the prescription.`;
+}

@@ -386,3 +386,4 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .rxDispensingNotes { color:#92400e; }
 .rxUrgentTag { width:max-content; padding:1px 8px; border-radius:999px; background:#fee2e2; color:#991b1b; font-size:.78rem; font-weight:700; }
 @media (max-width: 720px) { .rxHeader { grid-template-columns: 1fr; } }
+.rxNoGeneric { display:block; margin-top:4px; padding:6px 10px; border-left:4px solid #b45309; background:#fffbeb; color:#78350f; border-radius:6px; }

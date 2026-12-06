@@ -19,9 +19,12 @@ use SHA branding, does not call SHA, and does not check SHA eligibility.
 | `route` (DHA route codes RT10001–RT10039) | `Prescription.route` keeps local values Oral/Topical/Inhaled/IM/IV | Not yet mapped. Mapping needs clinical review before use |
 | `medication[x]` bound to PPB Generic Products | catalogue code | Not yet mapped |
 
+Pharmacy enforces "no generic": when `substitutionAllowed` is false, the dispense preview offers only
+the prescribed product, the product choice is locked with the prescriber's reason shown, and the
+dispense API refuses any other product (409) before stock moves.
+
 Not done here: sending prescriptions to the HIE, QR/reference to the patient, digital signature,
-controlled-substance schedule, refill dispensing workflow. Pharmacy shows refills, the generic rule and
-urgency, but does not yet enforce "no generic" at the point of supply.
+controlled-substance schedule, refill dispensing workflow.
 
 Evidence: migration `20261206150000_eprescription_portal_fields` (with `ROLLBACK.md`) checked by
 `npm run test:migrations`; schema rules in `src/lib/eprescription.test.ts`; browser checks in
