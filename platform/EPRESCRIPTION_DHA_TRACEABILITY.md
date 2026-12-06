@@ -80,6 +80,26 @@ Evidence: migration `20261206210000_refill_appointments` (with `ROLLBACK.md`), c
 reschedule and reminder steps in `scripts/e2e-outpatient.mjs`; the card in
 `e2e/refill-appointments.spec.ts`.
 
+## Patient refill history (pharmacy)
+
+Pharmacy can open a read-only **Refill history** for the patient on any visit. It lists every prescription
+with authorised refills (up to 50, newest first), each with:
+- its state in plain words: refills left, all refills used, expired, or cancelled;
+- the count used and left, the gap and expiry limits, and the next allowed date;
+- every supply in order (original, then refills): the visit, when it was issued, its status
+  (supplied, part supplied, waiting, not supplied, cancelled), when it was supplied, the quantity and who supplied it;
+- refill appointments.
+
+The counts come from the same rule as refill issuing, so the history and the refill buttons always agree.
+It is collapsed by default and loads only when opened. Each opening is recorded as a `DISPENSING_DETAILS`
+disclosure, and only staff with `pharmacy.dispense` can read it.
+
+DHA mapping: this is a local view over the fields above. In the IG, each supply corresponds to a
+`MedicationDispense` against the `MedicationRequest`. Sending dispenses to the HIE is not done.
+
+Evidence: `refillHistory` tests in `src/lib/refills.test.ts`; the refill history step in
+`scripts/e2e-outpatient.mjs`; `e2e/refill-history.spec.ts`.
+
 Not done here: sending prescriptions to the HIE, QR/reference to the patient, digital signature,
 controlled-substance schedule.
 

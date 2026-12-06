@@ -392,3 +392,14 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .refillBookRow { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:end; }
 .refillBookRow small { flex-basis:100%; color:#475569; }
 .refillRefused { color:#92400e; }
+.refillHistory summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:12px; cursor:pointer; }
+.refillHistory summary h2 { display:inline; margin:0; }
+.refillHistory summary span { color:#475569; }
+.refillHistoryList { list-style:none; padding:0; margin:12px 0 0; display:grid; gap:16px; }
+.refillHistoryList li { display:grid; gap:6px; padding:12px; border:1px solid #e5e7eb; border-radius:8px; }
+.refillHistoryList header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.refillHistoryMeta { margin:0; color:#334155; }
+.refillState { padding:1px 10px; border-radius:999px; font-size:.82rem; font-weight:700; background:#e2e8f0; color:#1e293b; }
+.refillState.ok { background:#dbeafe; color:#1e3a8a; }
+.refillState.done { background:#e2e8f0; color:#334155; }
+.refillState.warn { background:#fef3c7; color:#92400e; }

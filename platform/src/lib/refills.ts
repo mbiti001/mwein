@@ -111,3 +111,65 @@ export function refillBookingWindow(original: RefillSource & { durationDays?: nu
   const suggested = runsOut < from ? from : runsOut > to ? to : runsOut;
   return { bookable: true, from, to, suggested };
 }
+
+export type RefillHistorySupply = {
+  label: string;
+  refillNumber: number | null;
+  visitNumber: string;
+  issuedAt: string | null;
+  status: "SUPPLIED" | "PART SUPPLIED" | "WAITING" | "NOT SUPPLIED" | "CANCELLED";
+  dispensedAt: string | null;
+  quantity: number;
+  dispensedQuantity: number;
+  dispensedBy: string | null;
+};
+type HistoryItem = {
+  refillNumber: number | null;
+  dispenseStatus: string;
+  dispensedAt?: Date | string | null;
+  quantity: number | string | { toString(): string };
+  dispensedQuantity?: number | string | { toString(): string } | null;
+  dispensedBy?: { displayName: string } | null;
+  order: { status: string; requestedAt?: Date | string | null; visit: { visitNumber: string } };
+};
+
+function supplyStatus(item: HistoryItem): RefillHistorySupply["status"] {
+  if (item.order.status === "CANCELLED") return "CANCELLED";
+  if (item.dispenseStatus === "DISPENSED") return "SUPPLIED";
+  if (item.dispenseStatus === "PARTIALLY_DISPENSED") return "PART SUPPLIED";
+  if (item.dispenseStatus === "NOT_DISPENSED") return "NOT SUPPLIED";
+  return "WAITING";
+}
+
+/**
+ * A read-only summary of one prescription's refills for pharmacy: the overall state in plain words
+ * and every supply, original first, then refills in order. Uses the same counting as refillDecision.
+ */
+export function refillHistory(original: RefillSource & HistoryItem, refills: (IssuedRefill & HistoryItem)[], today: string) {
+  const decision = refillDecision(original, refills, today);
+  const state =
+    original.order.status === "CANCELLED" ? "Cancelled"
+    : decision.remaining === 0 ? "All refills used"
+    : decision.validUntil && today > decision.validUntil ? "Expired"
+    : "Refills left";
+  const supply = (item: HistoryItem, label: string): RefillHistorySupply => ({
+    label,
+    refillNumber: item.refillNumber,
+    visitNumber: item.order.visit.visitNumber,
+    issuedAt: item.order.requestedAt ? new Date(item.order.requestedAt).toISOString() : null,
+    status: supplyStatus(item),
+    dispensedAt: item.dispensedAt ? new Date(item.dispensedAt).toISOString() : null,
+    quantity: Number(item.quantity),
+    dispensedQuantity: Number(item.dispensedQuantity ?? 0),
+    dispensedBy: item.dispensedBy?.displayName ?? null,
+  });
+  const ordered = [...refills].sort((a, b) => (a.refillNumber ?? 0) - (b.refillNumber ?? 0));
+  return {
+    state,
+    used: decision.used,
+    remaining: decision.remaining,
+    ...(decision.nextRefillFrom ? { nextRefillFrom: decision.nextRefillFrom } : {}),
+    ...(decision.validUntil ? { validUntil: decision.validUntil } : {}),
+    supplies: [supply(original, "Original supply"), ...ordered.map(refill => supply(refill, `Refill ${refill.refillNumber}`))],
+  };
+}
