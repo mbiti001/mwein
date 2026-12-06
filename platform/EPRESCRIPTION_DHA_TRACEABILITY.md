@@ -100,11 +100,17 @@ needs `clinical.history.read`, and each opening is logged as `CLINICAL_RECORDS_A
 `REFILL_HISTORY`, naming the patient and the orders read. Pharmacy and reception cannot use that route.
 Both views use one shared query (`src/lib/refill-history.ts`), so they always show the same data.
 
+The **visit summary** (Patient records, `clinical.summary.read`) has a "Refill history" section that covers
+only the medicines on that visit: prescriptions written there with refills, and earlier prescriptions
+refilled there. It shows their status today in the compact layout and prints with the summary. Each
+medicine card also shows "N authorised" or "Refill N of an earlier prescription". The summary's existing
+`VISIT_SUMMARIES` clinical access record now also names the refill orders it disclosed.
+
 DHA mapping: this is a local view over the fields above. In the IG, each supply corresponds to a
 `MedicationDispense` against the `MedicationRequest`. Sending dispenses to the HIE is not done.
 
 Evidence: `refillHistory` tests in `src/lib/refills.test.ts`; the refill history step in
-`scripts/e2e-outpatient.mjs`; `e2e/refill-history.spec.ts` and `e2e/record-refill-history.spec.ts`.
+`scripts/e2e-outpatient.mjs`; `e2e/refill-history.spec.ts`, `e2e/record-refill-history.spec.ts` and `e2e/summary-refill-history.spec.ts`.
 
 Not done here: sending prescriptions to the HIE, QR/reference to the patient, digital signature,
 controlled-substance schedule.
