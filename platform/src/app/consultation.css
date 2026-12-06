@@ -403,3 +403,7 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .refillState.ok { background:#dbeafe; color:#1e3a8a; }
 .refillState.done { background:#e2e8f0; color:#334155; }
 .refillState.warn { background:#fef3c7; color:#92400e; }
+.historyPanel.refillHistory .refillHistoryList li { padding:10px; }
+.refillSupplyList { margin:4px 0 0; padding-left:1.2rem; display:grid; gap:6px; }
+.refillHistoryList .refillSupplyList li { display:list-item; padding:0; border:0; }
+.refillSupplyList small { display:block; color:#475569; }
