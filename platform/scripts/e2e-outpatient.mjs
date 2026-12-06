@@ -727,7 +727,7 @@ try {
     body: JSON.stringify({ status: "SENT" }),
   });
 
-  await api("submit prescription", `/api/visits/${visit.id}/consultation`, {
+  const submittedPrescription = await api("submit prescription", `/api/visits/${visit.id}/consultation`, {
     method: "POST",
     body: JSON.stringify({
       action: "SAVE_PRESCRIPTION",
@@ -757,6 +757,8 @@ try {
     }),
   });
 
+  assert(submittedPrescription.body.warnings.some(warning => warning.startsWith("Allergy history has not been recorded")), "Prescribing for a patient without an allergy history did not prompt the prescriber");
+  steps.push("prompt the prescriber when the allergy history has never been taken");
   const signSnapshot = await api("read consultation revision before signing", `/api/visits/${visit.id}/consultation`);
   const signEncounter = signSnapshot.body.visit.encounters[0];
   const signRevision = `${signEncounter.id}:${signEncounter.updatedAt}`;
@@ -1115,6 +1117,8 @@ try {
   const { verifyPrescribingDefaults } = await import("./e2e-prescribing-defaults.mjs");
   await verifyPrescribingDefaults({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, patient, admin, assert, steps });
 
+  const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");
+  await verifyAllergyRecord({ pg, requestWithCookie, authenticate, facility, otherFacilityId, admin, assert, steps });
   const { verifyPatientJourney, verifyConcurrentResultHandoff } = await import("./e2e-patient-journey.mjs");
   await verifyPatientJourney({ pg, api, requestWithCookie, sessionCookie, facility, patient, admin, assert, steps });
   await verifyConcurrentResultHandoff({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });

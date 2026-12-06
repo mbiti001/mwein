@@ -363,4 +363,26 @@ await expectRejected(refillAppointment(60 * 24 * 31), "Two open refill appointme
 await expectRejected(refillAppointment(60 * 24 * 32, 'CANCELLED', 'Outpatient'), "A refill appointment was booked outside the refill clinic");
 await db.exec(refillAppointment(60 * 24 * 33, 'CANCELLED'));
 console.log("verified refill appointment clinic and single open appointment per prescription");
+// Allergy history is append-only and never contradicts "no known allergies".
+{
+  const patient = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', user = '22222222-2222-4222-8222-222222222222';
+  const rejects = async (statement, params, label) => {
+    let rejected = false;
+    try { await db.query(statement, params); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Allergy safety constraint failed: ${label}`);
+  };
+  await db.query(`INSERT INTO "Allergy" ("id","patientId","substance","severity","category","verification","recordedById") VALUES ('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1',$1,'Synthetic penicillin','SEVERE','DRUG','CONFIRMED',$2)`, [patient, user]);
+  await rejects(`UPDATE "Allergy" SET "substance"='Edited' WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'content edited in place');
+  await rejects(`UPDATE "Allergy" SET "severity"='MILD' WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'severity downgraded in place');
+  await rejects(`INSERT INTO "Allergy" ("patientId","substance","category") VALUES ($1,'Synthetic','PLANT')`, [patient], 'unknown category');
+  await rejects(`INSERT INTO "Allergy" ("patientId","substance","severity") VALUES ($1,'Synthetic','FATAL')`, [patient], 'unknown severity');
+  await rejects(`UPDATE "Patient" SET "allergyStatus"='NO_KNOWN_ALLERGIES',"allergyStatusReviewedAt"=now(),"allergyStatusReviewedById"=$2 WHERE id=$1`, [patient, user], 'NKA with an active allergy');
+  await rejects(`UPDATE "Allergy" SET "active"=false WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'ended without reason');
+  await db.query(`UPDATE "Allergy" SET "active"=false,"endedAt"=now(),"endedById"=$1,"endReason"='ENTERED_IN_ERROR',"endNote"='Synthetic wrong patient' WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [user]);
+  await rejects(`UPDATE "Allergy" SET "active"=true,"endedAt"=NULL,"endedById"=NULL,"endReason"=NULL,"endNote"=NULL WHERE id='a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'`, [], 'ended allergy reactivated');
+  await rejects(`UPDATE "Patient" SET "allergyStatus"='NO_KNOWN_ALLERGIES' WHERE id=$1`, [patient], 'NKA without reviewer');
+  await db.query(`UPDATE "Patient" SET "allergyStatus"='NO_KNOWN_ALLERGIES',"allergyStatusReviewedAt"=now(),"allergyStatusReviewedById"=$2 WHERE id=$1`, [patient, user]);
+  await rejects(`INSERT INTO "Allergy" ("patientId","substance") VALUES ($1,'Synthetic latex')`, [patient], 'active allergy while NKA');
+  console.log("verified allergy history immutability, end evidence, allowed values and no-known-allergies consistency");
+}
 await db.close();

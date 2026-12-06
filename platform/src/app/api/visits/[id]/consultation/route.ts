@@ -1,4 +1,5 @@
 import { directIssueConversion, prescriptionCalculation, readPrescribingDefaults } from "@/lib/prescribing-defaults";
+import { allergyStatusPrompt } from "@/lib/allergies";
 import { ensureServiceTask } from "@/lib/visit-handoff";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -434,6 +435,8 @@ export async function POST(
         if (input.action === "SAVE_PRESCRIPTION") {
           const created: string[] = [];
           const warnings: string[] = [];
+          const allergyPrompt = allergyStatusPrompt(visit.patient.allergyStatus);
+          if (allergyPrompt) warnings.push(allergyPrompt);
           const now = new Date();
           const idempotent = await tx.prescription.findUnique({
             where: { idempotencyKey: input.data.idempotencyKey },
