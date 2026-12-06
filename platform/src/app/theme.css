@@ -174,3 +174,15 @@
 .emergencyChoice strong { color: #b42318; }
 .emergencyChoice:has(input:checked) { border-color: #b42318; background: #fef3f2; }
 .arrivalChoices:disabled .arrivalChoice { cursor: not-allowed; opacity: .75; }
+/* Triage: numbered steps and the category as four colour-coded choices. */
+.triageStep { margin: 8px 0 0; font-size: 17px; color: var(--ink); }
+legend.triageStep { padding: 0 0 4px; font-weight: 700; color: #1e3a8a; }
+.triageCategories { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.triageCategories legend { padding: 0 0 6px; font-size: 14px; font-weight: 700; }
+.triageCategory { --tc: #15803d; --tc-soft: #ecfdf3; display: flex !important; align-items: center; gap: 10px; min-height: 56px; padding: 10px 14px; border: 2px solid var(--line); border-left: 10px solid var(--tc); border-radius: 10px; background: var(--surface); font-size: 16px; font-weight: 700; cursor: pointer; }
+.triageCategory.yellow { --tc: #ca8a04; --tc-soft: #fefce8; }
+.triageCategory.orange { --tc: #ea580c; --tc-soft: #fff7ed; }
+.triageCategory.red { --tc: #b42318; --tc-soft: #fef3f2; }
+.triageCategory input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; accent-color: var(--tc); }
+.triageCategory:has(input:checked) { border-color: var(--tc); background: var(--tc-soft); }
+fieldset:disabled .triageCategory { cursor: not-allowed; opacity: .75; }

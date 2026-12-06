@@ -52,7 +52,7 @@ test("shortage-cover clinician starts in consultation, records vitals, bills and
   await page.getByLabel("Presenting concern / immediate red flag *").fill("Mild headache for two days");
   for (const [label, value] of [["Temperature °C", "36.8"], ["Pulse /min", "80"], ["Respirations /min", "18"], ["BP systolic", "118"], ["BP diastolic", "76"], ["SpO₂ %", "98"], ["Weight kg", "70"], ["Pain /10", "2"]]) await page.getByLabel(label).fill(value);
   await page.getByLabel("Consciousness").selectOption("ALERT");
-  await page.getByLabel("Triage category *").selectOption("ROUTINE");
+  await page.getByRole("radio", { name: "Green · Routine" }).check();
   const triaged = page.waitForResponse(response => response.url().endsWith(`/api/visits/${visit.id}/triage`) && response.request().method() === "POST");
   await page.getByRole("button", { name: "Complete triage" }).click();
   const triageResponse = await triaged;

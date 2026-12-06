@@ -34,7 +34,7 @@ for (const partial of [false, true]) test(`Reception ${partial ? "partial" : "co
   if (partial) for (const [label, value] of [["Pulse /min", "84"], ["Respirations /min", "18"], ["BP systolic", "118"], ["BP diastolic", "76"], ["SpO₂ %", "98"], ["Weight kg", "70"]]) await nurse.getByLabel(label).fill(value);
   await expect(nurse.getByLabel("Temperature °C")).toHaveValue("37.2"); await expect(nurse.getByLabel("Weight kg")).toHaveValue("70");
   await nurse.getByLabel("Presenting concern / immediate red flag *").fill("Synthetic visit for workflow review");
-  await nurse.getByLabel("Pain /10").fill("1"); await nurse.getByLabel("Consciousness").selectOption("ALERT"); await nurse.getByLabel("Triage category *").selectOption("ROUTINE");
+  await nurse.getByLabel("Pain /10").fill("1"); await nurse.getByLabel("Consciousness").selectOption("ALERT"); await nurse.getByRole("radio", { name: "Green · Routine" }).check();
   let lostResponse = false;
   if (partial) await nurse.route(`**/api/visits/${visit.id}/triage`, async route => {
     if (route.request().method() !== "POST" || lostResponse) return route.continue();
