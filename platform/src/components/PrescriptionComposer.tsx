@@ -5,6 +5,7 @@ import { SearchablePicker } from "./SearchablePicker";
 import { chargeMoney, orderCharge, type OrderCharge } from "@/lib/order-charges";
 import { directIssueConversion, frequencyLabel, prescriptionCalculation, readPrescribingDefaults, type PrescribingDefaults } from "@/lib/prescribing-defaults";
 import { jsonRequest } from "@/lib/client-http";
+import { additionalInstructions, instructionDisplay, MAX_REFILLS, prescriptionPriorities } from "@/lib/eprescription";
 
 const prescriptionColumns = ["Duration", "Medication", "Instructions", "Quantity", "Unit price", "Total", "Status / action"] as const;
 
@@ -16,6 +17,14 @@ function PrescriptionCell({ label, children }: {
     <span className="rxCellLabel" aria-hidden="true">{label}</span>
     {children}
   </td>;
+}
+
+export function DispensingNotes({ prescription }: { prescription: { refillsAllowed?: number; earliestRefillDate?: string | null; substitutionAllowed?: boolean; substitutionReason?: string | null } }) {
+  const notes = [
+    prescription.refillsAllowed ? `Refills: ${prescription.refillsAllowed}${prescription.earliestRefillDate ? ` (not before ${prescription.earliestRefillDate.slice(0, 10)})` : ""}` : "",
+    prescription.substitutionAllowed === false ? `No generic substitution: ${prescription.substitutionReason || "reason not recorded"}` : "",
+  ].filter(Boolean);
+  return notes.length ? <small className="rxDispensingNotes">{notes.join(" · ")}</small> : null;
 }
 
 type Medicine = {
@@ -32,6 +41,11 @@ type Medicine = {
 type Line = {
   medicineCode: string;
   needsRefill: boolean;
+  refillsAllowed: string;
+  earliestRefillDate: string;
+  substitutionAllowed: boolean;
+  substitutionReason: string;
+  additionalInstructionCodes: string[];
   isPrn: boolean;
   prnIndication: string;
   calculationDefaults?: PrescribingDefaults;
@@ -61,12 +75,15 @@ export type PrescriptionOrder = {
   invoiceItems?: { quantity: string; unitPrice: string }[];
   type: string;
   status: string;
+  priority?: string;
   displayName: string;
   clinicalIndication?: string | null;
   requestedAt?: string;
   orderedBy?: { displayName: string };
   prescription?: {
     needsRefill?: boolean; isPrn?: boolean; prnIndication?: string | null;
+    refillsAllowed?: number; earliestRefillDate?: string | null; substitutionAllowed?: boolean;
+    substitutionReason?: string | null; additionalInstructionCodes?: string[];
     genericName?: string | null;
     strength?: string | null;
     dosageForm?: string | null;
@@ -98,6 +115,7 @@ const today = () =>
   }).format(new Date());
 const blank = (indication: string): Line => ({
   medicineCode: "", needsRefill: false, isPrn: false, prnIndication: "",
+  refillsAllowed: "0", earliestRefillDate: "", substitutionAllowed: true, substitutionReason: "", additionalInstructionCodes: [],
   indication,
   dose: "",
   doseQuantity: "",
@@ -114,7 +132,8 @@ const blank = (indication: string): Line => ({
   sequenceNote: "",
 });
 const conversionFor = (line: Line) => line.calculationDefaults || directIssueConversion(line.issueUnit);
-const instructionsFor = (line: Line) => [`${line.dose}; ${line.route}; ${line.frequency}; ${line.durationDays} days.`, line.isPrn ? `As needed for ${line.prnIndication}.` : "", line.instructions.trim()].filter(Boolean).join(" ");
+const codedInstructions = (line: Line) => line.additionalInstructionCodes.length ? line.additionalInstructionCodes.map(instructionDisplay).join(". ") + "." : "";
+const instructionsFor = (line: Line) => [`${line.dose}; ${line.route}; ${line.frequency}; ${line.durationDays} days.`, line.isPrn ? `As needed for ${line.prnIndication}.` : "", codedInstructions(line), line.instructions.trim()].filter(Boolean).join(" ");
 function payload(line: Line) {
   return {
     ...line,
@@ -127,12 +146,18 @@ function payload(line: Line) {
     stopDate: line.stopDate || undefined,
     sequenceNote: line.sequenceNote || undefined,
     correctionReason: line.correctionReason || undefined,
+    refillsAllowed: Number(line.refillsAllowed || 0),
+    earliestRefillDate: Number(line.refillsAllowed || 0) > 0 && line.earliestRefillDate ? line.earliestRefillDate : undefined,
+    substitutionReason: line.substitutionAllowed ? undefined : line.substitutionReason.trim(),
   };
 }
 function fromOrder(order: PrescriptionOrder): Line {
   const p = order.prescription!;
   const line: Line = {
     medicineCode: p.medicineCode, needsRefill: !!p.needsRefill, isPrn: !!p.isPrn, prnIndication: p.prnIndication || "",
+    refillsAllowed: String(p.refillsAllowed ?? 0), earliestRefillDate: p.earliestRefillDate?.slice(0, 10) || "",
+    substitutionAllowed: p.substitutionAllowed !== false, substitutionReason: p.substitutionReason || "",
+    additionalInstructionCodes: p.additionalInstructionCodes || [],
     indication: order.clinicalIndication || "",
     dose: p.dose,
     doseQuantity: String(p.doseQuantity ?? ""),
@@ -151,10 +176,40 @@ function fromOrder(order: PrescriptionOrder): Line {
     expectedPrescriptionKey: p.idempotencyKey ?? null,
   };
   const directions = instructionsFor({ ...line, instructions: "" });
+  // Directions and coded instructions are rebuilt on save, so the editor keeps only the free text.
   if (line.instructions.startsWith(directions)) {
     line.instructions = line.instructions.slice(directions.length).trimStart();
   }
   return line;
+}
+
+export type PrescriptionSummary = {
+  patientName: string;
+  patientNumber: string;
+  ageSex?: string;
+  cover: string;
+  diagnosis?: string;
+  allergies: string[];
+};
+
+function PrescriptionHeader({ summary, priority, onPriority, disabled }: {
+  summary?: PrescriptionSummary; priority: string; onPriority: (value: "ROUTINE" | "URGENT") => void; disabled: boolean;
+}) {
+  return <section className="rxHeader" aria-label="Prescription details">
+    {summary && <dl className="rxHeaderFacts">
+      <div><dt>Patient</dt><dd><strong>{summary.patientName}</strong> <span>{summary.patientNumber}{summary.ageSex ? ` · ${summary.ageSex}` : ""}</span></dd></div>
+      <div><dt>Cover</dt><dd>{summary.cover}</dd></div>
+      <div><dt>Diagnosis</dt><dd>{summary.diagnosis || "Not recorded yet — add it in Diagnosis"}</dd></div>
+      <div><dt>Allergies</dt><dd className={summary.allergies.length ? "rxAllergy" : undefined}>{summary.allergies.length ? summary.allergies.join(", ") : "None recorded — ask the patient"}</dd></div>
+      <div><dt>Date</dt><dd>{today()}</dd></div>
+    </dl>}
+    <fieldset className="rxPriority" disabled={disabled}>
+      <legend>Priority</legend>
+      {prescriptionPriorities.map(option => <label key={option.value} className={option.value === "URGENT" ? "rxPriorityUrgent" : undefined}>
+        <input type="radio" name="rxPriority" value={option.value} checked={priority === option.value} onChange={() => onPriority(option.value)} />{option.display}
+      </label>)}
+    </fieldset>
+  </section>;
 }
 
 export default function PrescriptionComposer({
@@ -165,7 +220,9 @@ export default function PrescriptionComposer({
   busy,
   onSave,
   onSaved,
+  summary,
 }: {
+  summary?: PrescriptionSummary;
   visitId: string;
   catalogue: Medicine[];
   orders: PrescriptionOrder[];
@@ -178,6 +235,7 @@ export default function PrescriptionComposer({
     orders.filter((o) => o.type === "MEDICATION" && o.prescription),
   );
   const [editor, setEditor] = useState<Line>(() => blank(indication));
+  const [priority, setPriority] = useState<"ROUTINE" | "URGENT">(() => orders.some(order => order.type === "MEDICATION" && order.priority === "URGENT" && order.status !== "CANCELLED") ? "URGENT" : "ROUTINE");
   const [error, setError] = useState("");
   const [uncertain, setUncertain] = useState<object | null>(null);
   const [loading, setLoading] = useState(false);
@@ -233,6 +291,7 @@ export default function PrescriptionComposer({
     if (!retry && !calculated) return;
     const body = retry || {
       submit: true,
+      priority,
       idempotencyKey: crypto.randomUUID(),
       prescriptions: [payload({ ...editor, indication: editor.indication || indication,
         dose: calculated!.dose, doseQuantity: String(calculated!.doseQuantity), quantity: String(calculated!.quantity) })],
@@ -292,6 +351,7 @@ export default function PrescriptionComposer({
     setError(calculated && calculated.quantity !== Number(line.quantity) ? "Supply quantity recalculated from current facility settings. Review it before resubmitting." : "");
     editorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
+  const activeCount = saved.filter(order => order.prescription && order.status !== "CANCELLED").length;
   const sentEdit =
     !!editor.existingOrderId &&
     saved.find((o) => o.id === editor.existingOrderId)?.status !== "DRAFT";
@@ -319,9 +379,10 @@ export default function PrescriptionComposer({
           </button>
         </div>
       )}
+      <PrescriptionHeader summary={summary} priority={priority} onPriority={setPriority} disabled={locked} />
       <fieldset ref={editorRef} disabled={locked} className="rxEditor rxCompactEditor noPrint">
         <legend>
-          {editor.existingOrderId ? "Review saved medicine" : "Add a medicine"}
+          {editor.existingOrderId ? "Review saved medicine" : `Add a medicine · item ${activeCount + 1}`}
         </legend>
 
         <label className="rxMedicine">
@@ -428,10 +489,28 @@ export default function PrescriptionComposer({
             <label className="rxCheck"><input type="checkbox" name="isPrn" checked={editor.isPrn} onChange={e => change({ isPrn: e.target.checked })} />Only when needed (PRN)</label>
             <label className="rxCheck"><input type="checkbox" name="needsRefill" checked={editor.needsRefill} onChange={e => change({ needsRefill: e.target.checked })} />Needs refill review</label>
             {editor.isPrn && <label>Take as needed for<input required maxLength={240} name="prnIndication" value={editor.prnIndication} onChange={e => change({ prnIndication: e.target.value })} /></label>}
-            <details className="rxCourseDetails wide">
-              <summary>Additional patient instructions</summary>
-              <label>Instructions (optional)<textarea name="medicineInstructions" maxLength={500} value={editor.instructions} onChange={e => change({ instructions: e.target.value })} /></label>
-            </details>
+            <p className="wide rxStepTitle">Instructions for the patient</p>
+            <label className="wide">Standard instruction
+              <select name="additionalInstruction" value="" disabled={editor.additionalInstructionCodes.length >= 6} onChange={e => { const code = e.target.value; if (code && !editor.additionalInstructionCodes.includes(code)) change({ additionalInstructionCodes: [...editor.additionalInstructionCodes, code] }); }}>
+                <option value="">{editor.additionalInstructionCodes.length >= 6 ? "Up to 6 instructions" : "Choose to add…"}</option>
+                {additionalInstructions.filter(item => !editor.additionalInstructionCodes.includes(item.code)).map(item => <option key={item.code} value={item.code}>{item.display}</option>)}
+              </select>
+            </label>
+            {editor.additionalInstructionCodes.length > 0 && <ul className="wide rxInstructionChips" aria-label="Chosen standard instructions">
+              {editor.additionalInstructionCodes.map(code => <li key={code}>{instructionDisplay(code)}<button type="button" className="secondary" aria-label={`Remove ${instructionDisplay(code)}`} onClick={() => change({ additionalInstructionCodes: editor.additionalInstructionCodes.filter(item => item !== code) })}>×</button></li>)}
+            </ul>}
+            <label className="wide">Other instructions (optional)<textarea name="medicineInstructions" maxLength={500} value={editor.instructions} onChange={e => change({ instructions: e.target.value })} /></label>
+            <p className="wide rxStepTitle">Dispensing</p>
+            <label>Refills allowed
+              <input name="refillsAllowed" type="number" min="0" max={MAX_REFILLS} step="1" required value={editor.refillsAllowed} onChange={e => change({ refillsAllowed: e.target.value, earliestRefillDate: Number(e.target.value) > 0 ? editor.earliestRefillDate : "" })} />
+            </label>
+            {Number(editor.refillsAllowed) > 0 && <label>Earliest refill date (optional)
+              <input name="earliestRefillDate" type="date" min={editor.startDate} value={editor.earliestRefillDate} onChange={e => change({ earliestRefillDate: e.target.value })} />
+            </label>}
+            <label className="rxCheck wide"><input type="checkbox" name="substitutionAllowed" checked={editor.substitutionAllowed} onChange={e => change({ substitutionAllowed: e.target.checked, substitutionReason: e.target.checked ? "" : editor.substitutionReason })} />Pharmacy may give a generic (substitution allowed)</label>
+            {!editor.substitutionAllowed && <label className="wide">Why no generic? *
+              <input name="substitutionReason" required minLength={5} maxLength={240} value={editor.substitutionReason} onChange={e => change({ substitutionReason: e.target.value })} />
+            </label>}
             <details className="rxCourseDetails wide">
               <summary>Course dates <span>Starts {editor.startDate || "Not set"}{editor.stopDate ? ` · Stops ${editor.stopDate}` : ""}</span></summary>
               <div className="rxEntryGroup">
@@ -517,8 +596,8 @@ export default function PrescriptionComposer({
                   <PrescriptionCell label="Duration">
                     {prescription.startDate?.slice(0, 10)}{prescription.stopDate && ` – ${prescription.stopDate.slice(0, 10)}`}
                   </PrescriptionCell>
-                  <PrescriptionCell label="Medication"><strong>{order.displayName}</strong></PrescriptionCell>
-                  <PrescriptionCell label="Instructions">{prescription.instructions}</PrescriptionCell>
+                  <PrescriptionCell label="Medication"><strong>{order.displayName}</strong>{order.priority === "URGENT" && <span className="rxUrgentTag">Urgent</span>}</PrescriptionCell>
+                  <PrescriptionCell label="Instructions">{prescription.instructions}<DispensingNotes prescription={prescription} /></PrescriptionCell>
                   <PrescriptionCell label="Quantity">{Number(prescription.quantity)}</PrescriptionCell>
                   <PrescriptionCell label="Unit price">{chargeMoney(charge.unitPrice)}</PrescriptionCell>
                   <PrescriptionCell label="Total">{chargeMoney(charge.total)}</PrescriptionCell>

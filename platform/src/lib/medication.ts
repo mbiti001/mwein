@@ -34,6 +34,8 @@ export function prescriptionSnapshot(value: {
   medicationConceptId?: string | null; genericName?: string | null; strength?: string | null;
   dosageForm?: string | null; dose: string; route: string; frequency: string; duration?: string | null;
   startDate: Date; stopDate?: Date | null; quantity: number | string; instructions: string;
+  refillsAllowed?: number; earliestRefillDate?: Date | null; substitutionAllowed?: boolean;
+  substitutionReason?: string | null; additionalInstructionCodes?: readonly string[];
 }) {
   return {
     medicationConceptId: value.medicationConceptId || null,
@@ -48,5 +50,9 @@ export function prescriptionSnapshot(value: {
     stopDate: value.stopDate?.toISOString() || null,
     quantity: Number(value.quantity),
     instructions: value.instructions,
+    ...(value.refillsAllowed === undefined ? {} : { refillsAllowed: value.refillsAllowed }),
+    ...(value.earliestRefillDate ? { earliestRefillDate: value.earliestRefillDate.toISOString() } : {}),
+    ...(value.substitutionAllowed === undefined ? {} : { substitutionAllowed: value.substitutionAllowed, substitutionReason: value.substitutionReason || null }),
+    ...(value.additionalInstructionCodes?.length ? { additionalInstructionCodes: [...value.additionalInstructionCodes] } : {}),
   };
 }

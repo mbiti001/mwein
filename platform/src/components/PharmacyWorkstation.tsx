@@ -1,4 +1,7 @@
 "use client";
+import RefillPanel from "./RefillPanel";
+import { REFILL_CLINIC } from "@/lib/refills";
+import { DispensingNotes } from "./PrescriptionComposer";
 import { chargeMoney, type OrderCharge } from "@/lib/order-charges";
 import { RecordFields } from "./RecordFields";
 
@@ -20,6 +23,8 @@ type StockPreview = {
   batches: StockBatch[];
   fefoOverridden: boolean;
   substitutionRequired: boolean;
+  substitutionAllowed?: boolean;
+  prescriberSubstitutionReason?: string | null;
   prescribedCatalogItem: CatalogReference;
   selectedCatalogItem: CatalogReference;
   medicines: MedicineChoice[];
@@ -34,6 +39,7 @@ type DispensingChoice = {
 type Prescription = {
   medicineCode: string; genericName?: string | null; strength?: string | null; dosageForm?: string | null; dose: string; route: string; frequency: string; duration?: string | null;
   startDate?: string; stopDate?: string | null; needsRefill?: boolean; doseTiming?: string;
+  refillsAllowed?: number; earliestRefillDate?: string | null; substitutionAllowed?: boolean; substitutionReason?: string | null;
   quantity: string; instructions?: string | null; dispensedQuantity?: string | null;
   dispenseStatus: string; dispenseNotes?: string | null; dispensedAt?: string | null;
   dispensedBy?: { displayName: string } | null;
@@ -43,7 +49,7 @@ type Prescription = {
 type Order = { id: string; charge?: OrderCharge; type: string; status: string; priority?: string; requestedAt?: string; displayName: string; clinicalIndication?: string | null; orderedBy?: { displayName: string }; prescription?: Prescription | null };
 type Visit = {
   facility?: { name: string };
-  id: string; visitNumber: string; priority: string; status: string; arrivedAt: string;
+  id: string; visitNumber: string; priority: string; status: string; arrivedAt: string; clinic?: string;
   patient: { fullName: string; patientNumber: string; sexAtBirth?: string; dateOfBirth?: string | null; estimatedAgeYears?: number | null; allergies?: { substance: string; reaction?: string | null; severity?: string | null }[] };
   triage?: { observations: { code: string; valueDecimal?: string | null; unit?: string | null }[] } | null;
   encounters?: { diagnoses: { code?: string | null; description: string; primary: boolean }[] }[];
@@ -87,6 +93,8 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
   const reviewingHistory = tab === "DISPENSED" || tab === "CLARIFICATION";
   const medicationVisits = useMemo(() => visits.filter(v => v.orders?.some(o => o.type === "MEDICATION" && o.prescription)), [visits]);
   const queue = medicationVisits.filter(visit => visit.orders?.some(order => matchesQueue(order, tab)));
+  // Refill visits wait here until a refill is issued; after that they join the normal queue.
+  const refillVisits = visits.filter(visit => visit.clinic === REFILL_CLINIC && visit.status === "AWAITING_PHARMACY" && !visit.orders?.some(order => matchesQueue(order, "AWAITING") || matchesQueue(order, "PARTIAL")));
   const [active, setActive] = useState<Visit | null>(null);
   const [detailsOrderId, setDetailsOrderId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -110,9 +118,9 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
   function openVisit(visit: Visit) { setError(""); setNotice(""); setLabel(null); setActive(visit); }
   useEffect(() => {
     if (!initialVisitId) return;
-    const visit = medicationVisits.find(item => item.id === initialVisitId);
+    const visit = medicationVisits.find(item => item.id === initialVisitId) || refillVisits.find(item => item.id === initialVisitId);
     if (visit) { openVisit(visit); onInitialVisitOpened?.(); }
-  }, [initialVisitId, medicationVisits, onInitialVisitOpened]);
+  }, [initialVisitId, medicationVisits, refillVisits, onInitialVisitOpened]);
 
   useEffect(() => {
     if (!active) return;
@@ -235,6 +243,9 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
       const count = medicationVisits.filter(visit => visit.orders?.some(order => matchesQueue(order, value))).length;
       return <button type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} key={value}>{queueLabels[value]} <b>{count}</b></button>;
     })}</div>
+    {refillVisits.length > 0 && <section className="card" aria-label="Refill visits waiting"><h2>Refill visits waiting <b>{refillVisits.length}</b></h2><div className="queue">{refillVisits.map(visit => <button className={`row ${visit.priority.toLowerCase()}`} onClick={() => openVisit(visit)} key={visit.id}>
+      <span className="dot"/><div><strong>{visit.patient.fullName}</strong><small>{visit.patient.patientNumber} · {visit.visitNumber} · Medicine refill</small></div><b>{visit.priority}</b><time>{new Date(visit.arrivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+    </button>)}</div></section>}
     <section className="card">{queue.length ? <div className="queue">{queue.map(visit => {
       const count = visit.orders?.filter(order => matchesQueue(order, tab)).length;
       return <button className={`row ${visit.priority.toLowerCase()}`} onClick={() => openVisit(visit)} key={visit.id}>
@@ -255,11 +266,12 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
     {active.patient.allergies?.length ? <div className="allergyAlert"><strong>Allergy alert</strong>{active.patient.allergies.map(a => <span key={a.substance}>{a.substance}{a.reaction ? ` — ${a.reaction}` : ""}{a.severity ? ` (${a.severity})` : ""}</span>)}</div> : <div className="privacyNotice"><strong>No active allergies recorded</strong><span>Confirm allergy status with the patient before supply.</span></div>}
     {error && <div className="alert">{error}</div>}
     {notice && <div className="alert success" role="status">{notice}</div>}
-    {!reviewingHistory && !prescriptions.length && <section className="card empty"><strong>Pharmacy work complete for this patient</strong><p>The patient remains open so you can verify the result. Return to the queue when ready.</p></section>}
+    {!reviewingHistory && active.clinic === REFILL_CLINIC && <RefillPanel visitId={active.id} onIssued={async message => { await onUpdated(); setNotice(message); }} />}
+    {!reviewingHistory && !prescriptions.length && active.clinic !== REFILL_CLINIC && <section className="card empty"><strong>Pharmacy work complete for this patient</strong><p>The patient remains open so you can verify the result. Return to the queue when ready.</p></section>}
     <section className="card" aria-label="Pharmacy prescription list"><h2>Prescription</h2><div className="workflowTableScroll"><table className="workflowOrderTable"><thead><tr><th>Medication</th><th>Instructions</th><th>Prescribed / supplied</th>{!reviewingHistory && <><th>Supply now</th><th>Unit price</th></>}<th>{reviewingHistory ? "Billed" : "Total"}</th><th>{reviewingHistory ? "Outcome" : "Actions"}</th></tr></thead><tbody>{visibleOrders.map(order => {
       const p = order.prescription!; const preview = stock[order.id]; const quantity = choices[order.id]?.quantity ?? preview?.quantityToSupply ?? 0; const unitPrice = preview?.unitPrice ?? order.charge?.unitPrice ?? null;
       const pending = ["REQUESTED", "IN_PROGRESS"].includes(order.status); const hasException = Boolean(choices[order.id]?.catalogItemId || choices[order.id]?.preferredBatchId || choices[order.id]?.quantity !== undefined || choices[order.id]?.action === "NOT_DISPENSED");
-      return <tr key={order.id}><td><strong>{order.displayName}</strong><small>{p.startDate?.slice(0,10)}{p.stopDate ? ` – ${p.stopDate.slice(0,10)}` : ""}</small></td><td>{p.instructions || `${p.dose} · ${p.frequency}`}{p.needsRefill && <small>Refill review requested</small>}</td><td>{Number(p.quantity)} / {Number(p.dispensedQuantity || 0)}</td>{!reviewingHistory && <><td><output aria-label={`Supply quantity for ${order.displayName}`}>{pending ? stockLoading[order.id] ? "…" : quantity : 0}</output></td><td>{chargeMoney(unitPrice)}</td></>}<td>{chargeMoney(pending ? unitPrice == null ? null : Number((unitPrice * quantity).toFixed(2)) : order.charge?.billedTotal ?? null)}</td><td>{pending ? <div className="workflowOrderActions"><button className="primary" type="button" disabled={Boolean(busy) || Boolean(stockLoading[order.id]) || !preview || quantity <= 0 || uncertain[order.id] || Boolean(confirmed[order.id])} onClick={() => hasException ? setDetailsOrderId(order.id) : supplyDefault(order)}>Dispense & confirm counselling</button><button className="secondary" type="button" onClick={() => setDetailsOrderId(detailsOrderId === order.id ? null : order.id)}>Change / partial supply</button></div> : reviewingHistory ? queueLabels[tab] : p.dispenseStatus.replaceAll("_", " ")}</td></tr>;
+      return <tr key={order.id}><td><strong>{order.displayName}</strong>{order.priority === "URGENT" && <span className="rxUrgentTag">Urgent</span>}<small>{p.startDate?.slice(0,10)}{p.stopDate ? ` – ${p.stopDate.slice(0,10)}` : ""}</small></td><td>{p.instructions || `${p.dose} · ${p.frequency}`}{p.needsRefill && <small>Refill review requested</small>}<DispensingNotes prescription={p} /></td><td>{Number(p.quantity)} / {Number(p.dispensedQuantity || 0)}</td>{!reviewingHistory && <><td><output aria-label={`Supply quantity for ${order.displayName}`}>{pending ? stockLoading[order.id] ? "…" : quantity : 0}</output></td><td>{chargeMoney(unitPrice)}</td></>}<td>{chargeMoney(pending ? unitPrice == null ? null : Number((unitPrice * quantity).toFixed(2)) : order.charge?.billedTotal ?? null)}</td><td>{pending ? <div className="workflowOrderActions"><button className="primary" type="button" disabled={Boolean(busy) || Boolean(stockLoading[order.id]) || !preview || quantity <= 0 || uncertain[order.id] || Boolean(confirmed[order.id])} onClick={() => hasException ? setDetailsOrderId(order.id) : supplyDefault(order)}>Dispense & confirm counselling</button><button className="secondary" type="button" onClick={() => setDetailsOrderId(detailsOrderId === order.id ? null : order.id)}>Change / partial supply</button></div> : reviewingHistory ? queueLabels[tab] : p.dispenseStatus.replaceAll("_", " ")}</td></tr>;
     })}</tbody></table></div></section>
     <div className="queue compact">{prescriptions.filter(order => order.id === detailsOrderId || uncertain[order.id] || (confirmed[order.id] && !confirmed[order.id].refreshed)).map(order => {
       const prescribed = Number(order.prescription!.quantity);
@@ -291,7 +303,9 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
       <label>Decision *<select name="action" value={choice.action || "DISPENSE"} onChange={(event) => setChoices(current => ({ ...current, [order.id]: { ...choice, action: event.target.value as DispensingChoice["action"] } }))}><option value="DISPENSE">Dispense medicine</option><option value="NOT_DISPENSED">Do not dispense</option></select></label>
       <label>Quantity supplied now *<input name="quantity" type="number" required={isDispensing} disabled={!isDispensing} min="0.001" max={outstanding} step="0.001" value={choice.quantity ?? supplyNow} onChange={(event) => { const next = { ...choice, quantity: Number(event.target.value) }; setChoices(current => ({ ...current, [order.id]: next })); void loadStock(order.id, next); }}/><small>Prescribed: {prescribed} · Previously supplied: {supplied} · Outstanding: {outstanding}</small></label>
       {isDispensing && <>
-        <label>Medicine supplied *<select name="catalogItemId" value={choice.catalogItemId || preview?.selectedCatalogItem.id || ""} disabled={loadingStock || !preview} onChange={(event) => { const next = { ...choice, catalogItemId: event.target.value, preferredBatchId: undefined }; setChoices(current => ({ ...current, [order.id]: next })); void loadStock(order.id, next).catch(x => setError(x.message)); }}>{!preview && <option value="">Loading current stock…</option>}{preview?.medicines.map(item => <option value={item.id} key={item.id}>{item.name} · {item.available} available{item.id === preview.prescribedCatalogItem.id ? " · PRESCRIBED" : " · MATCHING FORMULARY ITEM"}</option>)}</select><small>Only matching ingredient, strength, dosage form and issue unit are listed. Verify the product, release formulation and suitability with the patient before substitution. A different medicine needs prescriber review.</small></label>
+        <label>Medicine supplied *<select name="catalogItemId" value={choice.catalogItemId || preview?.selectedCatalogItem.id || ""} disabled={loadingStock || !preview || order.prescription!.substitutionAllowed === false} onChange={(event) => { const next = { ...choice, catalogItemId: event.target.value, preferredBatchId: undefined }; setChoices(current => ({ ...current, [order.id]: next })); void loadStock(order.id, next).catch(x => setError(x.message)); }}>{!preview && <option value="">Loading current stock…</option>}{preview?.medicines.map(item => <option value={item.id} key={item.id}>{item.name} · {item.available} available{item.id === preview.prescribedCatalogItem.id ? " · PRESCRIBED" : " · MATCHING FORMULARY ITEM"}</option>)}</select>{order.prescription!.substitutionAllowed === false
+          ? <small className="rxNoGeneric" role="note"><strong>No generic allowed.</strong> Supply only the prescribed product{order.prescription!.substitutionReason ? ` — prescriber's reason: ${order.prescription!.substitutionReason}` : ""}. If it is out of stock, ask the prescriber to change the prescription.</small>
+          : <small>Only matching ingredient, strength, dosage form and issue unit are listed. Verify the product, release formulation and suitability with the patient before substitution. A different medicine needs prescriber review.</small>}</label>
         <label>Batch selection<select name="preferredBatchId" value={choice.preferredBatchId || ""} disabled={loadingStock || !preview} onChange={(event) => { const next = { ...choice, preferredBatchId: event.target.value || undefined }; setChoices(current => ({ ...current, [order.id]: next })); void loadStock(order.id, next).catch(x => setError(x.message)); }}><option value="">Automatic FEFO allocation</option>{preview?.batches.map(batch => <option value={batch.id} key={batch.id}>{batch.batchNumber} · {batch.quantityAvailable} available · exp {new Date(batch.expiryDate).toLocaleDateString()}</option>)}</select><small>Leave automatic unless there is an operational reason to use another batch first.</small></label>
         {preview?.substitutionRequired && <label className="wide">Substitution reason *<textarea name="substitutionReason" defaultValue={String(requests.current[order.id]?.substitutionReason || "")} minLength={5} maxLength={500} rows={2} required placeholder={`Why ${preview.selectedCatalogItem.name} is being supplied instead of ${preview.prescribedCatalogItem.name}`}/></label>}
         <div className={`wide privacyNotice${preview?.fefoOverridden ? " warning" : ""}`} aria-live="polite"><strong>{loadingStock ? "Checking live stock…" : preview?.fefoOverridden ? "FEFO override preview" : "FEFO batch plan"}</strong><span>{loadingStock ? "Refreshing availability and the batch allocation plan." : preview?.allocation.length ? preview.allocation.map(item => `${item.batchNumber}: ${item.quantity} · exp ${new Date(item.expiryDate).toLocaleDateString()}${item.daysToExpiry != null && item.daysToExpiry <= 90 ? ` · NEAR EXPIRY (${item.daysToExpiry} days)` : ""}`).join(" · ") : preview ? "No usable stock batch is available for this quantity." : "Stock availability has not loaded."}</span>{!loadingStock && preview?.fefoOverridden && <small>Standard FEFO: {preview.standardAllocation.map(item => `${item.batchNumber} (${item.quantity})`).join(" · ")}</small>}</div>

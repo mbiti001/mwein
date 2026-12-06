@@ -1,4 +1,5 @@
 import { advanceAfterService } from "@/lib/visit-handoff";
+import { substitutionRefusal } from "@/lib/eprescription";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -103,6 +104,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const outstanding = Math.max(0, Number(order.prescription.quantity) - Number(order.prescription.dispensedQuantity || 0));
     const requested = z.coerce.number().positive().max(outstanding).optional().parse(url.searchParams.get("quantity") || undefined);
     const identity = prescriptionIdentity(order.prescription, prescribedItem);
+    const noGeneric = order.prescription.substitutionAllowed === false;
+    const blockedSelection = substitutionRefusal(order.prescription, prescribedItem.id, selectedId);
+    if (blockedSelection) fail(blockedSelection, 409);
     const candidates = (await db.catalogItem.findMany({
       where: {
         facilityId: user.facilityId,
@@ -110,8 +114,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         active: true,
         OR: [
           { id: prescribedItem.id },
-          ...(identity.medicationConceptId ? [{ medicationConceptId: identity.medicationConceptId }] : []),
-          ...(identity.genericName ? [{ genericName: { equals: identity.genericName, mode: "insensitive" as const } }] : []),
+          // "No generic": pharmacy is only offered the prescribed product.
+          ...(!noGeneric && identity.medicationConceptId ? [{ medicationConceptId: identity.medicationConceptId }] : []),
+          ...(!noGeneric && identity.genericName ? [{ genericName: { equals: identity.genericName, mode: "insensitive" as const } }] : []),
         ],
       },
       include: {
@@ -156,6 +161,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       standardAllocation: plan.standardAllocation,
       fefoOverridden: plan.fefoOverridden,
       substitutionRequired: selectedItem.id !== prescribedItem.id,
+      substitutionAllowed: !noGeneric,
+      prescriberSubstitutionReason: noGeneric ? order.prescription.substitutionReason : null,
       prescribedCatalogItem: { id: prescribedItem.id, code: prescribedItem.code, name: prescribedItem.name },
       selectedCatalogItem: { id: selectedItem.id, code: selectedItem.code, name: selectedItem.name },
       medicines: candidates.map((item) => ({
@@ -239,6 +246,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         });
         if (!dispensedItem) fail("Selected medicine is not active in the formulary");
         substituted = dispensedItem.id !== prescribedItem.id;
+        const refusal = substitutionRefusal(order.prescription, prescribedItem.id, dispensedItem.id);
+        if (refusal) fail(refusal, 409);
         if (substituted && !isEquivalentMedication(prescriptionIdentity(order.prescription, prescribedItem), dispensedItem))
           fail("Substitution must keep the prescribed ingredient, strength and dosage form");
         if (substituted && !input.substitutionReason)

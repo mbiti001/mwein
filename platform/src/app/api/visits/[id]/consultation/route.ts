@@ -520,10 +520,18 @@ export async function POST(
               periodsOverlap(candidate.startDate, candidate.stopDate, startDate, stopDate) &&
               !(medicine.doseTiming !== "SCHEDULED" && candidate.doseTiming !== "SCHEDULED"),
             );
+            const eprescriptionFields = {
+              refillsAllowed: medicine.refillsAllowed,
+              earliestRefillDate: medicine.refillsAllowed ? medicine.earliestRefillDate ?? null : null,
+              substitutionAllowed: medicine.substitutionAllowed,
+              substitutionReason: medicine.substitutionAllowed ? null : medicine.substitutionReason ?? null,
+              additionalInstructionCodes: medicine.additionalInstructionCodes,
+            };
             const revised = prescriptionSnapshot({
               medicationConceptId, genericName: item.genericName, strength: item.strength, dosageForm: item.dosageForm,
               dose: medicine.dose, route: medicine.route, frequency: medicine.frequency, duration: medicine.duration,
               startDate, stopDate, quantity: medicine.quantity, instructions: medicine.instructions,
+              ...eprescriptionFields,
             });
             const editing = medicine.existingOrderId ? activeCandidates.find(candidate => candidate.order.id === medicine.existingOrderId && candidate.order.visitId === id) : undefined;
             if (medicine.existingOrderId && (!editing || editing.idempotencyKey !== medicine.expectedPrescriptionKey)) throw Object.assign(new Error("This prescription changed. Reload its saved details before editing."), { status: 409 });
@@ -558,10 +566,11 @@ export async function POST(
                 doseQuantity: medicine.doseQuantity ? new Prisma.Decimal(medicine.doseQuantity) : undefined, frequencyPerDay: medicine.frequencyPerDay, durationDays: medicine.durationDays, quantityConfirmed: medicine.quantityConfirmed,
                 startDate, stopDate, quantity: new Prisma.Decimal(medicine.quantity), instructions: medicine.instructions,
                 needsRefill: medicine.needsRefill, isPrn: medicine.isPrn, prnIndication: medicine.isPrn === undefined ? undefined : medicine.isPrn ? medicine.prnIndication : null, doseTiming: medicine.doseTiming, sequenceNote: medicine.sequenceNote,
+                ...eprescriptionFields,
                 encounterId: encounter.id, diagnosisId: primary?.id ?? null, idempotencyKey: lineSaveKey,
                 ...(sameVisit ? { visitMedicationKey: sameVisitMedicationKey(id, medicationConceptId) } : {}),
               } });
-              await tx.clinicalOrder.update({ where: { id: duplicate.order.id }, data: { orderedById: user.id, displayName: item.name, clinicalIndication: medicine.indication, status: input.data.submit ? "REQUESTED" : "DRAFT" } });
+              await tx.clinicalOrder.update({ where: { id: duplicate.order.id }, data: { orderedById: user.id, displayName: item.name, clinicalIndication: medicine.indication, priority: input.data.priority, status: input.data.submit ? "REQUESTED" : "DRAFT" } });
               if (duplicate.order.invoiceItems.length) {
                 const alreadyDispensed = Number(duplicate.dispensedQuantity || 0);
                 // Dispensed lines are financial history and must retain the medicine and tariff
@@ -580,6 +589,7 @@ export async function POST(
                 visitId: id,
                 orderedById: user.id,
                 type: "MEDICATION",
+                priority: input.data.priority,
                 status: input.data.submit ? "REQUESTED" : "DRAFT",
                 ...orderPriceSnapshot(item, now),
                 displayName: item.name,
@@ -608,6 +618,7 @@ export async function POST(
                     quantity: new Prisma.Decimal(medicine.quantity),
                     quantityConfirmed: medicine.quantityConfirmed,
                     instructions: medicine.instructions,
+                    ...eprescriptionFields,
                     encounterId: encounter.id,
                     diagnosisId: primary?.id ?? null,
                     idempotencyKey: lineSaveKey,

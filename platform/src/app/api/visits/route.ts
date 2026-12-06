@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { REFILL_CLINIC } from "@/lib/refills";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -256,6 +257,8 @@ export async function POST(request: Request) {
           },
         });
         const directWalkIn = clinic === "Walk-in";
+        // Refill-only visits go straight to pharmacy; pharmacy sends them to a clinician if a refill is refused.
+        const refillOnly = clinic === REFILL_CLINIC;
         const visit = await tx.visit.create({
           data: {
             facilityId: user.facilityId,
@@ -272,11 +275,11 @@ export async function POST(request: Request) {
             clinic,
             visitType: appointment ? "APPOINTMENT" : input.visitType,
             priority: input.priority,
-            status: directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",
+            status: refillOnly ? "AWAITING_PHARMACY" : directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",
             reason: "Clinical complaint deferred to private consultation",
             queues: {
               create: {
-                servicePoint: directWalkIn ? "CONSULTATION" : "TRIAGE",
+                servicePoint: refillOnly ? "PHARMACY" : directWalkIn ? "CONSULTATION" : "TRIAGE",
                 priority: input.priority,
                 status: "WAITING",
               },

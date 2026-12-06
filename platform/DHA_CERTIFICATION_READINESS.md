@@ -103,3 +103,9 @@ The [draft assessment pack](certification/assessment-pack/README.md) now provide
 ## App audit and implementation queue
 
 See the [22 September app audit](certification/assessment-pack/APP-AUDIT-AND-IMPLEMENTATION-BACKLOG.md) for DPO access, disclosure audit, reporting authorization, response headers, restore safety and reproducible evidence packages. These are specified for implementation, not claimed fixed. CR13, ODPC and Edwin’s tax documents are indexed; individual/innovator checklist and fee treatment remain unverified.
+
+## ePrescription fields — 6 December 2026
+
+Priority, refill authorisation, generic substitution and coded additional instructions follow the draft
+DHA Kenya ePrescription IG v0.1.0. See [EPRESCRIPTION_DHA_TRACEABILITY.md](EPRESCRIPTION_DHA_TRACEABILITY.md)
+for the element mapping and what is still not mapped (routes, PPB products, HIE submission).

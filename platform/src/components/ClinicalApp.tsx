@@ -485,10 +485,16 @@ export default function ClinicalApp() {
                 setFocusedVisitId(null); setScreen("dashboard");
                 return;
               }
-              const initialStatus = visit.clinic === "Walk-in" ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE";
+              const refill = visit.clinic === "Medicine refill";
+              const initialStatus = refill ? "AWAITING_PHARMACY" : visit.clinic === "Walk-in" ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE";
               if (visit.status && visit.status !== initialStatus) {
                 setNotice(`Check-in saved as ${visit.visitNumber}. This visit has progressed to ${visit.status.replaceAll("_", " ").toLowerCase()}; continue its current task.`);
                 setFocusedVisitId(null); setScreen("dashboard");
+                return;
+              }
+              if (refill) {
+                setNotice(`${visit.visitNumber} started and sent to pharmacy for a medicine refill.`);
+                setScreen(user.permissions.includes("pharmacy.dispense") ? "pharmacy" : "dashboard");
                 return;
               }
               const direct = visit.clinic === "Walk-in";
