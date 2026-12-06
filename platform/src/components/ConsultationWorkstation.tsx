@@ -8,6 +8,7 @@ import ConsultationRecovery from "@/components/ConsultationRecovery";
 import { patientClinicalGroup } from "@/lib/domain";
 import { jsonRequest } from "@/lib/client-http";
 import ProcedureDocumentation from "./ProcedureDocumentation";
+import RefillHistory from "./RefillHistory";
 import PrescriptionComposer from "@/components/PrescriptionComposer";
 import { EncounterNavigation, encounterSections, neighbourSections, type EncounterStep, type EncounterExitActions } from "./EncounterNavigation";
 import VisitVitalsPanel from "@/components/VisitVitalsPanel";
@@ -2126,6 +2127,7 @@ function ConsultationEditor({
           <button className="secondary" disabled={savingProblem || signing}>Add problem</button>
         </form>
       </details>
+      <RefillHistory key={visit.patient.id} patientId={visit.patient.id} variant="record" />
       <details className="card historyPanel">
         <summary><strong>Patient clinical timeline</strong><span>{timeline.length} longitudinal event(s)</span></summary>
         <div className="timelineList">{timeline.map(item => <article key={item.id}><time>{new Date(item.occurredAt).toLocaleString()}</time><h3>{item.title}</h3><p><strong>{item.type.replaceAll("_", " ")}</strong> · {item.detail}</p></article>)}{!timeline.length && <p>No earlier longitudinal events found.</p>}</div>

@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
 import { recordClinicalAccess } from "@/lib/clinical-access";
 import { verifiedResultWhere } from "@/lib/verified-results";
+import { prescriptionRefillHistory, refillOriginalIds } from "@/lib/refill-history";
 
 function parsed(value: string | null | undefined) {
   try { return value ? JSON.parse(value) : {}; } catch { return {}; }
@@ -55,15 +56,22 @@ export async function GET(request: Request) {
       },
       orderBy: { arrivedAt: "desc" }, take: query ? 50 : 25,
     });
+    // Refill history for the medicines on each visit: originals written here with refills, and originals refilled here.
+    const originalsByVisit = new Map(visits.map(visit => [visit.id, refillOriginalIds(visit.orders ?? [])]));
+    const refills = await prescriptionRefillHistory([...originalsByVisit.values()].flat(), user.facilityId);
+    const refillById = new Map(refills.prescriptions.map(item => [item.prescriptionId, item]));
     const summaries = visits.map(visit => {
       const encounter = visit.encounters.find(item => item.status === "SIGNED") || visit.encounters[0] || null;
       const subjective = parsed(encounter?.subjective);
       const objective = parsed(encounter?.objective);
       const plan = parsed(encounter?.plan);
       delete plan.confidentialNote;
-      return { ...visit, encounter: encounter ? { id: encounter.id, status: encounter.status, signedAt: encounter.signedAt, clinician: encounter.clinician, diagnoses: encounter.diagnoses, addenda: encounter.addenda, servicePointRecord: encounter.servicePointRecord, subjective, objective, plan } : null, encounters: undefined };
+      return { ...visit, refillHistory: (originalsByVisit.get(visit.id) || []).map(id => refillById.get(id)).filter(Boolean), encounter: encounter ? { id: encounter.id, status: encounter.status, signedAt: encounter.signedAt, clinician: encounter.clinician, diagnoses: encounter.diagnoses, addenda: encounter.addenda, servicePointRecord: encounter.servicePointRecord, subjective, objective, plan } : null, encounters: undefined };
     });
-    await recordClinicalAccess(user, "VISIT_SUMMARIES", visits.map(({ id }) => ({ type: "Visit", id })));
+    await recordClinicalAccess(user, "VISIT_SUMMARIES", [
+      ...visits.map(({ id }) => ({ type: "Visit" as const, id })),
+      ...refills.orderIds.map(id => ({ type: "ClinicalOrder" as const, id })),
+    ]);
     return NextResponse.json({ summaries }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return apiError(error); }
 }
