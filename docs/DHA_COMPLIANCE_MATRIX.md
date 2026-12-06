@@ -101,6 +101,18 @@ Legend:
 | One KES 500 consultation per eligible visit, stable across retries, transfers and payer changes | Functionality, Integrity | Storage refuses a second consultation line per visit (single-charge migration). Check-in replays return the same visit and charge; transfers and coverage changes do not add or reprice it. | migration `20261206130000_single_charge_per_service`, `api/visits`, coverage route | native E2E `e2e-consultation-charge.mjs` (concurrent replay, repeated check-in 409, transfer loop, cash→SHA→cash, raw second insert refused) | Done |
 | Concurrent registrations do not fail with a conflict (§16 transactional integrity) | Integrity | Patient registration now runs in `workflowTransaction`, so a known-aborted serialization conflict is retried as a whole new transaction instead of returning 409. | `api/patients/route.ts` | route test (retry); Playwright `payment-replay.spec.ts` | Done |
 
+### I-7 Family Planning consultation exception (UX/UI brief owner rule; BUILD_PLAN §15; branch `claude/fp-consultation`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| FP walk-ins pay no consultation by default | Functionality | Per-clinic `consultationRule`; check-in to an `ON_CLINICIAN_REQUEST` clinic posts no consultation line. Other clinics unchanged. | migration `20261208090000_fp_consultation_rule`, `api/visits` | unit; check-in route test; verify-migrations; native E2E | Done |
+| A clinician-required consultation adds KES 500 with an audited reason | Functionality, Security | `encounter.write` only; reason 10–300 characters; `CONSULTATION_CHARGE_ADDED` audit with the reason; refused on closed, cancelled or void visits and on clinics that charge at check-in. | `api/visits/[id]/consultation-charge` | route tests (6); native E2E (reception 403, short reason 422) | Done |
+| One fee per visit, stable across retries and concurrency (§16 transactional integrity) | Integrity | Existing single-consultation-fee index; repeat and concurrent requests return the stored fee. | route; storage index | native E2E (3 concurrent + replay → one line, one audit) | Done |
+| Owner's FP prices, not invented | Functionality | IUCD insertion 1,500, IUCD removal 500, implant removal 500 and FP consultation 500 (KES), from the owner's brief; seeded once, never overwriting. | migration, bootstrap | unit; verify-migrations; native E2E | Done |
+| Clinic opens only by an administrator | Security | FP registered closed; opening is the audited registry change. | registry | E2E (check-in refused until opened) | Done |
+| Data minimization | Security | Clinical users see only the consultation fee line of the invoice. | `api/visits` | — | Done |
+| FP clinical module and MOH FP reporting | Functionality, Reporting | Not built. Needs verified MOH guidance and clinical approval (§12, §20). | — | — | Gap |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |

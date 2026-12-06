@@ -145,7 +145,8 @@ export async function GET() {
             invoiceNumber: true,
             status: true,
             currency: true,
-            items: { where: { id: { in: [] } } },
+            // Clinicians see only the consultation fee line, to know whether one was charged.
+            items: { where: { serviceCode: { startsWith: "CONSULT-" } }, select: { id: true, serviceCode: true, quantity: true, unitPrice: true } },
             payments: { where: { id: { in: [] } } },
             claims: { include: { lines: true }, orderBy: { createdAt: "desc" as const } },
           } },
@@ -341,7 +342,9 @@ export async function POST(request: Request) {
                   year,
                   invoiceSequence.nextValue - 1n,
                 ),
-                items: {
+                // A clinic that charges only on a clinician's request (Family Planning) opens
+                // the visit with no consultation fee.
+                items: !registered.consultationAtCheckIn ? undefined : {
                   create: {
                     serviceCode: consultationCode,
                     catalogItemId: consultationPrice ? consultationTariff!.id : undefined,

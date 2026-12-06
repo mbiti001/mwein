@@ -9,6 +9,7 @@ import ConsultationRecovery from "@/components/ConsultationRecovery";
 import { patientClinicalGroup } from "@/lib/domain";
 import { jsonRequest } from "@/lib/client-http";
 import ProcedureDocumentation from "./ProcedureDocumentation";
+import ClinicianConsultationCharge from "./ClinicianConsultationCharge";
 import RefillHistory from "./RefillHistory";
 import PrescriptionComposer from "@/components/PrescriptionComposer";
 import { EncounterNavigation, encounterSections, neighbourSections, type EncounterStep, type EncounterExitActions } from "./EncounterNavigation";
@@ -24,6 +25,7 @@ export type ConsultationVisit = {
   id: string;
   visitNumber: string;
   clinic: string;
+  clinicCode?: string | null;
   priority: string;
   status?: string;
   arrivedAt: string;
@@ -84,6 +86,8 @@ export type ConsultationVisit = {
   }[];
   orders?: { id: string; type: string; status: string; displayName: string; clinicalIndication?: string | null; prescription?: { id?: string; medicineCode: string; genericName?: string | null; strength?: string | null; dosageForm?: string | null; dose: string; route: string; frequency: string; duration?: string | null; quantity: string; instructions: string; dispenseStatus: string } | null }[];
   invoice?: {
+    /** Clinical users see only the consultation fee line, if any. */
+    items?: { id: string; serviceCode: string; unitPrice: string | number; quantity?: string | number }[];
     claims: {
       payer: string;
       memberNumber: string;
@@ -1870,6 +1874,7 @@ function ConsultationEditor({
             }} />
           </ClinicalSection>
           <ClinicalSection step="procedures" active={activeStep} group="procedures">
+            <ClinicianConsultationCharge visitId={visit.id} clinicCode={visit.clinicCode} clinicName={visit.clinic} items={visit.invoice?.items} catalogue={catalogue} />
             <ProcedureDocumentation savedPlan={draft?.plan} catalogue={catalogue} onRecorded={async () => changes.resetAfterRender("procedures")} onSave={async data => { const result = await run("RECORD_PROCEDURE", data, "Procedure recorded."); return result && result.procedure ? { procedure: result.procedure } : false; }} />
           </ClinicalSection>
           <ClinicalSection step="diagnosis" active={activeStep} group="diagnosis">

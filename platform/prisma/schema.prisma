@@ -2241,24 +2241,26 @@ model VisitCoverage {
 /// It never decides SHA reimbursability. A clinic can be active only when it has a check-in
 /// name and a tariff code; clinics whose clinical module is not built have no check-in name.
 model ClinicService {
-  id             String   @id @default(uuid()) @db.Uuid
-  facilityId     String   @db.Uuid
-  code           String
-  name           String
-  department     String
-  description    String?
-  parentCode     String?
-  checkInName    String?
-  tariffCode     String?
-  operatingHours String?
-  population     String?
-  active         Boolean  @default(false)
-  sortOrder      Int      @default(0)
-  updatedById    String?  @db.Uuid
-  facility       Facility @relation(fields: [facilityId], references: [id])
-  updatedBy      User?    @relation("ClinicServiceUpdatedBy", fields: [updatedById], references: [id])
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id               String   @id @default(uuid()) @db.Uuid
+  facilityId       String   @db.Uuid
+  code             String
+  name             String
+  department       String
+  description      String?
+  parentCode       String?
+  checkInName      String?
+  tariffCode       String?
+  /// AT_CHECK_IN or ON_CLINICIAN_REQUEST (Family Planning walk-ins)
+  consultationRule String   @default("AT_CHECK_IN")
+  operatingHours   String?
+  population       String?
+  active           Boolean  @default(false)
+  sortOrder        Int      @default(0)
+  updatedById      String?  @db.Uuid
+  facility         Facility @relation(fields: [facilityId], references: [id])
+  updatedBy        User?    @relation("ClinicServiceUpdatedBy", fields: [updatedById], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@unique([facilityId, code])
   @@unique([facilityId, checkInName])

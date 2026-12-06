@@ -32,6 +32,7 @@ import "./encounter-workspace.css";
 import "./clinic-registry.css";
 import "./invoice-discounts.css";
 import "./today-queues.css";
+import "./consultation-charge.css";
 
 export const metadata: Metadata = {
   title: "Mwein HMIS · Connected outpatient care",

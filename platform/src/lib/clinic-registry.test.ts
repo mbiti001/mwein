@@ -4,6 +4,7 @@ import { activationProblem, CLINIC_REGISTRY_SEED, checkInClinic, clinicSeedRows,
 import { careClinicNames } from "./care-service-points";
 
 const migration = readFileSync(new URL("../../prisma/migrations/20261207090000_clinic_registry/migration.sql", import.meta.url), "utf8");
+const fpMigration = readFileSync(new URL("../../prisma/migrations/20261208090000_fp_consultation_rule/migration.sql", import.meta.url), "utf8");
 
 describe("clinic registry seed", () => {
   it("registers the MWEIN_HMIS clinics, with only built modules open", () => {
@@ -11,7 +12,9 @@ describe("clinic registry seed", () => {
     const byCode = Object.fromEntries(rows.map(row => [row.code, row]));
     for (const code of ["OPD", "ANC", "PNC", "CWC", "FP", "NCD", "DM", "HTN"]) expect(byCode[code]).toBeDefined();
     expect(byCode.OPD).toMatchObject({ name: "General Outpatient Clinic", department: "Outpatient Services", operatingHours: "24 hours", population: "All ages", active: true, checkInName: "Outpatient" });
-    for (const code of ["CWC", "FP", "NCD"]) expect(byCode[code]).toMatchObject({ active: false, checkInName: null, tariffCode: null });
+    for (const code of ["CWC", "NCD"]) expect(byCode[code]).toMatchObject({ active: false, checkInName: null, tariffCode: null });
+    expect(byCode.FP).toMatchObject({ active: false, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST" });
+    for (const row of rows.filter(item => item.code !== "FP")) expect(row.consultationRule, row.code).toBe("AT_CHECK_IN");
     expect(byCode.DM.parentCode).toBe("NCD");
     expect(byCode.HTN.parentCode).toBe("NCD");
   });
@@ -26,11 +29,21 @@ describe("clinic registry seed", () => {
   });
 
   it("matches the migration that seeded existing facilities", () => {
-    for (const seed of CLINIC_REGISTRY_SEED) {
+    for (const seed of CLINIC_REGISTRY_SEED.filter(item => item.code !== "FP")) {
       const tariff = seed.checkInName ? `'${legacyTariffCode(seed.checkInName)}'` : "NULL";
       const name = seed.checkInName ? `'${seed.checkInName}'` : "NULL";
       expect(migration, seed.code).toContain(`('${seed.code}', '${seed.name}', '${seed.department}', ${name}, ${tariff}, ${seed.parentCode ? `'${seed.parentCode}'` : "NULL"}`);
     }
+    // Family Planning was registered empty, then given its check-in name, tariff and rule.
+    expect(migration).toContain("('FP', 'Family Planning', 'Specialized clinics', NULL, NULL, NULL");
+    expect(fpMigration).toContain(`SET "checkInName" = 'Family Planning', "tariffCode" = 'CONSULT-FAMILY PLANNING',`);
+    expect(fpMigration).toContain(`"consultationRule" = 'ON_CLINICIAN_REQUEST'`);
+  });
+
+  it("seeds the owner's Family Planning prices and no others", () => {
+    for (const line of ["('CONSULT-FAMILY PLANNING', 'Family Planning consultation (clinician-requested)', 500.00)", "('FP-IUCD-INSERTION', 'IUCD insertion', 1500.00)", "('FP-IUCD-REMOVAL', 'IUCD removal', 500.00)", "('FP-IMPLANT-REMOVAL', 'Implant removal', 500.00)"])
+      expect(fpMigration).toContain(line);
+    expect(fpMigration).toContain("ON CONFLICT (\"facilityId\", \"code\") DO NOTHING");
   });
 });
 
@@ -41,12 +54,16 @@ describe("check-in against the registry", () => {
     { code: "DM", checkInName: "Diabetes", tariffCode: "CONSULT-DIABETES", active: true },
   ];
   it("uses the registry code and tariff", () => {
-    expect(checkInClinic(rows, "Outpatient")).toEqual({ registered: true, code: "OPD", tariffCode: "CONSULT-OUTPATIENT", open: true });
+    expect(checkInClinic(rows, "Outpatient")).toEqual({ registered: true, code: "OPD", tariffCode: "CONSULT-OUTPATIENT", open: true, consultationAtCheckIn: true });
     expect(checkInClinic(rows, "Paediatrics")).toMatchObject({ code: "PAEDS", tariffCode: "CONSULT-CHILD", open: false });
   });
   it("keeps the old behaviour for names the registry does not know", () => {
-    expect(checkInClinic(rows, "Other")).toEqual({ registered: false, code: null, tariffCode: "CONSULT-OTHER", open: true });
-    expect(checkInClinic(rows, "DM")).toEqual({ registered: false, code: "DM", tariffCode: "CONSULT-DM", open: true });
+    expect(checkInClinic(rows, "Other")).toEqual({ registered: false, code: null, tariffCode: "CONSULT-OTHER", open: true, consultationAtCheckIn: true });
+    expect(checkInClinic(rows, "DM")).toEqual({ registered: false, code: "DM", tariffCode: "CONSULT-DM", open: true, consultationAtCheckIn: true });
+  });
+  it("posts no consultation fee at check-in for a clinic that charges on a clinician's request", () => {
+    const fp = [{ code: "FP", checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", active: true, consultationRule: "ON_CLINICIAN_REQUEST" }];
+    expect(checkInClinic(fp, "Family Planning")).toEqual({ registered: true, code: "FP", tariffCode: "CONSULT-FAMILY PLANNING", open: true, consultationAtCheckIn: false });
   });
 });
 

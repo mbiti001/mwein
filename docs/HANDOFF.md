@@ -4,6 +4,32 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Family Planning consultation exception (branch `claude/fp-consultation`)
+
+**What:** the owner's Family Planning charging rule (UX/UI brief). BUILD_PLAN §15, DHA matrix I-7. Migration `20261208090000_fp_consultation_rule` (additive; rollback in `ROLLBACK.md`).
+- Each clinic has a consultation rule. Family Planning charges only when a clinician adds the fee; every other clinic still charges at check-in.
+- FP is registered **closed** with check-in name "Family Planning" and tariff `CONSULT-FAMILY PLANNING`. A facility administrator opens it in the clinic registry.
+- Clinicians get a "Consultation fee" panel on the Procedures step. Adding the fee needs a reason, which is audited (`CONSULTATION_CHARGE_ADDED`). Repeat or concurrent requests return the one stored fee.
+- Owner's prices seeded once per facility, never overwriting: FP consultation KES 500, IUCD insertion 1,500, IUCD removal 500, implant removal 500.
+- Not built: FP clinical content (method records, follow-up schedules, MOH FP register). It needs verified MOH guidance and clinical approval.
+
+**Tests:**
+- vitest 1554 passed; tsc clean.
+- `verify-migrations.mjs` passed, including the new FP block (rule constraint, closed by default, once-only tariff, no overwrite).
+- Native E2E exit 0, with new steps 188–191:
+  - FP closed until opened;
+  - no fee at check-in;
+  - reception gets 403 and a short reason gets 422;
+  - 3 concurrent requests plus a replay leave one KES 500 line and one audit;
+  - the procedure prices.
+- Playwright: `fp-consultation-charge.spec.ts` 3 of 3, including 390 px. Full suite 219 passed and 1 failed: `clinic-registry.spec.ts`, which still expected FP to say "Module not built". That spec was updated to the new behaviour and then passed 3 of 3. The full suite was not re-run after that spec-only change.
+
+**Next:**
+1. Owner: confirm the FP prices are current before opening the clinic.
+2. FP clinical module, after clinical sign-off.
+
+---
+
 ## 2026-12-06 — Claude — Item 10c consultation charge; registration retry (branch `claude/today-queues`)
 
 **What:**

@@ -31,8 +31,12 @@ test("administrators see the clinic registry and closed clinics leave check-in",
   const opd = admin.getByRole("listitem", { name: "General Outpatient Clinic clinic" });
   await expect(opd).toContainText("OPD"); await expect(opd).toContainText("24 hours"); await expect(opd).toContainText("CONSULT-OUTPATIENT");
   await expect(opd.getByText("Open", { exact: true })).toBeVisible();
-  for (const name of ["Child Welfare and Immunization", "Family Planning", "Non-Communicable Diseases"])
+  for (const name of ["Child Welfare and Immunization", "Non-Communicable Diseases"])
     await expect(admin.getByRole("listitem", { name: `${name} clinic` }).getByText("Module not built")).toBeVisible();
+  // Family Planning is registered closed with its charging rule; an administrator opens it.
+  const fp = admin.getByRole("listitem", { name: "Family Planning clinic" });
+  await expect(fp.getByText("Closed", { exact: true })).toBeVisible();
+  await expect(fp).toContainText("Charged only when a clinician adds it");
   await expect(admin.getByRole("listitem", { name: "Diabetes Mellitus clinic" })).toContainText("part of NCD");
 
   const emergency = admin.getByRole("listitem", { name: "Emergency clinic" });

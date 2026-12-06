@@ -511,4 +511,35 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   await db.exec(give("d1500000-0000-4000-8000-000000000007", 100));
   console.log("verified invoice discount 10% cumulative cap, reasons, immutability and permanent reversal");
 }
+// Family Planning consultation rule: FP gains its check-in name, tariff and the clinician-request
+// rule without opening; the rule is constrained; the owner's prices seed once and never overwrite.
+{
+  const facility = "11111111-1111-4111-8111-111111111111";
+  const fpSql = await readFile(path.join(migrationsRoot, "20261208090000_fp_consultation_rule", "migration.sql"), "utf8");
+  const update = fpSql.slice(fpSql.indexOf('UPDATE "ClinicService"'), fpSql.indexOf("-- The owner's Family Planning prices"));
+  const tariff = fpSql.slice(fpSql.indexOf("WITH tariff"));
+  // The registry block above re-seeded this facility from the earlier migration, so FP is empty again.
+  await db.exec(update);
+  const fp = (await db.query(`SELECT "checkInName", "tariffCode", "consultationRule", "active" FROM "ClinicService" WHERE "code" = 'FP' AND "facilityId" = '${facility}'`)).rows[0];
+  if (fp.checkInName !== "Family Planning" || fp.tariffCode !== "CONSULT-FAMILY PLANNING" || fp.consultationRule !== "ON_CLINICIAN_REQUEST" || fp.active)
+    throw new Error("Family Planning was not given its check-in name, tariff and rule while staying closed");
+  const others = (await db.query(`SELECT count(*)::int AS n FROM "ClinicService" WHERE "facilityId" = '${facility}' AND "code" <> 'FP' AND "consultationRule" <> 'AT_CHECK_IN'`)).rows[0].n;
+  if (others) throw new Error("Another clinic stopped charging its consultation at check-in");
+  let rejected = false;
+  try { await db.exec(`UPDATE "ClinicService" SET "consultationRule" = 'SOMETIMES' WHERE "code" = 'OPD' AND "facilityId" = '${facility}'`); } catch { rejected = true; }
+  if (!rejected) throw new Error("An unknown consultation rule was accepted");
+  await db.exec(tariff);
+  await db.exec(`UPDATE "CatalogItem" SET "unitPrice" = 777 WHERE "code" = 'FP-IUCD-INSERTION' AND "facilityId" = '${facility}'`);
+  await db.exec(tariff);
+  const items = (await db.query(`SELECT c."code", c."unitPrice"::text AS price, count(v."id")::int AS versions FROM "CatalogItem" c LEFT JOIN "CatalogPriceVersion" v ON v."catalogItemId" = c."id"
+    WHERE c."facilityId" = '${facility}' AND c."code" IN ('CONSULT-FAMILY PLANNING','FP-IUCD-INSERTION','FP-IUCD-REMOVAL','FP-IMPLANT-REMOVAL') GROUP BY c."code", c."unitPrice"`)).rows;
+  const byCode = Object.fromEntries(items.map(row => [row.code, row]));
+  if (items.length !== 4 || items.some(row => row.versions !== 1)) throw new Error("Family Planning tariff items were not seeded exactly once with one price version");
+  const version = (await db.query(`SELECT v."unitPrice"::text AS price FROM "CatalogPriceVersion" v JOIN "CatalogItem" c ON c."id" = v."catalogItemId" WHERE c."code" = 'FP-IUCD-INSERTION' AND c."facilityId" = '${facility}'`)).rows[0];
+  if (version.price !== "1500.00") throw new Error("IUCD insertion was not priced at KES 1,500");
+  if (byCode["FP-IUCD-INSERTION"].price !== "777.00") throw new Error("Re-running the tariff seed overwrote an existing price");
+  if (byCode["FP-IUCD-REMOVAL"].price !== "500.00" || byCode["FP-IMPLANT-REMOVAL"].price !== "500.00" || byCode["CONSULT-FAMILY PLANNING"].price !== "500.00")
+    throw new Error("Family Planning prices differ from the owner's tariff");
+  console.log("verified Family Planning consultation rule, closed-by-default clinic and once-only owner tariff");
+}
 await db.close();

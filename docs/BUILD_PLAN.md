@@ -348,7 +348,7 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 | Brief requirement | Repository position | Backlog |
 |---|---|---|
 | One KES 500 consultation per eligible visit, unique in storage, stable across retries, transfers and payer changes | Done: the single-charge migration (`20261206130000_single_charge_per_service`) refuses a second consultation line per visit; the bootstrap tariff is KES 500. Native E2E `scripts/e2e-consultation-charge.mjs` (item 10c) proves one line across concurrent replayed and repeated check-ins, queue transfers (consultation → triage → consultation), and cash → SHA → cash, and that a direct second insert is refused in storage. | — |
-| Family Planning walk-ins: no consultation by default; a clinician may add one KES 500 charge with an audited reason; IUCD insertion KES 1,500, IUCD removal KES 500, implant removal KES 500 | FP is registered (item 3) but has no module | Phase 4: FP module and a per-clinic consultation rule (`ON_CLINICIAN_REQUEST`), with the owner's prices as distinct catalogue entries |
+| Family Planning walk-ins: no consultation by default; a clinician may add one KES 500 charge with an audited reason; IUCD insertion KES 1,500, IUCD removal KES 500, implant removal KES 500 | Charging rule done (§15): per-clinic consultation rule; FP walk-ins open with no fee; a clinician adds the one KES 500 fee with an audited reason; the owner's FP prices are catalogue entries. FP clinical content (method records, follow-up schedules) is not built. | Phase 4: FP clinical module, after clinical approval |
 | Discounts optional, capped at 10% cumulative, server-side, audited, visible before posting | **Done** (item 10d, §13) | — |
 | Today & Queues: department queues with acuity, wait, stage, next action; anonymized public display | **Done** (item 10b, §14) | — |
 | Visit workspace with a pinned patient header and fixed sections | `encounter-workspace` exists for consultation | Review against the brief during item 6 |
@@ -380,3 +380,12 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 - **Logic:** `src/lib/today-queues.ts`: state (waiting, being seen, done, cancelled), stage from open queue tasks, wait from the oldest waiting task, overdue using the existing thresholds, next action, department summary, anonymized tokens per clinic by arrival.
 - **UI:** "Today & Queues" under Home. Summary tiles, department filter with waiting and longest wait, search, clinic and status filters, table that stacks on phones, Open to the user's own department screen, 30-second refresh with a stale notice, and a waiting-room display with tokens only.
 - **Not yet:** wait-time trends over days (reporting phase); a kiosk-only login for the display (uses a signed-in staff session today).
+
+## 15. Implemented: Family Planning consultation exception (Phase 4 charging rule)
+
+- `ClinicService.consultationRule`: `AT_CHECK_IN` (every clinic until now) or `ON_CLINICIAN_REQUEST`. Migration `20261208090000_fp_consultation_rule` (rollback in its `ROLLBACK.md`) gives Family Planning its check-in name, tariff code `CONSULT-FAMILY PLANNING` and the clinician-request rule, and leaves it **closed**: a facility administrator opens it with a reason in the clinic registry.
+- Check-in to a clinician-request clinic posts no consultation fee. `POST /api/visits/[id]/consultation-charge` (needs `encounter.write`) adds the clinic's one fee with a reason of 10–300 characters, audited as `CONSULTATION_CHARGE_ADDED`. Asking again, or two clinicians at once, returns the fee already on the visit; storage keeps one consultation fee per visit.
+- Catalogue (owner's prices, KES): Family Planning consultation 500, IUCD insertion 1,500, IUCD removal 500, implant removal 500. Seeded once per facility; an existing code or price is never overwritten. The procedures are recorded through the existing procedure form.
+- Clinicians see a "Consultation fee" panel on the Procedures step of FP visits. Clinical users see only the consultation fee line of the invoice.
+- Not built: FP clinical content (method choice, follow-up schedules, MOH FP register). Those need verified MOH guidance and clinical approval.
+
