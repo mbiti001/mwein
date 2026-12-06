@@ -1155,6 +1155,8 @@ try {
   const { verifyPrescribingDefaults } = await import("./e2e-prescribing-defaults.mjs");
   await verifyPrescribingDefaults({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, patient, admin, assert, steps });
 
+  const { verifyClinicRegistry } = await import("./e2e-clinic-registry.mjs");
+  await verifyClinicRegistry({ pg, requestWithCookie, sessionCookie, authenticate, facility, otherFacilityId, assert, steps });
   const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
   await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");

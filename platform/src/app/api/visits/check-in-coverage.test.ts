@@ -4,7 +4,7 @@ vi.mock("@/lib/audit", () => ({ appendAudit: vi.fn() }));
 vi.mock("@/lib/clinical-access", () => ({ recordClinicalAccess: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: {
   patient: { findFirst: vi.fn() }, visit: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-  appointment: { findFirst: vi.fn(), update: vi.fn() }, catalogItem: { findUnique: vi.fn() },
+  appointment: { findFirst: vi.fn(), update: vi.fn() }, catalogItem: { findUnique: vi.fn() }, clinicService: { findMany: vi.fn(), createMany: vi.fn() },
   facility: { findUniqueOrThrow: vi.fn() }, referenceSequence: { upsert: vi.fn() },
   payerRecord: { findFirst: vi.fn() }, patientIdentifier: { findFirst: vi.fn() }, visitCoverage: { create: vi.fn() },
   $transaction: vi.fn(),
@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.mocked(db.visit.findFirst).mockResolvedValue(null);
   vi.mocked(db.patient.findFirst).mockResolvedValue({ id: patientId } as never);
   vi.mocked(db.catalogItem.findUnique).mockResolvedValue(null);
+  vi.mocked(db.clinicService.findMany).mockResolvedValue([]);
   vi.mocked(db.facility.findUniqueOrThrow).mockResolvedValue({ code: "MMS" } as never);
   vi.mocked(db.referenceSequence.upsert).mockResolvedValue({ nextValue: 2n } as never);
   vi.mocked(db.visit.create).mockResolvedValue(visit as never);

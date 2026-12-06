@@ -58,12 +58,24 @@ Legend:
 
 ---
 
+### I-2 Clinic registry (MWEIN_HMIS §4; BUILD_PLAN §8 item 3; branch `claude/clinic-registry`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Clinic name, unique code, department, description, active status, operating schedule (§4) | Functionality | `ClinicService` per facility: code (format CHECK, unique per facility), name, department, description, hours, patients served, active. OPD is "General Outpatient Clinic", Outpatient Services, 24 hours, all ages (§3). | migration `20261207090000_clinic_registry`, `src/lib/clinic-registry.ts` | `clinic-registry.test.ts`; `test:migrations` | Done |
+| OPD, ANC, PNC, CWC, FP, NCD with DM and HTN under NCD (§3–§9) | Functionality | All seeded for every facility. CWC, FP and NCD have no check-in name and cannot be opened (DB CHECK and API) until their module is built and clinically approved. | same | unit, migration, E2E, Playwright | Done (registration only; modules are later phases) |
+| Billing configuration without inferring SHA reimbursability (§13) | Functionality | Each clinic names its consultation tariff code. Seeded codes equal the codes check-in already used, so no charge changes. Opening a clinic needs an active KES tariff. Nothing about SHA benefit is stored or inferred. | `api/clinics/[code]` | route tests | Done |
+| Access permissions (§4, §16) | Security | Reading needs `visit.read`; changes need `admin.catalog`. Reception gets 403. Rows are facility-scoped. | routes | route tests; E2E 403 and cross-facility check | Done |
+| Audit of configuration changes (§16) | Security | `CLINIC_SERVICE_UPDATED` with reason and before/after fingerprints. Code and check-in name are fixed by a trigger. | trigger, route | E2E (exactly one audit per change); `test:migrations` | Done |
+| Patient safety at check-in | Functionality | A closed clinic refuses routine check-in with a clear message. Emergencies are always admitted, and Emergency cannot be switched off. | `api/visits/route.ts` | unit, E2E | Done |
+| Visit linked to a clinic code for reporting (§12) | Reporting | `Visit.clinicCode` recorded at check-in and backfilled from the clinic name. No report uses it yet. | migration | `test:migrations`; E2E | Done (data only) |
+| Assigned healthcare workers, templates, appointment types, registers, reporting categories (§4) | Functionality | Not yet. Added when the OPD dashboard, register and specialty phases need them. | — | — | Gap |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |
 |---|---|---|
 | Allergy lifecycle (P0) | Recorded allergy fires the prescribing alert. NKA is an explicit assertion. Audited amendment history. Clinician-reviewed wording. | Functionality, Security |
-| Clinic registry (`ClinicService`, codes OPD/ANC/PNC/CWC/FP/NCD/DM/HTN) | Access permissions per clinic. Billing configuration links tariff codes without inferring SHA reimbursability. | Functionality |
 | Multi-clinic encounters per visit | Per-encounter signing lock and signed-record amendment history. No duplicate consultation charge. | Functionality, Security |
 | Structured history, ROS and examination | Clinician sign-off of the template (D8). Data minimization in exports. | Functionality |
 | Follow-up → appointment, defaulter tracking, SMS | Consent and confidentiality controls for communications. Audited message history. | Functionality, Security |

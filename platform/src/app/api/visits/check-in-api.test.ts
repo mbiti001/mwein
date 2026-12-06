@@ -6,7 +6,7 @@ vi.mock("@/lib/audit", () => ({ appendAudit: vi.fn() }));
 vi.mock("@/lib/clinical-access", () => ({ recordClinicalAccess: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: {
   patient: { findFirst: vi.fn() }, visit: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-  appointment: { findFirst: vi.fn(), update: vi.fn() }, catalogItem: { findUnique: vi.fn() },
+  appointment: { findFirst: vi.fn(), update: vi.fn() }, catalogItem: { findUnique: vi.fn() }, clinicService: { findMany: vi.fn(), createMany: vi.fn() },
   facility: { findUniqueOrThrow: vi.fn() }, referenceSequence: { upsert: vi.fn() }, $transaction: vi.fn(),
 } }));
 import { db } from "@/lib/db";
@@ -25,9 +25,32 @@ beforeEach(() => {
   vi.mocked(db.visit.findUnique).mockResolvedValue(null); vi.mocked(db.visit.findFirst).mockResolvedValue(null);
   vi.mocked(db.patient.findFirst).mockResolvedValue({ id: patientId } as never);
   vi.mocked(db.catalogItem.findUnique).mockResolvedValue(null);
+  vi.mocked(db.clinicService.findMany).mockResolvedValue([]);
   vi.mocked(db.facility.findUniqueOrThrow).mockResolvedValue({ code: "MMS" } as never);
   vi.mocked(db.referenceSequence.upsert).mockResolvedValue({ nextValue: 2n } as never);
   vi.mocked(db.visit.create).mockResolvedValue({ ...visit, checkInKey: key, checkInFingerprint: fingerprint } as never);
+});
+describe("check-in and the clinic registry", () => {
+  const routine = { idempotencyKey: key, patientId, clinic: "Paediatrics", priority: "ROUTINE", visitType: "WALK_IN" };
+  it("refuses a closed clinic before creating anything", async () => {
+    vi.mocked(db.clinicService.findMany).mockResolvedValue([{ code: "PAEDS", checkInName: "Paediatrics", tariffCode: "CONSULT-PAEDIATRICS", active: false }] as never);
+    const response = await post(routine);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/Paediatrics is not open for check-in/);
+    expect(db.visit.create).not.toHaveBeenCalled(); expect(db.referenceSequence.upsert).not.toHaveBeenCalled();
+  });
+  it("never turns an emergency away from a closed clinic", async () => {
+    vi.mocked(db.clinicService.findMany).mockResolvedValue([{ code: "PAEDS", checkInName: "Paediatrics", tariffCode: "CONSULT-PAEDIATRICS", active: false }] as never);
+    const response = await post({ ...routine, priority: "EMERGENCY", visitType: "EMERGENCY" });
+    expect(response.status).toBe(201);
+    expect(db.visit.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ clinic: "Paediatrics", clinicCode: "PAEDS" }) }));
+  });
+  it("charges the registry tariff code and records the clinic code", async () => {
+    vi.mocked(db.clinicService.findMany).mockResolvedValue([{ code: "EMERGENCY", checkInName: "Emergency", tariffCode: "CONSULT-ER", active: true }] as never);
+    expect((await post()).status).toBe(201);
+    expect(db.catalogItem.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { facilityId_code: { facilityId: actor.facilityId, code: "CONSULT-ER" } } }));
+    expect(db.visit.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ clinicCode: "EMERGENCY" }) }));
+  });
 });
 describe("atomic check-in", () => {
   it("checks duplicate care inside the serializable creation transaction and retains replay identity", async () => {
@@ -78,9 +101,17 @@ describe("atomic check-in", () => {
     vi.mocked(db.visit.findUnique).mockResolvedValue({ ...visit, checkInFingerprint: fingerprint } as never);
     expect((await post()).status).toBe(200); expect(db.$transaction).toHaveBeenCalledTimes(2); expect(db.visit.create).not.toHaveBeenCalled();
   });
+  it("retries a raw SQL serialization abort and then succeeds", async () => {
+    const real = vi.mocked(db.$transaction).getMockImplementation();
+    let calls = 0;
+    vi.mocked(db.$transaction).mockImplementation(async (...args: unknown[]) => { calls++; if (calls === 1) throw { code: "P2010", meta: { code: "40001" } }; return (real as (...a: unknown[]) => unknown)(...args); });
+    const response = await post();
+    expect(calls).toBe(2);
+    expect(response.status).toBe(201);
+  });
   it("bounds retries under sustained contention", async () => {
     vi.mocked(db.$transaction).mockRejectedValue({ code: "P2034" });
-    expect((await post()).status).toBe(409); expect(db.$transaction).toHaveBeenCalledTimes(3);
+    expect((await post()).status).toBe(409); expect(db.$transaction).toHaveBeenCalledTimes(5);
   });
   it("does not return replay information when its audit fails", async () => {
     vi.mocked(db.visit.findUnique).mockResolvedValue({ ...visit, checkInFingerprint: fingerprint } as never);

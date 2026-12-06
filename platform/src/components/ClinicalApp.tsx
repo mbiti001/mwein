@@ -1152,6 +1152,9 @@ function StartVisit({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  // Closed clinics leave the list; names the registry does not know stay, as before.
+  const registry = useWorklist<{ clinics: { checkInName: string | null; active: boolean }[] }>("/api/clinics");
+  const checkInClinics = appointmentClinics.filter(name => name === appointment?.clinic || !registry.data || registry.data.clinics.every(item => item.checkInName !== name) || registry.data.clinics.some(item => item.checkInName === name && item.active));
   const attempt = useRef<{ body: string } | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [confirmedVisit, setConfirmedVisit] = useState<Visit | null>(null);
@@ -1262,7 +1265,7 @@ function StartVisit({
         <label>
           Clinic *
           <select name="clinic" value={appointment?.clinic || clinic} onChange={(event) => setClinic(event.target.value)} disabled={Boolean(appointment)}>
-            {appointmentClinics.map((x) => (
+            {checkInClinics.map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>

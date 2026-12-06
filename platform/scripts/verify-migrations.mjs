@@ -22,6 +22,7 @@ for (const migration of migrations) {
 }
 
 const requiredTables = [
+  "ClinicService",
   "ServicePointRevision",
   "DiagnosticReview",
   "GoodsReceipt",
@@ -450,5 +451,35 @@ await expectRejected(`UPDATE "InvoiceItem" SET "unitPrice" = 900 WHERE id = '${i
 await db.exec(`UPDATE "Claim" SET "status" = 'CANCELLED' WHERE id = 'f0000000-0000-4000-8000-000000000012'`);
 await db.exec(`UPDATE "InvoiceItem" SET "patientShareAmount" = 0, "patientShareReason" = NULL WHERE id = '${itemId}'`);
 console.log("verified payer cover uniqueness, eligibility evidence, contribution reasons and claimed-share immutability");
+}
+// Clinic registry: the migration's seed applies to a facility, backfills visit clinic codes,
+// opens only clinics with a check-in name and tariff, and never changes a clinic's identity.
+{
+  const registrySql = await readFile(path.join(migrationsRoot, "20261207090000_clinic_registry", "migration.sql"), "utf8");
+  const seed = registrySql.slice(registrySql.indexOf('INSERT INTO "ClinicService"'), registrySql.indexOf('ALTER TABLE "Visit" ADD COLUMN "clinicCode"'));
+  const backfill = registrySql.slice(registrySql.indexOf('UPDATE "Visit" v SET "clinicCode"'));
+  await db.exec(`DELETE FROM "ClinicService" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`);
+  await db.exec(seed);
+  await db.exec(backfill);
+  const clinics = (await db.query(`SELECT "code", "checkInName", "tariffCode", "active" FROM "ClinicService" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`)).rows;
+  const byCode = Object.fromEntries(clinics.map(row => [row.code, row]));
+  for (const code of ["OPD", "ANC", "PNC", "CWC", "FP", "NCD", "DM", "HTN"]) if (!byCode[code]) throw new Error(`Clinic ${code} was not seeded`);
+  if (!byCode.OPD.active || byCode.OPD.tariffCode !== "CONSULT-OUTPATIENT" || byCode.CWC.active || byCode.CWC.checkInName !== null) throw new Error("Clinic registry seed opened the wrong clinics");
+  const visitCodes = (await db.query(`SELECT "clinic", "clinicCode" FROM "Visit" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`)).rows;
+  if (visitCodes.some(row => row.clinic === "Outpatient" && row.clinicCode !== "OPD")) throw new Error("Visit clinic codes were not backfilled");
+  const clinicRejects = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Clinic registry constraint failed: ${label}`);
+  };
+  await clinicRejects(`UPDATE "ClinicService" SET "active" = true WHERE "code" = 'CWC' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "opened without a check-in name");
+  await clinicRejects(`UPDATE "ClinicService" SET "tariffCode" = NULL WHERE "code" = 'OPD' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "open without a tariff code");
+  await clinicRejects(`UPDATE "ClinicService" SET "code" = 'GOPC' WHERE "code" = 'OPD' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "code changed");
+  await clinicRejects(`UPDATE "ClinicService" SET "checkInName" = 'General' WHERE "code" = 'OPD' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "check-in name changed");
+  await clinicRejects(`INSERT INTO "ClinicService" ("id", "facilityId", "code", "name", "department", "checkInName", "updatedAt") VALUES (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'OPD2', 'Second OPD', 'Outpatient Services', 'Outpatient', CURRENT_TIMESTAMP)`, "duplicate check-in name");
+  await clinicRejects(`INSERT INTO "ClinicService" ("id", "facilityId", "code", "name", "department", "updatedAt") VALUES (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'bad code', 'Bad', 'Outpatient Services', CURRENT_TIMESTAMP)`, "malformed code");
+  await db.exec(`UPDATE "ClinicService" SET "operatingHours" = 'Mon-Fri 8am-5pm', "active" = false WHERE "code" = 'PAEDS' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`);
+  await db.exec(`UPDATE "ClinicService" SET "checkInName" = 'Child welfare' WHERE "code" = 'CWC' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`);
+  console.log("verified clinic registry seed, visit clinic-code backfill, open-clinic rules and fixed clinic identity");
 }
 await db.close();
