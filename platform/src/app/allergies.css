@@ -1,0 +1,20 @@
+/* Allergy record at the point of care: red when allergies exist, amber when the history
+   has never been taken, calm when "no known allergies" has been confirmed. */
+.allergyPanel { display: grid; gap: 10px; margin-bottom: 16px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.allergyPanel > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.allergyPanel > header small { color: inherit; opacity: .9; }
+.allergyPanel.allergyAlert { display: grid; align-items: stretch; border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+.allergyPanel.allergyUnknown { border-color: #f59e0b; background: #fffbeb; color: #92400e; }
+.allergyPanel.noAllergy { border-color: var(--accent-border, var(--line)); background: var(--accent-soft, #f4f7fa); color: var(--ink); }
+.allergyPanel.allergyPending { color: var(--muted); }
+.allergyList, .allergyHistory ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.allergyList li { display: grid; gap: 4px; padding: 8px 10px; border-radius: 7px; background: #fff; border: 1px solid #fecaca; color: var(--ink); }
+.allergyList li.severe { border: 2px solid #b91c1c; }
+.allergyList li small, .allergyHistory small { color: var(--muted); }
+.allergyList li > button { justify-self: start; }
+.allergyActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.allergyForm, .allergyEndForm { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+.allergyEndForm { display: grid; gap: 8px; }
+.allergyHistory summary { cursor: pointer; font-weight: 650; }
+.allergyHistory li { display: grid; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--ink); }
+@media (forced-colors: active) { .allergyPanel { border: 2px solid CanvasText; } }
