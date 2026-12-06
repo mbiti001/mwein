@@ -330,6 +330,7 @@ export const careClinicNames = [
   "Medicine refill",
   "HTN",
   "Paediatrics",
+  "Family Planning",
   "Emergency",
   "Other",
 ] as const;

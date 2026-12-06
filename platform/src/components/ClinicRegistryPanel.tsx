@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 
 export type Clinic = {
   code: string; name: string; department: string; description: string | null; parentCode: string | null;
-  checkInName: string | null; tariffCode: string | null; operatingHours: string | null; population: string | null; active: boolean;
+  checkInName: string | null; tariffCode: string | null; consultationRule?: string; operatingHours: string | null; population: string | null; active: boolean;
 };
 
 const value = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
@@ -56,7 +56,7 @@ export default function ClinicRegistryPanel({ canEdit }: { canEdit: boolean }) {
         <div className="clinicRow">
           <span><strong>{clinic.name}</strong><small>{clinic.code}{clinic.parentCode ? ` · part of ${clinic.parentCode}` : ""}{clinic.checkInName ? ` · check-in: ${clinic.checkInName}` : ""}</small></span>
           <span><small>Hours</small>{clinic.operatingHours || "Not set"}</span>
-          <span><small>Tariff</small>{clinic.tariffCode || "None"}</span>
+          <span><small>Tariff</small>{clinic.tariffCode || "None"}{clinic.consultationRule === "ON_CLINICIAN_REQUEST" && <small>Charged only when a clinician adds it</small>}</span>
           <span className={`clinicStatus ${clinic.active ? "open" : clinic.checkInName ? "closed" : "pending"}`}>{clinic.active ? "Open" : clinic.checkInName ? "Closed" : "Module not built"}</span>
           {canEdit && editing !== clinic.code ? <Button type="button" variant="secondary" onClick={() => { setError(""); setEditing(clinic.code); }}>Edit</Button> : <span aria-hidden="true" />}
         </div>

@@ -1,0 +1,11 @@
+/* Clinician-requested consultation fee (Family Planning): calm, clear, works at 390 px. */
+.consultationChargePanel { display: grid; gap: 10px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 8px; background: #eff6ff; }
+.consultationChargePanel h3 { margin: 0; font-size: 15px; }
+.consultationChargePanel p { margin: 0; }
+.consultationChargePanel .consultationChargeConfirm { display: grid; gap: 8px; }
+.consultationChargePanel .consultationChargeConfirm label { display: grid; gap: 6px; font-weight: 600; }
+.consultationChargePanel .consultationChargeConfirm textarea { width: 100%; min-height: 72px; }
+.consultationChargePanel small { color: var(--muted); }
+.consultationChargePanel .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.consultationChargePanel > button { justify-self: start; }
+.consultationChargePanel .consultationChargeMessage { color: var(--ink); font-weight: 600; }

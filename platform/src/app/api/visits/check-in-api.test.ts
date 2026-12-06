@@ -51,6 +51,22 @@ describe("check-in and the clinic registry", () => {
     expect(db.catalogItem.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { facilityId_code: { facilityId: actor.facilityId, code: "CONSULT-ER" } } }));
     expect(db.visit.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ clinicCode: "EMERGENCY" }) }));
   });
+  it("opens a Family Planning walk-in with no consultation fee, and other clinics with one", async () => {
+    const tariff = { id: "cat", active: true, currency: "KES", unitPrice: "500.00", priceVersions: [] };
+    vi.mocked(db.catalogItem.findUnique).mockResolvedValue(tariff as never);
+    vi.mocked(db.clinicService.findMany).mockResolvedValue([
+      { code: "FP", checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", active: true, consultationRule: "ON_CLINICIAN_REQUEST" },
+      { code: "PAEDS", checkInName: "Paediatrics", tariffCode: "CONSULT-PAEDIATRICS", active: true, consultationRule: "AT_CHECK_IN" },
+    ] as never);
+    expect((await post({ ...routine, clinic: "Family Planning" })).status).toBe(201);
+    const fp = vi.mocked(db.visit.create).mock.calls[0][0] as any;
+    expect(fp.data).toMatchObject({ clinic: "Family Planning", clinicCode: "FP" });
+    expect(fp.data.invoice.create.items).toBeUndefined();
+    vi.mocked(db.visit.create).mockClear();
+    expect((await post({ ...routine, idempotencyKey: crypto.randomUUID() })).status).toBe(201);
+    const paeds = vi.mocked(db.visit.create).mock.calls[0][0] as any;
+    expect(paeds.data.invoice.create.items.create).toMatchObject({ serviceCode: "CONSULT-PAEDIATRICS" });
+  });
 });
 describe("atomic check-in", () => {
   it("checks duplicate care inside the serializable creation transaction and retains replay identity", async () => {

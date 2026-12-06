@@ -152,6 +152,11 @@ await db.userRole.upsert({
 
 const catalogue = [
   ...["Outpatient", "ANC", "MCH / PNC", "Diabetes", "Dialysis", "Cancer care", "Sickle-cell care", "Walk-in", "Medicine refill", "HTN", "Paediatrics", "Emergency", "Other", "DM"].map(clinic => ["PROCEDURE", `CONSULT-${clinic.toUpperCase()}`, `${clinic} consultation`, ["Emergency", "Medicine refill"].includes(clinic) ? "0.00" : "500.00", {}]),
+  // Owner's Family Planning tariff: the consultation is charged only when a clinician requests it.
+  ["PROCEDURE", "CONSULT-FAMILY PLANNING", "Family Planning consultation (clinician-requested)", "500.00", { department: "Family Planning" }],
+  ["PROCEDURE", "FP-IUCD-INSERTION", "IUCD insertion", "1500.00", { department: "Family Planning" }],
+  ["PROCEDURE", "FP-IUCD-REMOVAL", "IUCD removal", "500.00", { department: "Family Planning" }],
+  ["PROCEDURE", "FP-IMPLANT-REMOVAL", "Implant removal", "500.00", { department: "Family Planning" }],
   [
     "LABORATORY_TEST",
     "FBC",

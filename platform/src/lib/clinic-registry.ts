@@ -2,16 +2,27 @@ import { z } from "zod";
 
 /**
  * Clinic registry (MWEIN_HMIS §4). Each facility gets these rows. Only clinics with a working
- * clinical workflow have a check-in name and start active. CWC, FP and NCD are registered but
- * stay inactive with no check-in name: their modules are later phases and need clinical
- * approval before they open. Tariff codes are the existing consultation catalogue codes, so
+ * clinical workflow have a check-in name and start active. CWC and NCD are registered but stay
+ * inactive with no check-in name: their modules are later phases and need clinical approval
+ * before they open. Family Planning opens with its consultation rule (owner's instruction,
+ * prices confirmed 2026-12-06). Tariff codes are the existing consultation catalogue codes, so
  * check-in charges exactly what it charged before the registry existed.
  */
+/**
+ * When a clinic posts its consultation fee. Every clinic charges at check-in, except Family
+ * Planning (owner rule): walk-ins pay no consultation unless a clinician records that one was
+ * needed, with a reason. Either way a visit carries at most one consultation fee.
+ */
+export const CONSULTATION_RULES = ["AT_CHECK_IN", "ON_CLINICIAN_REQUEST"] as const;
+export type ConsultationRule = (typeof CONSULTATION_RULES)[number];
+
 export type ClinicSeed = {
   code: string;
   name: string;
   department: string;
   checkInName: string | null;
+  tariffCode?: string;
+  consultationRule?: ConsultationRule;
   parentCode?: string;
   operatingHours?: string;
   population?: string;
@@ -25,7 +36,7 @@ export const CLINIC_REGISTRY_SEED: readonly ClinicSeed[] = [
   { code: "ANC", name: "Antenatal Care", department: SPECIALIZED, checkInName: "ANC" },
   { code: "PNC", name: "Postnatal Care", department: SPECIALIZED, checkInName: "MCH / PNC" },
   { code: "CWC", name: "Child Welfare and Immunization", department: SPECIALIZED, checkInName: null },
-  { code: "FP", name: "Family Planning", department: SPECIALIZED, checkInName: null },
+  { code: "FP", name: "Family Planning", department: SPECIALIZED, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST" },
   { code: "NCD", name: "Non-Communicable Diseases", department: SPECIALIZED, checkInName: null },
   { code: "DM", name: "Diabetes Mellitus", department: SPECIALIZED, checkInName: "Diabetes", parentCode: "NCD" },
   { code: "HTN", name: "Hypertension", department: SPECIALIZED, checkInName: "HTN", parentCode: "NCD" },
@@ -53,7 +64,8 @@ export function clinicSeedRows(facilityId: string) {
     department: seed.department,
     parentCode: seed.parentCode ?? null,
     checkInName: seed.checkInName,
-    tariffCode: seed.checkInName ? legacyTariffCode(seed.checkInName) : null,
+    tariffCode: seed.tariffCode ?? (seed.checkInName ? legacyTariffCode(seed.checkInName) : null),
+    consultationRule: seed.consultationRule ?? "AT_CHECK_IN",
     operatingHours: seed.operatingHours ?? null,
     population: seed.population ?? null,
     active: seed.checkInName !== null,
@@ -61,7 +73,7 @@ export function clinicSeedRows(facilityId: string) {
   }));
 }
 
-export type RegistryRow = { code: string; checkInName: string | null; tariffCode: string | null; active: boolean };
+export type RegistryRow = { code: string; checkInName: string | null; tariffCode: string | null; active: boolean; consultationRule?: string | null };
 
 /**
  * How check-in treats a clinic name. A registered clinic uses its registry tariff code and
@@ -69,8 +81,8 @@ export type RegistryRow = { code: string; checkInName: string | null; tariffCode
  */
 export function checkInClinic(rows: readonly RegistryRow[], clinic: string) {
   const row = rows.find(item => item.checkInName === clinic);
-  if (!row) return { registered: false as const, code: rows.find(item => item.code === clinic)?.code ?? null, tariffCode: legacyTariffCode(clinic), open: true };
-  return { registered: true as const, code: row.code, tariffCode: row.tariffCode ?? legacyTariffCode(clinic), open: row.active };
+  if (!row) return { registered: false as const, code: rows.find(item => item.code === clinic)?.code ?? null, tariffCode: legacyTariffCode(clinic), open: true, consultationAtCheckIn: true };
+  return { registered: true as const, code: row.code, tariffCode: row.tariffCode ?? legacyTariffCode(clinic), open: row.active, consultationAtCheckIn: row.consultationRule !== "ON_CLINICIAN_REQUEST" };
 }
 
 /** Why a clinic may not be switched on, or null when it may. */
@@ -93,4 +105,11 @@ export const clinicUpdateSchema = z.object({
   tariffCode: z.union([z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9 /_.-]{1,59}$/, "Use the catalogue code, for example CONSULT-OUTPATIENT"), z.null()]).optional(),
   active: z.boolean().optional(),
   reason: z.string().trim().min(5).max(300),
+}).strict();
+
+export const CLINICIAN_CONSULTATION_REASON_MIN = 10;
+
+/** A clinician's request to add the consultation fee to a clinic that charges only on request. */
+export const consultationChargeSchema = z.object({
+  reason: z.string().trim().min(CLINICIAN_CONSULTATION_REASON_MIN, "Say why a consultation was needed (at least 10 characters)").max(300),
 }).strict();

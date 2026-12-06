@@ -111,6 +111,17 @@ Legend:
 | Data minimization in operational messages | Security | Cancellation blockers no longer name completed clinical services. | lib | unit | Done |
 | Emergency care is not cancelled for cover reasons | Clinical safety | The emergency safeguard now also covers "Other cover unavailable", not only SHA outcomes. | lib | unit | Done |
 | Who may cancel | Security | Unchanged: reception, billing, finance manager, facility and system admins. Frontline clinical roles were not added (owner decision). | — | — | Decided |
+### I-7 Family Planning consultation exception (UX/UI brief owner rule; BUILD_PLAN §15; branch `claude/fp-consultation`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| FP walk-ins pay no consultation by default | Functionality | Per-clinic `consultationRule`; check-in to an `ON_CLINICIAN_REQUEST` clinic posts no consultation line. Other clinics unchanged. | migration `20261208090000_fp_consultation_rule`, `api/visits` | unit; check-in route test; verify-migrations; native E2E | Done |
+| A clinician-required consultation adds KES 500 with an audited reason | Functionality, Security | `encounter.write` only; reason 10–300 characters; `CONSULTATION_CHARGE_ADDED` audit with the reason; refused on closed, cancelled or void visits and on clinics that charge at check-in. | `api/visits/[id]/consultation-charge` | route tests (6); native E2E (reception 403, short reason 422) | Done |
+| One fee per visit, stable across retries and concurrency (§16 transactional integrity) | Integrity | Existing single-consultation-fee index; repeat and concurrent requests return the stored fee. | route; storage index | native E2E (3 concurrent + replay → one line, one audit) | Done |
+| Owner's FP prices, not invented | Functionality | IUCD insertion 1,500, IUCD removal 500, implant removal 500 and FP consultation 500 (KES), from the owner's brief; seeded once, never overwriting. | migration, bootstrap | unit; verify-migrations; native E2E | Done |
+| Clinic opening is an owner decision | Governance | FP opens by migration only because the owner confirmed the prices and asked for it (2026-12-06), and only where its tariff is an active KES item; later open/close is the audited registry change. | migration, registry | verify-migrations (stays closed without a usable tariff); E2E | Done |
+| Data minimization | Security | Clinical users see only the consultation fee line of the invoice. | `api/visits` | — | Done |
+| FP clinical module and MOH FP reporting | Functionality, Reporting | Not built. Needs verified MOH guidance and clinical approval (§12, §20). | — | — | Gap |
 
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 

@@ -11,7 +11,7 @@ export async function GET() {
     return privateJson({
       clinics: clinics.map(clinic => ({
         code: clinic.code, name: clinic.name, department: clinic.department, description: clinic.description,
-        parentCode: clinic.parentCode, checkInName: clinic.checkInName, tariffCode: clinic.tariffCode,
+        parentCode: clinic.parentCode, checkInName: clinic.checkInName, tariffCode: clinic.tariffCode, consultationRule: clinic.consultationRule,
         operatingHours: clinic.operatingHours, population: clinic.population, active: clinic.active, updatedAt: clinic.updatedAt,
       })),
     });
