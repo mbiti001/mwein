@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { workflowTransaction } from "@/lib/workflow-transaction";
+import { HANDOFF_TRANSACTION_ATTEMPTS, workflowTransaction } from "@/lib/workflow-transaction";
 import { advanceAfterService } from "@/lib/visit-handoff";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
@@ -198,7 +198,7 @@ export async function POST(
         entityId: laboratoryResult.id,
       });
       return { laboratoryResult, verified };
-    });
+    }, { attempts: HANDOFF_TRANSACTION_ATTEMPTS });
     return NextResponse.json(result);
   } catch (error) {
     return apiError(error);
