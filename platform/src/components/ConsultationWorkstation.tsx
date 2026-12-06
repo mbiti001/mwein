@@ -9,7 +9,7 @@ import { patientClinicalGroup } from "@/lib/domain";
 import { jsonRequest } from "@/lib/client-http";
 import ProcedureDocumentation from "./ProcedureDocumentation";
 import PrescriptionComposer from "@/components/PrescriptionComposer";
-import { EncounterNavigation, encounterSections, type EncounterStep, type EncounterExitActions } from "./EncounterNavigation";
+import { EncounterNavigation, encounterSections, neighbourSections, type EncounterStep, type EncounterExitActions } from "./EncounterNavigation";
 import VisitVitalsPanel from "@/components/VisitVitalsPanel";
 import InvestigationReviewPanel from "@/components/InvestigationReviewPanel";
 import { isVerifiedResult } from "@/lib/verified-results";
@@ -1530,7 +1530,7 @@ function ConsultationEditor({
           onSubmit={(event) => event.preventDefault()}
         >
           <div className="encounterPaneHeading">
-            <h1 ref={paneTitle} tabIndex={-1}>{activeSection.label}</h1>
+            <div><p className="encounterStepOf">Step {neighbourSections(activeStep).number} of {neighbourSections(activeStep).total}</p><h1 ref={paneTitle} tabIndex={-1}>{activeSection.label}</h1></div>
             {activeStep !== "examination" && (["history", "background", "disposition"].includes(activeStep) || changes.hasUnsavedNotes) &&
               <button type="button" className="primary" disabled={savingAction || signing} onClick={event => void act(event, "SAVE_NOTES")}>Save notes</button>}
           </div>
@@ -2071,6 +2071,14 @@ function ConsultationEditor({
               Sign &amp; send to next service
             </button>
           </div>
+          {(() => {
+            const { previous, next } = neighbourSections(activeStep);
+            return <nav className="encounterStepFooter noPrint" aria-label="Move between sections">
+              {previous ? <button type="button" className="secondary" onClick={() => openSection(previous.id)}>← Previous section</button> : <span />}
+              {next && <span className="encounterUpNext">Up next: <strong>{next.label}</strong></span>}
+              {next && <button type="button" className="primary" onClick={() => openSection(next.id)}>Next section →</button>}
+            </nav>;
+          })()}
         </form>
       </div>
       <aside className="encounterOverview" aria-label="Patient overview" id="encounter-patient-overview" tabIndex={-1}>

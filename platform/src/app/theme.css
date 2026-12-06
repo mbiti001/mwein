@@ -186,3 +186,15 @@ legend.triageStep { padding: 0 0 4px; font-weight: 700; color: #1e3a8a; }
 .triageCategory input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; accent-color: var(--tc); }
 .triageCategory:has(input:checked) { border-color: var(--tc); background: var(--tc-soft); }
 fieldset:disabled .triageCategory { cursor: not-allowed; opacity: .75; }
+/* Consultation: numbered sections and Previous / Next at the foot of each pane. */
+.encounterStepNumber { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 10px; border-radius: 999px; background: rgb(255 255 255 / 16%); font-size: 13px; font-weight: 800; flex: none; }
+.encounterRailMenu nav button { display: flex; align-items: center; }
+.encounterRailMenu nav button[aria-current="step"] .encounterStepNumber { background: var(--blue); color: #fff; }
+.encounterStepOf { margin: 0 0 2px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.encounterStepFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.encounterStepFooter button { min-height: 48px; padding-inline: 20px; font-size: 16px; }
+.encounterUpNext { margin-left: auto; color: var(--muted); }
+/* Prescription: a short step title and a clear read-back of what will be saved. */
+.rxStepTitle { grid-column: 1 / -1; margin: 4px 0 0; font-size: 15px; font-weight: 750; color: #1e3a8a; }
+.rxSummary { margin: 0 0 10px; padding: 12px 14px; border: 1px solid var(--accent-border); border-left: 6px solid var(--blue); border-radius: 10px; background: var(--accent-soft); color: var(--ink); font-size: 16px; font-weight: 600; }
+.rxCheck { min-height: 44px; align-items: center; }

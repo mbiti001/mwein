@@ -325,7 +325,7 @@ export default function PrescriptionComposer({
         </legend>
 
         <label className="rxMedicine">
-          Generic item names *
+          Medicine *
           <SearchablePicker
             name="medicineCode"
             showUnfilteredOptions={false}
@@ -359,7 +359,7 @@ export default function PrescriptionComposer({
         </label>
         {editor.medicineCode && (
           <>
-            <div className="rxItemMeta"><small>Medicine identifier</small><strong>{editor.medicineCode}</strong></div>
+            <p className="wide rxStepTitle">How to take it</p>
             <label>Dose ({conversionFor(editor)?.doseUnit || selected?.dosageForm || "amount"}) *<input name="dose" value={editor.dose} onChange={event => change({ dose: event.target.value })} required maxLength={100} placeholder="Amount" /></label>
             <label>
               Route *
@@ -370,8 +370,8 @@ export default function PrescriptionComposer({
                 required
               >
                 <option value="">Choose route</option>
-                {["Oral", "Topical", "Inhaled", "IM", "IV"].map((v) => (
-                  <option key={v}>{v}</option>
+                {([["Oral", "Oral (by mouth)"], ["Topical", "Topical (on the skin)"], ["Inhaled", "Inhaled"], ["IM", "IM (injection into muscle)"], ["IV", "IV (into a vein)"]] as const).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
                 ))}
                 {editor.route &&
                   !["Oral", "Topical", "Inhaled", "IM", "IV"].includes(
@@ -425,8 +425,8 @@ export default function PrescriptionComposer({
               />
             </label>
             {!conversionFor(editor) && <p className="wide error" role="status">Facility prescribing defaults are not configured for this medicine. Configure its route, frequency, duration and dose conversion in the catalogue.</p>}
+            <label className="rxCheck"><input type="checkbox" name="isPrn" checked={editor.isPrn} onChange={e => change({ isPrn: e.target.checked })} />Only when needed (PRN)</label>
             <label className="rxCheck"><input type="checkbox" name="needsRefill" checked={editor.needsRefill} onChange={e => change({ needsRefill: e.target.checked })} />Needs refill review</label>
-            <label className="rxCheck"><input type="checkbox" name="isPrn" checked={editor.isPrn} onChange={e => change({ isPrn: e.target.checked })} />Take as needed (PRN)</label>
             {editor.isPrn && <label>Take as needed for<input required maxLength={240} name="prnIndication" value={editor.prnIndication} onChange={e => change({ prnIndication: e.target.value })} /></label>}
             <details className="rxCourseDetails wide">
               <summary>Additional patient instructions</summary>
@@ -473,7 +473,7 @@ export default function PrescriptionComposer({
           </>
         )}
         <div className="wide rxSaveArea">
-          {editor.quantity && <p className="wide">Written prescription: {editor.dose} {/^([0-9.]+)$/.test(editor.dose.trim()) ? conversionFor(editor)?.doseUnit : ""} · {editor.route} · {editor.frequency} for {editor.durationDays} days.</p>}
+          {editor.quantity && <p className="wide rxSummary">Written prescription: {editor.dose} {/^([0-9.]+)$/.test(editor.dose.trim()) ? conversionFor(editor)?.doseUnit : ""} · {editor.route} · {editor.frequency} for {editor.durationDays} days.</p>}
           <div className="rxEditorActions">
             {editor.medicineCode && (<label>Quantity ({selected?.unitOfMeasure || "unit not configured"})
               <input name="quantity" type="number" required readOnly value={editor.quantity} aria-label="Calculated dispensing quantity" />
