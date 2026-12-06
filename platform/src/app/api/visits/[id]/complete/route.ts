@@ -11,7 +11,7 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
     const result = await workflowTransaction(async tx => {
       const visit = await tx.visit.findFirst({
         where: { id, facilityId: user.facilityId },
-        include: { encounters: true, orders: true, dispositionRecord: true, invoice: { include: { items: true, payments: true, claims: true } } },
+        include: { encounters: true, orders: true, dispositionRecord: true, invoice: { include: { items: true, payments: true, discounts: true, claims: true } } },
       });
       if (!visit) throw Object.assign(new Error("Visit not found"), { status: 404 });
       if (visit.status === "COMPLETED") {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
@@ -40,7 +41,7 @@ export async function POST(
           type: "LABORATORY",
           visit: { facilityId: user.facilityId },
         },
-        include: { laboratory: true, visit: { include: { facility: true, coverages: { where: { active: true }, select: { id: true } }, invoice: { include: { items: true, payments: { where: { status: "CONFIRMED" } } } } } } },
+        include: { laboratory: true, visit: { include: { facility: true, coverages: { where: { active: true }, select: { id: true } }, invoice: { include: { items: true, payments: { where: { status: "CONFIRMED" } }, discounts: ACTIVE_DISCOUNTS } } } } },
       });
       if (!order?.laboratory)
         throw Object.assign(new Error("Laboratory order not found"), {
@@ -52,7 +53,7 @@ export async function POST(
           { status: 409 },
         );
       if (input.action === "COLLECT" && prepaymentApplies(order.visit, order.visit.coverages.length)) {
-        const paid = (order.visit.invoice?.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0);
+        const paid = (order.visit.invoice?.payments ?? []).reduce((sum, payment) => sum + Number(payment.amount), 0) + discountTotal(order.visit.invoice?.discounts);
         const clearance = laboratoryClearance(order.visit.invoice?.items ?? [], paid);
         if (!clearance.cleared)
           throw Object.assign(new Error(prepaymentMessage("laboratory", clearance.outstanding, order.visit.invoice?.currency)), { status: 402 });

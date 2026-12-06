@@ -71,6 +71,18 @@ Legend:
 | Visit linked to a clinic code for reporting (§12) | Reporting | `Visit.clinicCode` recorded at check-in and backfilled from the clinic name. No report uses it yet. | migration | `test:migrations`; E2E | Done (data only) |
 | Assigned healthcare workers, templates, appointment types, registers, reporting categories (§4) | Functionality | Not yet. Added when the OPD dashboard, register and specialty phases need them. | — | — | Gap |
 
+### I-3 Invoice discounts (UX/UI brief "Discounts"; BUILD_PLAN item 10d; branch `claude/invoice-discounts`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Discounts optional, at most 10% cumulative of the eligible pre-discount amount (owner rule) | Functionality | `InvoiceDiscount` rows. The cap is checked in the API in whole cents and again by a trigger that locks the invoice row and compares active discounts with the charges. | migration `20261207120000_invoice_discounts`, `src/lib/invoice-discounts.ts` | unit (10% accepted, 10.01% refused, cumulative); `test:migrations`; native E2E | Done |
+| Payer rules govern covered visits (AGENTS.md: preserve payer and benefit checks) | Functionality | Discounts are refused on any visit with active payer cover (SHA, insurer, employer). Nothing about SHA is changed or inferred. | `api/invoices/[id]/discounts` | route tests; Playwright (no panel when covered) | Done |
+| Actor, reason and amounts recorded; reduction and final balance visible before posting | Security, Functionality | Row keeps who, when, amount, eligible charges and reason. Audit `INVOICE_DISCOUNT_GIVEN` and `INVOICE_DISCOUNT_REVERSED` with before/after amounts. The panel shows balance now, discount and balance after, then a review step before posting. | route, `InvoiceDiscountPanel.tsx` | route tests; E2E audit counts; Playwright | Done |
+| Integrity: no silent edits or deletion | Security | Trigger blocks changes to amount, reason, actor and invoice; one permanent reversal with actor and reason; deletes refused. Idempotency key replays a repeated request. | trigger | `test:migrations`; E2E replay | Done |
+| Balances everywhere count discounts; cash takings never do | Functionality | Payment limit, prepayment clearance (lab, pharmacy, cashier queue), claim drafting, visit completion, admin outstanding, worklist and summaries subtract active discounts. Cash-shift receipts and payment totals do not include them. | listed routes and components | E2E (overpayment refused, PAID after the discounted balance, receipts exclude discount) | Done |
+| Permissions | Security | Give: `billing.write`. Reverse: `billing.reverse`. No new permission. | routes | route tests; E2E nurse 403 | Done |
+| Discount reporting line in finance reports | Reporting | Not yet; discounts are visible per invoice and in the audit trail. | — | — | Gap (with the reporting phase) |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |

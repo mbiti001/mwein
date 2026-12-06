@@ -1,0 +1,15 @@
+/* Invoice discount panel: calm, readable, works at 390 px. */
+.discountPanel .discountHistory { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.discountPanel .discountHistory li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px; }
+.discountPanel .discountHistory li.reversed { opacity: .72; text-decoration-line: none; background: #f8fafc; }
+.discountPanel .discountHistory li.reversed strong { text-decoration: line-through; }
+.discountPanel .discountHistory small { color: var(--muted); }
+.discountPanel .discountPreview { display: flex; flex-wrap: wrap; gap: 20px; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 8px; background: #eff6ff; }
+.discountPanel .discountPreview span { display: grid; gap: 2px; color: var(--muted); font-size: 12px; }
+.discountPanel .discountPreview strong { color: var(--ink); font-size: 16px; }
+.discountPanel label small { color: var(--muted); font-weight: 400; }
+.discountPanel .submitBar { gap: 8px; }
+@media (max-width: 650px) {
+  .discountPanel .discountPreview { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .discountPanel .reversalControl { flex-wrap: wrap; }
+}

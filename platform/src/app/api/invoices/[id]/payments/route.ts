@@ -9,6 +9,7 @@ import { appendAudit } from "@/lib/audit";
 import { operationalReference } from "@/lib/domain";
 import { invoiceTotals, paymentFitsBalance } from "@/lib/billing";
 import { invoiceSplit } from "@/lib/payer-coverage";
+import { ACTIVE_DISCOUNTS } from "@/lib/invoice-discounts";
 import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
 
 const schema = z.object({
@@ -39,7 +40,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
           throw Object.assign(new Error("This payment request or reference was already used with different details. Review the existing receipt."), { status: 409 });
         return { body: replay.response, replayed: true };
       }
-      const invoice = await tx.invoice.findFirst({ where: { id, visit: { facilityId: user.facilityId }, status: { not: "VOID" } }, include: { items: true, payments: { where: { status: "CONFIRMED" } }, claims: { where: { status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PAID"] } } }, visit: { include: { orders: { include: { prescription: { select: { quantity: true, dispensedQuantity: true } } } }, encounters: true, facility: true, coverages: { where: { active: true }, select: { id: true } } } } } });
+      const invoice = await tx.invoice.findFirst({ where: { id, visit: { facilityId: user.facilityId }, status: { not: "VOID" } }, include: { items: true, payments: { where: { status: "CONFIRMED" } }, discounts: ACTIVE_DISCOUNTS, claims: { where: { status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PAID"] } } }, visit: { include: { orders: { include: { prescription: { select: { quantity: true, dispensedQuantity: true } } } }, encounters: true, facility: true, coverages: { where: { active: true }, select: { id: true } } } } } });
       if (!invoice) throw Object.assign(new Error("Invoice not found"), { status: 404 });
       if (input.method !== "CASH" && input.externalReference) {
         const existing = await tx.payment.findFirst({ where: { invoiceId: id, method: input.method, externalReference: input.externalReference } });
@@ -47,7 +48,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       const cashierShift = input.method === "CASH" ? await tx.cashierShift.findFirst({ where: { facilityId: user.facilityId, cashierId: user.id, status: "OPEN" } }) : null;
       if (input.method === "CASH" && !cashierShift) throw Object.assign(new Error("Open a cashier shift before receiving cash"), { status: 409 });
-      const { total, paid } = invoiceTotals(invoice.items, invoice.payments);
+      // Active discounts reduce what is owed exactly like a confirmed payment.
+      const { total, paid } = invoiceTotals(invoice.items, [...invoice.payments, ...(invoice.discounts ?? [])]);
       const allocatedToClaims = invoice.claims.reduce((sum, claim) => sum + Number(claim.amount), 0);
       // With payer cover, only the decided patient share (co-pay, top-up, or a line outside
       // cover) is collectible. Undecided lines are not charged to the patient.

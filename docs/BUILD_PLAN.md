@@ -349,7 +349,7 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 |---|---|---|
 | One KES 500 consultation per eligible visit, unique in storage, stable across retries, transfers and payer changes | Partly done: the single-charge migration (`20261206130000_single_charge_per_service`) refuses a second consultation line per visit. The bootstrap tariff is KES 500. | Verify transfer and payer-change replays in E2E (item 10c) |
 | Family Planning walk-ins: no consultation by default; a clinician may add one KES 500 charge with an audited reason; IUCD insertion KES 1,500, IUCD removal KES 500, implant removal KES 500 | FP is registered (item 3) but has no module | Phase 4: FP module and a per-clinic consultation rule (`ON_CLINICIAN_REQUEST`), with the owner's prices as distinct catalogue entries |
-| Discounts optional, capped at 10% cumulative, server-side, audited, visible before posting | Not present | **Item 10d: invoice discounts** (next after the registry) |
+| Discounts optional, capped at 10% cumulative, server-side, audited, visible before posting | **Done** (item 10d, §13) | — |
 | Today & Queues: department queues with acuity, wait, stage, next action; anonymized public display | Department worklists exist; no single facility view | Item 10b (OPD dashboard) becomes "Today & Queues" |
 | Visit workspace with a pinned patient header and fixed sections | `encounter-workspace` exists for consultation | Review against the brief during item 6 |
 | Cash and SHA share the facility tariff; SHA live calls gated until activation | Done: payer cover (§9) keeps tariff, cover and patient share separate; SHA submission is preparation-only | — |
@@ -362,3 +362,13 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 - Check-in reads the registry: it uses the clinic's tariff code (the same code as before), records `Visit.clinicCode`, and refuses a closed clinic except for emergencies.
 - `GET /api/clinics` (`visit.read`) and `PATCH /api/clinics/{code}` (`admin.catalog`, audited, reason required). Emergency cannot be closed. A clinic without a built module cannot be opened.
 - Administration → Clinics tab. The check-in clinic list hides closed clinics.
+
+## 13. Implemented: invoice discounts (item 10d)
+
+- **Rule (owner, UX/UI brief):** optional, at most 10% cumulative of the invoice charges, server-side, precise money, actor, reason and amounts recorded, visible before posting.
+- **Scope decision:** cash visits only. With payer cover the payer's rules decide the patient share, so discounts are refused there.
+- **Storage:** `InvoiceDiscount` (migration `20261207120000_invoice_discounts`, ROLLBACK.md). Trigger locks the invoice and enforces the cap; details are immutable; one permanent reversal; no deletes.
+- **API:** `POST /api/invoices/[id]/discounts` (`billing.write`, idempotent, Serializable with retry) and `POST /api/invoices/[id]/discounts/[discountId]/reverse` (`billing.reverse`, reason required).
+- **Balances:** active discounts count like confirmed payments in every balance check (payments, payment reversal, lab and pharmacy prepayment, worklist, claims, completion, admin outstanding, billing and summary screens). Cash takings exclude them.
+- **UI:** Billing shows a Discount panel for cash visits: limit left, balance now, discount, balance after, review then post; history with who, when, why and reversal.
+- **Not yet:** a discount line in finance reports.
