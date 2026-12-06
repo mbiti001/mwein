@@ -70,10 +70,13 @@ it("retries the whole successful login after raw SQL serialization and sets one 
   expect(cookieSet).toHaveBeenCalledWith("__Host-mwein_hmis_session", "synthetic-token", expect.objectContaining({ httpOnly: true, secure: true, sameSite: "strict", path: "/" }));
 });
 
-it("exhausts three serialization attempts without committing a session or setting a cookie", async () => {
+it("exhausts six serialization attempts without committing a session or setting a cookie, and says sign-in is busy", async () => {
   vi.mocked(appendAudit).mockRejectedValue(serialization());
-  expect((await send()).status).toBe(409);
-  expect(db.$transaction).toHaveBeenCalledTimes(3);
+  const response = await send();
+  expect(response.status).toBe(503);
+  expect(response.headers.get("retry-after")).toBe("2");
+  expect(await response.json()).toEqual({ error: "Sign-in is busy. Please try again in a moment." });
+  expect(db.$transaction).toHaveBeenCalledTimes(6);
   expect(committedSessions).toEqual([]); expect(committedAudits).toEqual([]);
   expect(db.loginThrottle.deleteMany).not.toHaveBeenCalled(); expect(cookieSet).not.toHaveBeenCalled();
 });

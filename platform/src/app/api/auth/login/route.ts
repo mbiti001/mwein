@@ -14,6 +14,9 @@ import { hashPassword, hashToken, newSessionToken, verifyPassword } from "@/lib/
 import { currentUser, SESSION_COOKIE } from "@/lib/auth";
 import { workforceMfaRequired, MFA_CHALLENGE_MS } from "@/lib/mfa";
 import { workflowTransaction } from "@/lib/workflow-transaction";
+import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
+
+const LOGIN_ATTEMPTS = 6;
 
 const inputSchema = z.object({
   facilityCode: z.string().trim().min(2).max(30).transform((value) => value.toUpperCase()),
@@ -88,6 +91,7 @@ export async function POST(request: Request) {
     const token = newSessionToken();
     const mfaRequired = workforceMfaRequired() || Boolean(user.mfaCredential?.enabledAt || user.mfaCredential?.recoveryRequired);
     const expiresAt = new Date(Date.now() + (mfaRequired ? MFA_CHALLENGE_MS : 8 * 60 * 60 * 1000));
+    // Many staff sign in together at shift start; each retry reruns the whole transaction, so it is safe.
     await workflowTransaction(async (tx) => {
       const created = await tx.session.create({
         data: { userId: user.id, tokenHash: hashToken(token), expiresAt, ipHash, userAgent: request.headers.get("user-agent")?.slice(0, 300) },
@@ -103,8 +107,14 @@ export async function POST(request: Request) {
       });
       await tx.loginThrottle.deleteMany({ where: { key: identity.key } });
       return created;
+    }, { attempts: LOGIN_ATTEMPTS }).catch(error => {
+      if (!isRetryableTransactionConflict(error)) throw error;
+      throw Object.assign(new Error("Sign-in is busy. Please try again in a moment."), { status: 503, busy: true });
     });
     (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, secure: true, sameSite: "strict", path: "/", expires: expiresAt });
     return NextResponse.json({ user: await currentUser(), expiresAt }, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) { return apiError(error); }
+  } catch (error) {
+    if ((error as { busy?: boolean }).busy) return NextResponse.json({ error: (error as Error).message }, { status: 503, headers: { "retry-after": "2", "Cache-Control": "no-store" } });
+    return apiError(error);
+  }
 }
