@@ -1,4 +1,5 @@
 import type { Prisma, Priority } from "@prisma/client";
+import { REFILL_CLINIC } from "./refills";
 
 const active = ["WAITING", "CALLED", "IN_PROGRESS"] as const;
 const open = ["DRAFT", "REQUESTED", "IN_PROGRESS"];
@@ -26,7 +27,9 @@ export async function advanceAfterService(tx: Prisma.TransactionClient, facility
     await tx.visit.update({ where: { id: visitId }, data: { status: "AWAITING_RESULTS" } });
     return;
   }
-  const signed = visit.encounters.some(encounter => ["SIGNED", "CORRECTED"].includes(encounter.status));
+  // A refill-only visit has no consultation unless pharmacy sends the patient to a clinician.
+  const refillOnly = visit.clinic === REFILL_CLINIC && visit.encounters.length === 0;
+  const signed = refillOnly || visit.encounters.some(encounter => ["SIGNED", "CORRECTED"].includes(encounter.status));
   if (!signed) {
     await ensureServiceTask(tx, visit, "CONSULTATION");
     if (visit.status !== "UNDER_CONSULTATION") await tx.visit.update({ where: { id: visitId }, data: { status: "AWAITING_CLINICIAN" } });

@@ -1,4 +1,6 @@
 "use client";
+import RefillPanel from "./RefillPanel";
+import { REFILL_CLINIC } from "@/lib/refills";
 import { DispensingNotes } from "./PrescriptionComposer";
 import { chargeMoney, type OrderCharge } from "@/lib/order-charges";
 import { RecordFields } from "./RecordFields";
@@ -47,7 +49,7 @@ type Prescription = {
 type Order = { id: string; charge?: OrderCharge; type: string; status: string; priority?: string; requestedAt?: string; displayName: string; clinicalIndication?: string | null; orderedBy?: { displayName: string }; prescription?: Prescription | null };
 type Visit = {
   facility?: { name: string };
-  id: string; visitNumber: string; priority: string; status: string; arrivedAt: string;
+  id: string; visitNumber: string; priority: string; status: string; arrivedAt: string; clinic?: string;
   patient: { fullName: string; patientNumber: string; sexAtBirth?: string; dateOfBirth?: string | null; estimatedAgeYears?: number | null; allergies?: { substance: string; reaction?: string | null; severity?: string | null }[] };
   triage?: { observations: { code: string; valueDecimal?: string | null; unit?: string | null }[] } | null;
   encounters?: { diagnoses: { code?: string | null; description: string; primary: boolean }[] }[];
@@ -91,6 +93,8 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
   const reviewingHistory = tab === "DISPENSED" || tab === "CLARIFICATION";
   const medicationVisits = useMemo(() => visits.filter(v => v.orders?.some(o => o.type === "MEDICATION" && o.prescription)), [visits]);
   const queue = medicationVisits.filter(visit => visit.orders?.some(order => matchesQueue(order, tab)));
+  // Refill visits wait here until a refill is issued; after that they join the normal queue.
+  const refillVisits = visits.filter(visit => visit.clinic === REFILL_CLINIC && visit.status === "AWAITING_PHARMACY" && !visit.orders?.some(order => matchesQueue(order, "AWAITING") || matchesQueue(order, "PARTIAL")));
   const [active, setActive] = useState<Visit | null>(null);
   const [detailsOrderId, setDetailsOrderId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -114,9 +118,9 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
   function openVisit(visit: Visit) { setError(""); setNotice(""); setLabel(null); setActive(visit); }
   useEffect(() => {
     if (!initialVisitId) return;
-    const visit = medicationVisits.find(item => item.id === initialVisitId);
+    const visit = medicationVisits.find(item => item.id === initialVisitId) || refillVisits.find(item => item.id === initialVisitId);
     if (visit) { openVisit(visit); onInitialVisitOpened?.(); }
-  }, [initialVisitId, medicationVisits, onInitialVisitOpened]);
+  }, [initialVisitId, medicationVisits, refillVisits, onInitialVisitOpened]);
 
   useEffect(() => {
     if (!active) return;
@@ -239,6 +243,9 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
       const count = medicationVisits.filter(visit => visit.orders?.some(order => matchesQueue(order, value))).length;
       return <button type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} key={value}>{queueLabels[value]} <b>{count}</b></button>;
     })}</div>
+    {refillVisits.length > 0 && <section className="card" aria-label="Refill visits waiting"><h2>Refill visits waiting <b>{refillVisits.length}</b></h2><div className="queue">{refillVisits.map(visit => <button className={`row ${visit.priority.toLowerCase()}`} onClick={() => openVisit(visit)} key={visit.id}>
+      <span className="dot"/><div><strong>{visit.patient.fullName}</strong><small>{visit.patient.patientNumber} · {visit.visitNumber} · Medicine refill</small></div><b>{visit.priority}</b><time>{new Date(visit.arrivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+    </button>)}</div></section>}
     <section className="card">{queue.length ? <div className="queue">{queue.map(visit => {
       const count = visit.orders?.filter(order => matchesQueue(order, tab)).length;
       return <button className={`row ${visit.priority.toLowerCase()}`} onClick={() => openVisit(visit)} key={visit.id}>
@@ -259,7 +266,8 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
     {active.patient.allergies?.length ? <div className="allergyAlert"><strong>Allergy alert</strong>{active.patient.allergies.map(a => <span key={a.substance}>{a.substance}{a.reaction ? ` — ${a.reaction}` : ""}{a.severity ? ` (${a.severity})` : ""}</span>)}</div> : <div className="privacyNotice"><strong>No active allergies recorded</strong><span>Confirm allergy status with the patient before supply.</span></div>}
     {error && <div className="alert">{error}</div>}
     {notice && <div className="alert success" role="status">{notice}</div>}
-    {!reviewingHistory && !prescriptions.length && <section className="card empty"><strong>Pharmacy work complete for this patient</strong><p>The patient remains open so you can verify the result. Return to the queue when ready.</p></section>}
+    {!reviewingHistory && active.clinic === REFILL_CLINIC && <RefillPanel visitId={active.id} onIssued={async message => { await onUpdated(); setNotice(message); }} />}
+    {!reviewingHistory && !prescriptions.length && active.clinic !== REFILL_CLINIC && <section className="card empty"><strong>Pharmacy work complete for this patient</strong><p>The patient remains open so you can verify the result. Return to the queue when ready.</p></section>}
     <section className="card" aria-label="Pharmacy prescription list"><h2>Prescription</h2><div className="workflowTableScroll"><table className="workflowOrderTable"><thead><tr><th>Medication</th><th>Instructions</th><th>Prescribed / supplied</th>{!reviewingHistory && <><th>Supply now</th><th>Unit price</th></>}<th>{reviewingHistory ? "Billed" : "Total"}</th><th>{reviewingHistory ? "Outcome" : "Actions"}</th></tr></thead><tbody>{visibleOrders.map(order => {
       const p = order.prescription!; const preview = stock[order.id]; const quantity = choices[order.id]?.quantity ?? preview?.quantityToSupply ?? 0; const unitPrice = preview?.unitPrice ?? order.charge?.unitPrice ?? null;
       const pending = ["REQUESTED", "IN_PROGRESS"].includes(order.status); const hasException = Boolean(choices[order.id]?.catalogItemId || choices[order.id]?.preferredBatchId || choices[order.id]?.quantity !== undefined || choices[order.id]?.action === "NOT_DISPENSED");
