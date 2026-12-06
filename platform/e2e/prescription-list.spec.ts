@@ -423,3 +423,17 @@ test("encounter lists pharmacy's partial and not-supplied outcomes", async ({ pa
   await expect(list.getByRole("row", { name: /Synthetic item 1/ })).toContainText("Not supplied");
   await expect(list.getByRole("button", { name: "Correct" })).toHaveCount(0);
 });
+
+test("plain prescribing words keep the saved route values and read the prescription back", async ({ page }) => {
+  await fixture(page);
+  await expect(page.getByRole("group", { name: "Add a medicine" }).getByText("Medicine *")).toBeVisible();
+  await fill(page);
+  const route = page.locator('[name="route"]');
+  await expect(route.locator("option", { hasText: "IM (injection into muscle)" })).toHaveAttribute("value", "IM");
+  await expect(route.locator("option", { hasText: "Oral (by mouth)" })).toHaveAttribute("value", "Oral");
+  await expect(route).toHaveValue("Oral");
+  await expect(page.getByText("How to take it")).toBeVisible();
+  await expect(page.locator(".rxSummary")).toContainText("Oral");
+  await expect(page.locator(".rxSummary")).toContainText("for 2 days");
+  await expect(page.getByText("Medicine identifier")).toHaveCount(0);
+});
