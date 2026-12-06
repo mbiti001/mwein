@@ -1012,6 +1012,23 @@ try {
   const expiredIssue = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, idempotencyKey: randomUUID() }) });
   assert(expiredIssue.response.status === 409, "A refill was issued after expiry");
   steps.push("refuse refills inside the prescriber's minimum gap and after refill expiry");
+  // Read-only refill history for the patient, from any pharmacy visit.
+  const historyPath = `/api/visits/${refillVisit.id}/refill-history`;
+  const pharmacyUserId = (await pg.query(`SELECT "id" FROM "User" WHERE "email" = 'pharmacy@example.test'`)).rows[0].id;
+  const disclosuresBefore = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'SENSITIVE_DATA_ACCESSED' AND "reason" = 'DISPENSING_DETAILS' AND "userId" = $1`, [pharmacyUserId])).rows[0].count;
+  const history = await requestWithCookie(historyPath, pharmacyStaff.cookie);
+  const historyRow = history.body.prescriptions?.find(item => item.prescriptionId === original);
+  assert(history.response.ok && historyRow?.state === "Expired" && historyRow.used === 1 && historyRow.remaining === 1 && historyRow.refillsAllowed === 2, `Refill history summary was wrong (${JSON.stringify(historyRow)})`);
+  assert(historyRow.supplies.length === 2 && historyRow.supplies[0].label === "Original supply" && historyRow.supplies[0].status === "SUPPLIED"
+    && historyRow.supplies[1].label === "Refill 1" && historyRow.supplies[1].status === "SUPPLIED" && historyRow.supplies[1].dispensedQuantity === 10
+    && historyRow.supplies[1].visitNumber === refillVisit.visitNumber && historyRow.supplies[1].dispensedBy, `Refill history supplies were wrong (${JSON.stringify(historyRow.supplies)})`);
+  assert(historyRow.appointments.some(item => item.status === "CANCELLED"), "Refill history did not show the refill appointment");
+  const disclosuresAfter = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'SENSITIVE_DATA_ACCESSED' AND "reason" = 'DISPENSING_DETAILS' AND "userId" = $1`, [pharmacyUserId])).rows[0].count;
+  assert(disclosuresAfter === disclosuresBefore + 1, "Viewing refill history was not recorded as a disclosure");
+  assert((await requestWithCookie(historyPath, mmsReception.cookie)).response.status === 403, "Reception could read refill history");
+  const historyRefillCount = (await pg.query(`SELECT COUNT(*)::int AS count FROM "Prescription" WHERE "refillOfId" = $1`, [original])).rows[0].count;
+  assert(historyRefillCount === 1, "Reading refill history changed refills");
+  steps.push("show pharmacy the patient's refill history (each supply, who supplied it, appointments, expired state) read-only, recorded as a disclosure, and refused to reception");
   // Close the synthetic refill visit so later isolated steps start from the same patient state.
   await pg.query(`UPDATE "Visit" SET "status" = 'COMPLETED' WHERE "id" = $1`, [refillVisit.id]);
   steps.push("check in a medicine refill, issue the authorised refill once under concurrent retries, supply it through pharmacy, route to billing and stop further refills");
