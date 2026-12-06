@@ -1,18 +1,26 @@
 import { NextResponse } from "next/server";
+import { REFILL_CLINIC } from "@/lib/refills";
+import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { apiError } from "@/lib/http";
+import { apiError, privateJson } from "@/lib/http";
 import { appendAudit } from "@/lib/audit";
 import { recordClinicalAccess } from "@/lib/clinical-access";
 import { operationalReference } from "@/lib/domain";
 import { appointmentClinics } from "@/lib/appointments";
 import { assessAncAdmission } from "@/lib/clinic-admission";
 import { visitAccessProfile, visitOrderTypes } from "@/lib/visit-access";
+import { orderCharge } from "@/lib/order-charges";
+import { dueBeforeService, pendingMedicineEstimate, prepaymentApplies } from "@/lib/prepayment";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
+import { verifiedResultWhere } from "@/lib/verified-results";
+import { coverageInputSchema } from "@/lib/payer-coverage";
+import { recordVisitCoverage } from "@/lib/visit-coverage-store";
 
 const visitInput = z.object({
+  idempotencyKey: z.uuid().optional(),
   patientId: z.uuid(),
   appointmentId: z.uuid().optional(),
   clinic: z.union([z.enum(appointmentClinics), z.literal("DM")]),
@@ -25,6 +33,8 @@ const visitInput = z.object({
     evidenceReference: z.string().trim().min(3).max(160),
     consentConfirmed: z.boolean(),
   }).optional(),
+  // Omit for cash / self-pay. SHA, private insurer or employer cover otherwise.
+  coverage: coverageInputSchema.optional(),
 });
 
 export async function GET() {
@@ -81,7 +91,7 @@ export async function GET() {
           },
         } } : {}),
         ...(access.clinical || access.pharmacy ? { encounters: {
-          where: { status: { in: ["DRAFT", "SIGNED"] } },
+          where: { status: { in: ["DRAFT", "SIGNED", "CORRECTED"] } },
           include: { diagnoses: true },
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -90,9 +100,11 @@ export async function GET() {
           where: access.clinical ? undefined : { type: { in: [...orderTypes] } },
           include: {
             orderedBy: { select: { displayName: true } },
+            invoiceItems: { select: { quantity: true, unitPrice: true } },
             ...(access.clinical || access.laboratory ? { laboratory: {
               include: {
                 result: {
+                  where: access.laboratory ? undefined : verifiedResultWhere,
                   include: {
                     items: true,
                     recordedBy: { select: { displayName: true } },
@@ -101,7 +113,7 @@ export async function GET() {
                 },
               },
             } } : {}),
-            ...(access.clinical || access.imaging ? { imaging: { include: { result: { include: { performedBy: { select: { displayName: true } }, verifiedBy: { select: { displayName: true } } } } } } } : {}),
+            ...(access.clinical || access.imaging ? { imaging: { include: { result: { where: access.imaging ? undefined : verifiedResultWhere, include: { performedBy: { select: { displayName: true } }, verifiedBy: { select: { displayName: true } } } } } } } : {}),
             ...(access.clinical || access.pharmacy ? { prescription: { include: {
               dispensedBy: { select: { displayName: true } },
               stockMovements: { where: { type: "DISPENSE" }, include: { batch: { select: { batchNumber: true, expiryDate: true } } }, orderBy: { occurredAt: "asc" } },
@@ -144,7 +156,26 @@ export async function GET() {
         a.arrivedAt.getTime() - b.arrivedAt.getTime(),
     );
     await recordClinicalAccess(user, "VISIT_WORKLIST", visits.map(({ id }) => ({ type: "Visit", id })));
-    return NextResponse.json({ visits }, { headers: { "Cache-Control": "private, no-store" } });
+    // Cashiers see what a cash patient must pay before laboratory or pharmacy service,
+    // including the quoted value of prescribed medicine not yet supplied.
+    const prepayments = new Map<string, { dueBeforeService: number; medicineAdvance: number }>();
+    if (access.billing && visits.length) {
+      const scope = await db.visit.findMany({
+        where: { id: { in: visits.map(visit => visit.id) }, facilityId: user.facilityId },
+        select: {
+          id: true, priority: true, visitType: true, clinic: true,
+          coverages: { where: { active: true }, select: { id: true } },
+          invoice: { select: { items: { select: { serviceCode: true, quantity: true, unitPrice: true } }, payments: { where: { status: "CONFIRMED" }, select: { amount: true } } } },
+          orders: { where: { type: "MEDICATION" }, select: { status: true, quotedUnitPrice: true, prescription: { select: { quantity: true, dispensedQuantity: true } } } },
+        },
+      });
+      for (const visit of scope) {
+        if (!visit.invoice || !prepaymentApplies(visit, visit.coverages.length)) continue;
+        const paid = visit.invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+        prepayments.set(visit.id, { dueBeforeService: dueBeforeService({ lines: visit.invoice.items, paid, pendingMedicines: visit.orders }), medicineAdvance: pendingMedicineEstimate(visit.orders) });
+      }
+    }
+    return NextResponse.json({ visits: visits.map(visit => ({ ...visit, ...(prepayments.has(visit.id) ? { prepayment: prepayments.get(visit.id) } : {}), ...("orders" in visit ? { orders: visit.orders?.map(order => ({ ...order, charge: orderCharge(order), invoiceItems: undefined })) } : {}) })) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return apiError(error);
   }
@@ -154,25 +185,34 @@ export async function POST(request: Request) {
   try {
     const user = await requirePermission("visit.create");
     const input = visitInput.parse(await request.json());
-    const patient = await db.patient.findFirst({
-      where: { id: input.patientId, facilityId: user.facilityId, active: true },
-    });
-    if (!patient)
-      return NextResponse.json({ error: "Patient not found" }, { status: 404 });
-    const duplicate = await db.visit.findFirst({
-      where: {
-        patientId: patient.id,
-        status: { notIn: ["COMPLETED", "CANCELLED", "DISCHARGED"] },
-      },
-      select: { id: true, visitNumber: true, status: true },
-    });
-    if (duplicate)
-      return NextResponse.json(
-        { error: "Patient already has an active visit", visit: duplicate },
-        { status: 409 },
-      );
-    const result = await db.$transaction(
+    const { idempotencyKey, ...details } = input;
+    // Bind replay to the facility, staff member and validated clinical-routing input.
+    const fingerprint = createHash("sha256").update(JSON.stringify([user.facilityId, user.id, details])).digest("hex");
+    const checkIn = () => db.$transaction(
       async (tx) => {
+        if (idempotencyKey) {
+          const replay = await tx.visit.findUnique({
+            where: { facilityId_checkInKey: { facilityId: user.facilityId, checkInKey: idempotencyKey } },
+            select: { id: true, visitNumber: true, clinic: true, status: true, clinicallyClosedAt: true, checkInFingerprint: true },
+          });
+          if (replay) {
+            if (replay.checkInFingerprint !== fingerprint)
+              throw Object.assign(new Error("This check-in request was already used with different details or by another staff member. Review the existing visit."), { status: 409 });
+            await appendAudit(tx, { userId: user.id, sessionId: user.sessionId, action: "VISIT_CHECK_IN_REPLAYED", entityType: "Visit", entityId: replay.id });
+            const { checkInFingerprint: _fingerprint, ...visit } = replay;
+            return { visit, replayed: true, conflict: false };
+          }
+        }
+        const patient = await tx.patient.findFirst({ where: { id: input.patientId, facilityId: user.facilityId, active: true } });
+        if (!patient) throw Object.assign(new Error("Patient not found"), { status: 404 });
+        const duplicate = await tx.visit.findFirst({
+          where: { facilityId: user.facilityId, patientId: patient.id, clinicallyClosedAt: null, status: { notIn: ["COMPLETED", "CANCELLED", "DISCHARGED"] } },
+          select: { id: true, visitNumber: true, clinic: true, status: true },
+        });
+        if (duplicate) {
+          await appendAudit(tx, { userId: user.id, sessionId: user.sessionId, action: "ACTIVE_VISIT_IDENTIFIED", entityType: "Visit", entityId: duplicate.id });
+          return { visit: duplicate, replayed: false, conflict: true };
+        }
         const appointment = input.appointmentId
           ? await tx.appointment.findFirst({
               where: {
@@ -241,11 +281,15 @@ export async function POST(request: Request) {
           },
         });
         const directWalkIn = clinic === "Walk-in";
+        // Refill-only visits go straight to pharmacy; pharmacy sends them to a clinician if a refill is refused.
+        const refillOnly = clinic === REFILL_CLINIC;
         const visit = await tx.visit.create({
           data: {
             facilityId: user.facilityId,
             patientId: patient.id,
             appointmentId: appointment?.id,
+            checkInKey: idempotencyKey,
+            checkInFingerprint: idempotencyKey ? fingerprint : undefined,
             visitNumber: operationalReference(
               facility.code,
               "V",
@@ -255,11 +299,11 @@ export async function POST(request: Request) {
             clinic,
             visitType: appointment ? "APPOINTMENT" : input.visitType,
             priority: input.priority,
-            status: directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",
+            status: refillOnly ? "AWAITING_PHARMACY" : directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",
             reason: "Clinical complaint deferred to private consultation",
             queues: {
               create: {
-                servicePoint: directWalkIn ? "CONSULTATION" : "TRIAGE",
+                servicePoint: refillOnly ? "PHARMACY" : directWalkIn ? "CONSULTATION" : "TRIAGE",
                 priority: input.priority,
                 status: "WAITING",
               },
@@ -311,11 +355,15 @@ export async function POST(request: Request) {
         });
         await appendAudit(tx, {
           userId: user.id,
+          sessionId: user.sessionId,
           action: "VISIT_CREATED",
           entityType: "Visit",
           entityId: visit.id,
           afterHash: `${visit.visitNumber}:${visit.status}`,
         });
+        const coverage = input.coverage
+          ? await recordVisitCoverage(tx, user, { id: visit.id, patientId: patient.id }, input.coverage)
+          : null;
         if (ancDecision?.admitted)
           await appendAudit(tx, {
             userId: user.id,
@@ -335,11 +383,22 @@ export async function POST(request: Request) {
             afterHash: visit.visitNumber,
           });
         }
-        return visit;
+        const { checkInKey: _key, checkInFingerprint: _fingerprint, ...createdVisit } = visit;
+        return { visit: coverage ? { ...createdVisit, coverage } : createdVisit, replayed: false, conflict: false };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
-    return NextResponse.json({ visit: result }, { status: 201 });
+    // Re-run the whole transaction after concurrency conflicts. Creation, invoice,
+    // queue entry, appointment update and audit all commit or roll back together.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await checkIn();
+        if (result.conflict) return privateJson({ error: "Patient already has an active visit", visit: result.visit, details: { activeVisit: result.visit } }, { status: 409 });
+        return privateJson({ visit: result.visit }, { status: result.replayed ? 200 : 201, headers: { "Idempotency-Replayed": String(result.replayed) } });
+      } catch (error) {
+        if (attempt >= 2 || !["P2034", "P2002"].includes((error as { code?: string }).code || "")) throw error;
+      }
+    }
   } catch (error) {
     return apiError(error);
   }

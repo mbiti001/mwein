@@ -1,5 +1,6 @@
 "use client";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { RecordFields } from "./RecordFields";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   allowedClaimStatuses,
   type ClaimStatus,
@@ -8,11 +9,17 @@ import { jsonRequest } from "@/lib/client-http";
 import { Button } from "./ui/Button";
 import CashierShiftPanel from "@/components/CashierShiftPanel";
 import { FacilityLetterhead } from "@/components/FacilityBrand";
+import VisitCoveragePanel, { type VisitCoverageView } from "@/components/VisitCoveragePanel";
+import PayerRegisterPanel from "@/components/PayerRegisterPanel";
 type Visit = {
+  /** Present for cash, non-emergency visits: what must be paid before laboratory or pharmacy service. */
+  prepayment?: { dueBeforeService: number; medicineAdvance: number };
+  queues?: { servicePoint: string; status: string }[];
   id: string;
   visitNumber: string;
   status: string;
   priority: string;
+  clinicallyClosedAt?: string | null;
   facility?: { name: string; code: string };
   patient: { fullName: string; patientNumber: string };
   invoice?: {
@@ -123,10 +130,15 @@ export default function BillingWorkstation({
   initialVisitId?: string | null;
   onInitialVisitOpened?: () => void;
 }) {
-  const queue = useMemo(() => visits.filter((v) => v.invoice && ["AWAITING_PAYMENT", "DISCHARGED", "REFERRED"].includes(v.status)), [visits]);
+  // End-of-visit billing, plus cash patients sent to pay before laboratory or pharmacy service.
+  const queue = useMemo(() => visits.filter((v) => v.invoice && (["AWAITING_PAYMENT", "DISCHARGED", "REFERRED"].includes(v.status)
+    || (v.prepayment?.dueBeforeService ?? 0) > 0.004
+    || (v.queues ?? []).some(entry => entry.servicePoint === "BILLING" && ["WAITING", "CALLED", "IN_PROGRESS"].includes(entry.status)))), [visits]);
   const [active, setActive] = useState<Visit | null>(null);
+  useEffect(() => { setActive(current => current ? visits.find(visit => visit.id === current.id) || null : null); }, [visits]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const completionInFlight = useRef(false);
   const paymentInFlight = useRef(false);
   const paymentAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const [lastReceipt, setLastReceipt] = useState("");
@@ -145,7 +157,9 @@ export default function BillingWorkstation({
     contract: { phase: string; activationReady: boolean; draftVersion: string };
   } | null>(null);
   const shaReady = Boolean(shaReadiness?.ready);
-  useEffect(() => { void jsonRequest<{ ready: boolean; contract: { phase: string; activationReady: boolean; draftVersion: string } }>("/api/integrations/sha/readiness", undefined, "SHA readiness could not be checked").then(setShaReadiness).catch(() => setShaReadiness(null)); }, []);
+  // Only staff who may prepare claims can read SHA readiness; others would only get a refused request.
+  const canPrepareClaims = permissions.includes("claims.write");
+  useEffect(() => { if (!canPrepareClaims) return; void jsonRequest<{ ready: boolean; contract: { phase: string; activationReady: boolean; draftVersion: string } }>("/api/integrations/sha/readiness", undefined, "SHA readiness could not be checked").then(setShaReadiness).catch(() => setShaReadiness(null)); }, [canPrepareClaims]);
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
   const emergencyNotifications = useMemo(() => {
@@ -178,8 +192,18 @@ export default function BillingWorkstation({
     invoice?.payments
       .filter((p) => p.status === "CONFIRMED")
       .reduce((s, p) => s + Number(p.amount), 0) || 0;
-  const claimed = invoice?.claims.filter(c => ["DRAFT", "SUBMITTED", "APPROVED", "PAID"].includes(c.status)).reduce((sum, c) => sum + Number(c.amount), 0) || 0;
+  const claimed = invoice?.claims.filter(c => ["SUBMITTED", "APPROVED", "PAID"].includes(c.status)).reduce((sum, c) => sum + Number(c.amount), 0) || 0;
   const balance = Math.max(0, total - paid - claimed);
+  // Payer cover for the open visit. With cover, only the decided patient share is collectible.
+  const [coverageView, setCoverageView] = useState<VisitCoverageView | null>(null);
+  const onCoverageLoaded = useCallback((view: VisitCoverageView | null) => setCoverageView(view), []);
+  useEffect(() => setCoverageView(null), [active?.id]);
+  const activeCoverage = coverageView?.visitId === active?.id ? coverageView?.coverage ?? null : null;
+  const prepayment = !activeCoverage ? active?.prepayment : undefined;
+  const credit = Math.max(0, paid - total - (prepayment?.medicineAdvance ?? 0));
+  const patientDue = activeCoverage && coverageView?.split ? coverageView.split.patientBalance : Math.round(Math.max(0, total + (prepayment?.medicineAdvance ?? 0) - paid - claimed) * 100) / 100;
+  const splitItem = (id: string) => coverageView?.split?.items.find(item => item.id === id);
+  useEffect(() => { if (activeCoverage) { setClaimPayer(activeCoverage.payer.type); if (activeCoverage.shaFund) setShaFund(activeCoverage.shaFund); } }, [activeCoverage]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!invoice || !active || busy || paymentInFlight.current) return;
@@ -194,7 +218,7 @@ export default function BillingWorkstation({
       const data = await jsonRequest<any>(`/api/invoices/${invoice.id}/payments`, {
         method: "POST", body: JSON.stringify({ ...input, idempotencyKey: paymentAttempt.current.key }),
       }, "Payment could not be recorded");
-      setLastReceipt(data.payment.receipt?.receiptNumber || "");
+      setLastReceipt(`Payment recorded · Receipt ${data.payment.receipt?.receiptNumber || "Not recorded"}`);
       setReceiptView({ visit: active, payment: data.payment });
       paymentAttempt.current = null;
       try { await onUpdated(); }
@@ -272,15 +296,16 @@ export default function BillingWorkstation({
     }
   }
   async function completeVisit() {
-    if (!active) return;
+    if (!active || completionInFlight.current) return;
+    completionInFlight.current = true;
     setBusy(true); setError("");
     try {
       await jsonRequest(`/api/visits/${active.id}/complete`, { method: "POST" }, "Visit could not be completed");
       setLastReceipt(`${active.visitNumber} completed and removed from active patient flow.`);
       setActive(null);
-      await onUpdated();
+      try { await onUpdated(); } catch { setError("Visit completion is saved. The worklist could not refresh; reload it before continuing."); }
     } catch (reason) { setError((reason as Error).message); }
-    finally { setBusy(false); }
+    finally { completionInFlight.current = false; setBusy(false); }
   }
   async function updateClaim(
     event: FormEvent<HTMLFormElement>,
@@ -340,27 +365,12 @@ export default function BillingWorkstation({
             reference={p.receipt.receiptNumber}
             badge={<strong className="signedStatus">PAID</strong>}
           />
-          <section className="summaryIdentity">
-            <div>
-              <small>Received from</small>
-              <strong>{v.patient.fullName}</strong>
-              <span>{v.patient.patientNumber}</span>
-            </div>
-            <div>
-              <small>Invoice</small>
-              <strong>{v.invoice!.invoiceNumber}</strong>
-              <span>{v.visitNumber}</span>
-            </div>
-            <div>
-              <small>Payment method</small>
-              <strong>{p.method}</strong>
-              <span>{p.externalReference || "—"}</span>
-            </div>
-            <div>
-              <small>Date</small>
-              <strong>{new Date(p.receivedAt).toLocaleString()}</strong>
-            </div>
-          </section>
+          <RecordFields fields={[
+            { label: "Received from", value: v.patient.fullName }, { label: "Patient number", value: v.patient.patientNumber },
+            { label: "Invoice", value: v.invoice!.invoiceNumber }, { label: "Visit", value: v.visitNumber },
+            { label: "Payment method", value: p.method }, { label: "External reference", value: p.externalReference },
+            { label: "Date", value: new Date(p.receivedAt).toLocaleString() },
+          ]} />
           <div className="receiptAmount">
             <small>Amount received</small>
             <strong>{money(Number(p.amount), v.invoice!.currency)}</strong>
@@ -385,12 +395,15 @@ export default function BillingWorkstation({
             </p>
           </div>
         </header>
+        {error && <div className="alert" role="alert">{error}</div>}
+        {visits.some(visit => visit.clinicallyClosedAt && !visit.invoice) && <section className="card"><h2>Billing review needed · no invoice</h2><p>These clinically discharged visits remain open for administrative review. Ask the billing administrator to resolve the missing invoice before completion.</p>{visits.filter(visit => visit.clinicallyClosedAt && !visit.invoice).map(visit => <p key={visit.id}>{visit.patient.fullName} · {visit.visitNumber}</p>)}</section>}
         {lastReceipt && (
           <div className="alert success" role="status">
-            Payment recorded · Receipt {lastReceipt}
+            {lastReceipt}
           </div>
         )}
         {permissions.includes("billing.write") && <CashierShiftPanel permissions={permissions} />}
+        {permissions.includes("payers.manage") && <PayerRegisterPanel />}
         {emergencyNotifications.length > 0 && <section className="card"><div className="cardHead"><div><h2>SHA emergency notifications</h2><p>Draft Part B3 requires emergency care to proceed without delay and notification to SHA within 24 hours.</p></div><strong>{emergencyNotifications.length}</strong></div><div className="queue">{emergencyNotifications.map(action => <button className={`row ${action.deadline.state === "OVERDUE" ? "urgent" : "priority"}`} type="button" onClick={() => setActive(action.visit)} key={action.claimNumber}><span className="dot"/><div><strong>{action.visit.patient.fullName} · {action.claimNumber}</strong><small>{action.deadline.text}</small></div><b>Open claim</b></button>)}</div></section>}
         <section className="card">
           <label className="listSearch">Find a visit<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Patient, patient number, visit or invoice" /></label>
@@ -505,6 +518,17 @@ export default function BillingWorkstation({
             Patient pays <strong>{money(balance, invoice.currency)}</strong>
           </span>
         </div>
+        {prepayment && prepayment.dueBeforeService > 0.004 && (
+          <p className="alert prepaymentDue" role="status">
+            <strong>Pay before service: {money(prepayment.dueBeforeService, invoice.currency)}</strong> Cash patients pay for consultation, laboratory tests and medicines before the laboratory or pharmacy serves them.
+            {prepayment.medicineAdvance > 0.004 && <> Includes {money(prepayment.medicineAdvance, invoice.currency)} for prescribed medicines not yet supplied; pharmacy charges each supply against it.</>}
+          </p>
+        )}
+        {credit > 0.004 && (
+          <p className="alert" role="status">
+            <strong>Credit due to patient: {money(credit, invoice.currency)}</strong> More was paid than was supplied. Refund by reversing the receipt and recording the correct amount.
+          </p>
+        )}
         {invoice.payments.length > 0 && (
           <div className="paymentHistory">
             <h3>Payments and receipts</h3>
@@ -519,7 +543,7 @@ export default function BillingWorkstation({
                   {p.receipt?.receiptNumber} · {p.status}
                 </strong>
                 {permissions.includes("billing.reverse") && p.status === "CONFIRMED" && (
-                  <span className="reversalControl">
+                  <span className="reversalControl noPrint">
                     <input
                       aria-label={`Reversal reason ${p.receipt?.receiptNumber}`}
                       placeholder="Reason to reverse"
@@ -547,7 +571,8 @@ export default function BillingWorkstation({
           </div>
         )}
       </section>
-      {permissions.includes("billing.write") && balance <= 0.001 && <section className="card noPrint visitClosure"><div><h2>Finish this visit</h2><p>Completion removes the patient from active queues. The system will stop and explain what remains if consultation, orders or financial cover are incomplete.</p></div><Button variant="primary" type="button" disabled={busy} onClick={() => void completeVisit()}>{busy ? "Checking…" : "Complete visit"}</Button></section>}
+      {(permissions.includes("billing.read") || permissions.includes("billing.write")) && <VisitCoveragePanel key={active.id} visitId={active.id} invoiceId={invoice.id} lines={invoice.items} currency={invoice.currency} canWrite={permissions.includes("billing.write")} onLoaded={onCoverageLoaded} />}
+      {permissions.includes("billing.write") && balance <= 0.001 && <section className="card noPrint visitClosure"><div><h2>Finish this visit</h2><p>Completion removes the patient from active queues. The system checks clinical closure, orders and financial cover before completing the visit.</p></div>{!active.clinicallyClosedAt && <p role="status">Awaiting clinician discharge and follow-up plan. Payment is recorded independently.</p>}<Button variant="primary" type="button" disabled={busy || !active.clinicallyClosedAt} onClick={() => void completeVisit()}>{busy ? "Checking…" : "Complete visit"}</Button></section>}
       {permissions.includes("billing.write") && <form className="card dataForm noPrint" onSubmit={submit}>
         <div className="wide">
           <h2>Receive payment</h2>
@@ -569,8 +594,9 @@ export default function BillingWorkstation({
             type="number"
             min="0.01"
             step="0.01"
-            max={balance}
-            defaultValue={balance.toFixed(2)}
+            max={patientDue}
+            defaultValue={patientDue.toFixed(2)}
+            key={patientDue.toFixed(2)}
             required
           />
         </label>
@@ -586,7 +612,7 @@ export default function BillingWorkstation({
             A fully paid visit closes only after consultation is signed and all
             orders are resolved.
           </span>
-          <Button type="submit" pending={busy} pendingLabel="Recording…" disabled={balance <= 0}>
+          <Button type="submit" pending={busy} pendingLabel="Recording…" disabled={patientDue <= 0}>
             Record payment & issue receipt
           </Button>
         </div>
@@ -601,14 +627,15 @@ export default function BillingWorkstation({
         </div>
         <label>
           Payer *
-          <select name="payer" value={claimPayer} onChange={event => setClaimPayer(event.target.value)}>
+          <select name="payer" value={claimPayer} onChange={event => setClaimPayer(event.target.value)} disabled={Boolean(activeCoverage)}>
             <option value="SHA">SHA</option>
             <option value="PRIVATE_INSURER">Private insurer</option>
             <option value="EMPLOYER">Employer</option>
           </select>
         </label>
         <label>
-          Member / policy number *<input name="memberNumber" required />
+          Member / policy number *<input name="memberNumber" required key={activeCoverage?.id || "manual"} defaultValue={activeCoverage?.memberNumber || ""} readOnly={Boolean(activeCoverage)} />
+          {activeCoverage && <input type="hidden" name="payer" value={activeCoverage.payer.type} />}
         </label>
         {claimPayer === "SHA" && <>
           <label>
@@ -622,7 +649,7 @@ export default function BillingWorkstation({
           </label>
           <label>
             Eligibility verification reference
-            <input name="shaEligibilityReference" placeholder="Pending until SHA verification is available" />
+            <input name="shaEligibilityReference" placeholder="Pending until SHA verification is available" key={activeCoverage?.id || "manual"} defaultValue={activeCoverage?.eligibilityReference || ""} />
           </label>
           <label>
             Referral / access-exception reference
@@ -655,7 +682,7 @@ export default function BillingWorkstation({
             </label>
           </>}
         </>}
-        <fieldset className="wide coverageItems"><legend>Services covered by this insurer *</legend><p>Untick anything the insurer does not cover. Unticked lines remain on the facility invoice and become payable by the patient.</p>{invoice.items.map(item => { const allocated = invoice.claims.some(c => ["DRAFT", "SUBMITTED", "APPROVED", "PAID"].includes(c.status) && c.lines?.some(line => line.invoiceItemId === item.id)); return <label key={item.id}><input type="checkbox" name="coveredItemIds" value={item.id} defaultChecked={!allocated} disabled={allocated}/><span><strong>{item.description}</strong><small>{money(Number(item.quantity) * Number(item.unitPrice), invoice.currency)}{allocated ? " · already allocated" : ""}</small></span></label>; })}</fieldset>
+        <fieldset className="wide coverageItems"><legend>Services covered by this insurer *</legend><p>{activeCoverage ? "Only the payer share recorded in the payment arrangement is claimed. Lines without a split, or paid fully by the patient, cannot be claimed." : "Untick anything the insurer does not cover. Unticked lines remain on the facility invoice and become payable by the patient."}</p>{invoice.items.map(item => { const allocated = invoice.claims.some(c => ["DRAFT", "SUBMITTED", "APPROVED", "PAID"].includes(c.status) && c.lines?.some(line => line.invoiceItemId === item.id)); const split = activeCoverage ? splitItem(item.id) : undefined; const blocked = Boolean(activeCoverage) && (!split?.decided || (split?.payerShare ?? 0) <= 0); return <label key={`${item.id}:${split?.payerShare ?? "manual"}`}><input type="checkbox" name="coveredItemIds" value={item.id} defaultChecked={!allocated && !blocked} disabled={allocated || blocked}/><span><strong>{item.description}</strong><small>{activeCoverage && split?.decided ? `Payer ${money(split.payerShare, invoice.currency)} · Patient ${money(split.patientShare, invoice.currency)}` : money(Number(item.quantity) * Number(item.unitPrice), invoice.currency)}{allocated ? " · already allocated" : activeCoverage && !split?.decided ? " · split not recorded" : ""}</small></span></label>; })}</fieldset>
         <label>
           Claim note
           <input name="claimNotes" />

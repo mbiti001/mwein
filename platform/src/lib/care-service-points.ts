@@ -327,6 +327,7 @@ export const careClinicNames = [
   "Cancer care",
   "Sickle-cell care",
   "Walk-in",
+  "Medicine refill",
   "HTN",
   "Paediatrics",
   "Emergency",

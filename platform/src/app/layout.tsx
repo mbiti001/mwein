@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import BuildStamp from "@/components/BuildStamp";
+import { releaseIdentity } from "@/lib/release";
 import "./styles.css";
 import "./triage.css";
 import "./privacy.css";
@@ -17,6 +19,16 @@ import "./modern.css";
 import "./mfa.css";
 import "./branding.css";
 import "./actions.css";
+import "./worklists.css";
+import "./theme.css";
+import "./allergies.css";
+import "./build-stamp.css";
+import "./measured-vitals.css";
+import "./registration.css";
+import "./record-layout.css";
+import "./public-entry.css";
+import "./workflow-refinements.css";
+import "./encounter-workspace.css";
 
 export const metadata: Metadata = {
   title: "Mwein HMIS · Connected outpatient care",
@@ -29,7 +41,7 @@ export default async function RootLayout({
   await connection();
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>{children}<BuildStamp release={releaseIdentity()} /></body>
     </html>
   );
 }

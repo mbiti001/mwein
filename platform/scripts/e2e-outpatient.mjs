@@ -1,15 +1,25 @@
 import { verifyMandatoryMfa } from "./e2e-mfa-enforcement.mjs";
+import { verifyCancellationTransaction } from "./e2e-cancellation-transaction.mjs";
+import { verifyFinancialAbort } from "./e2e-financial-abort.mjs";
+import { verifyAssessmentLifecycle } from "./e2e-assessment-lifecycle.mjs";
+import { verifyAssessmentRevision } from "./e2e-assessment-revision.mjs";
+import { verifyAssessmentHistory } from "./e2e-assessment-history.mjs";
+import { verifyAssessmentCapture } from "./e2e-assessment-capture.mjs";
+import { verifyAssessmentHistoryDisclosure } from "./e2e-assessment-history-disclosure.mjs";
 import { verifyPrivacy } from "./e2e-privacy.mjs";
+import { verifySupplyDocuments } from "./e2e-supply-documents.mjs";
+import { verifyDocumentNumbering } from "./e2e-document-numbering.mjs";
 import { createHmac, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
-import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import { createE2eDatabase } from "./e2e-database.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const nextCli = path.join(root, "node_modules/next/dist/bin/next");
+const prismaCli = path.join(root, "node_modules/prisma/build/index.js");
 const adminPassword = "Mwein-E2E-Password-2026!";
 const authSecret = "mwein-e2e-auth-secret-at-least-thirty-two-characters";
 const childProcesses = new Set();
@@ -146,36 +156,34 @@ async function authenticate(facilityCode, email) {
   return { ...result, cookie };
 }
 
-const pg = new PGlite();
-await pg.waitReady;
+let pg;
+let databaseBackend;
 const configuredDbPort = Number(process.env.E2E_DB_PORT || 0);
 const configuredAppPort = Number(process.env.E2E_APP_PORT || 0);
 const dbPort = configuredDbPort > 0 ? configuredDbPort : await availablePort();
 const appPort = configuredAppPort > 0 ? configuredAppPort : await availablePort();
-const socketServer = new PGLiteSocketServer({
-  db: pg,
-  host: "127.0.0.1",
-  port: dbPort,
-  maxConnections: 20,
-});
+
 let nextProcess;
+let nextOutput = "";
 
 try {
-  await socketServer.start();
-  const baseDatabaseUrl = `postgresql://postgres:postgres@127.0.0.1:${dbPort}/postgres?sslmode=disable&connection_limit=1`;
-  const applicationDatabaseUrl = `${baseDatabaseUrl}&pgbouncer=true`;
+  databaseBackend = await createE2eDatabase({ pglitePort: dbPort });
+  pg = databaseBackend.pg;
+  console.log(`E2E test database: ${databaseBackend.kind}`);
+  const baseDatabaseUrl = databaseBackend.databaseUrl;
+  const applicationDatabaseUrl = databaseBackend.applicationDatabaseUrl;
   const commonEnvironment = {
     DATABASE_URL: baseDatabaseUrl,
     BOOTSTRAP_ADMIN_PASSWORD: adminPassword,
     AUTH_SECRET: authSecret,
   };
 
-  await run("./node_modules/.bin/prisma", ["migrate", "deploy"], commonEnvironment);
+  await run(process.execPath, [prismaCli, "migrate", "deploy"], commonEnvironment);
   steps.push("deploy all Prisma migrations");
   await run(process.execPath, ["scripts/bootstrap.mjs"], commonEnvironment);
   steps.push("bootstrap facility, roles, administrator and catalogue");
 
-  const facility = (await pg.query(`SELECT "id" FROM "Facility" WHERE "code" = 'MMS'`)).rows[0];
+  const facility = (await pg.query(`SELECT "id", "code" FROM "Facility" WHERE "code" = 'MMS'`)).rows[0];
   const admin = (await pg.query(`SELECT "id", "passwordHash" FROM "User" WHERE "facilityId" = $1 AND "email" = 'admin@mwein.local'`, [facility.id])).rows[0];
   const otherFacilityId = randomUUID();
   const receptionUserId = randomUUID();
@@ -184,6 +192,9 @@ try {
   const temporaryUserId = randomUUID();
   const systemOnlyUserId = randomUUID();
   await pg.query(`INSERT INTO "Facility" ("id", "code", "name", "updatedAt") VALUES ($1, 'OTHER', 'Other Test Facility', CURRENT_TIMESTAMP)`, [otherFacilityId]);
+  const otherDiagnosticReviewerId = randomUUID();
+  await pg.query(`INSERT INTO "User" ("id", "facilityId", "email", "displayName", "passwordHash", "mustChangePassword", "updatedAt") VALUES ($1, $2, 'diagnostic.other@example.test', 'Synthetic other-facility clinician', $3, false, CURRENT_TIMESTAMP)`, [otherDiagnosticReviewerId, otherFacilityId, admin.passwordHash]);
+  await pg.query(`INSERT INTO "UserRole" ("userId", "roleId") SELECT $1, "id" FROM "Role" WHERE "code" = 'CLINICIAN'`, [otherDiagnosticReviewerId]);
   await pg.query(
     `INSERT INTO "User" ("id", "facilityId", "email", "displayName", "passwordHash", "mustChangePassword", "updatedAt") VALUES
       ($1, $2, 'shared.user@example.test', 'MMS reception', $3, false, CURRENT_TIMESTAMP),
@@ -239,6 +250,9 @@ try {
      ON CONFLICT DO NOTHING`,
     [admin.id],
   );
+  const otherPrivacyUserId = randomUUID();
+  await pg.query(`INSERT INTO "User" ("id", "facilityId", "email", "displayName", "passwordHash", "mustChangePassword", "updatedAt") VALUES ($1, $2, 'privacy@example.test', 'Other facility privacy officer', $3, false, CURRENT_TIMESTAMP)`, [otherPrivacyUserId, otherFacilityId, admin.passwordHash]);
+  await pg.query(`INSERT INTO "UserRole" ("userId", "roleId") SELECT $1, "id" FROM "Role" WHERE "code" = 'DATA_PROTECTION_OFFICER'`, [otherPrivacyUserId]);
   steps.push("seed duplicate-email tenants and least-privilege roles");
   const medicine = (
     await pg.query(
@@ -270,7 +284,7 @@ try {
 
   origin = `http://127.0.0.1:${appPort}`;
   const productionServer = process.env.E2E_PRODUCTION === "1";
-  nextProcess = spawn("./node_modules/.bin/next", [productionServer ? "start" : "dev", ...(productionServer ? [] : ["--webpack"]), "--hostname", "127.0.0.1", "-p", String(appPort)], {
+  nextProcess = spawn(process.execPath, [nextCli, productionServer ? "start" : "dev", ...(productionServer ? [] : ["--webpack"]), "--hostname", "127.0.0.1", "-p", String(appPort)], {
     cwd: root,
     env: {
       ...process.env,
@@ -284,7 +298,6 @@ try {
   });
   childProcesses.add(nextProcess);
   console.log("E2E: waiting for application health (60-second deadline)");
-  let nextOutput = "";
   nextProcess.stdout.on("data", (chunk) => (nextOutput += chunk));
   nextProcess.stderr.on("data", (chunk) => (nextOutput += chunk));
   await waitForServer(origin, nextProcess).catch((error) => {
@@ -408,7 +421,7 @@ try {
   const historyIdentity = await api("read identity correction history", `/api/patients/${unknownId}/identity-reconciliation`);
   assert(historyIdentity.body.history[0].reversedAt && !historyIdentity.body.history[0].reversible, "Reversal history was not retained");
 
-  await verifyPrivacy({ api, requestWithCookie, authenticate, patient, assert, steps, origin });
+  await verifyPrivacy({ api, requestWithCookie, authenticate, patient, assert, steps, origin, pg });
   const retiredRights = await requestWithCookie("/api/admin/patient-rights", sessionCookie);
   const deniedRights = await requestWithCookie("/api/admin/patient-rights", systemOnlyLogin.cookie);
   const disabledExchange = await requestWithCookie("/api/admin/exchange", sessionCookie, { method: "POST", body: JSON.stringify({ action: "SEND", id: randomUUID() }) });
@@ -423,13 +436,15 @@ try {
   });
   assert(Number(shaCancellationVisit.body.visit.invoice.items[0].unitPrice) === 650 && shaCancellationVisit.body.visit.invoice.items[0].priceVersionId, "Check-in did not use the clinic tariff and price version");
   await pg.query(`UPDATE "CatalogPriceVersion" SET "unitPrice" = 500 WHERE "catalogItemId" IN (SELECT "id" FROM "CatalogItem" WHERE "facilityId" = $1 AND "code" = 'CONSULT-OUTPATIENT')`, [facility.id]);
-  await api("cancel visit after documented SHA benefit check", `/api/visits/${shaCancellationVisit.body.visit.id}/cancel`, {
+  await verifyCancellationTransaction({ pg, visitId: shaCancellationVisit.body.visit.id, actorId: admin.id, facilityId: facility.id, assert, steps,
+    request: () => requestWithCookie(`/api/visits/${shaCancellationVisit.body.visit.id}/cancel`, sessionCookie, {
     method: "POST",
     body: JSON.stringify({
       reasonCode: "SHA_BENEFIT_OR_ELIGIBILITY",
       shaOutcome: "BENEFIT_NOT_COVERED",
       shaEligibilityReference: "SHA-ELIG-E2E-0001",
       details: "Routine service was not available under the verified benefit; patient advised on alternatives.",
+    }),
     }),
   });
   const cancelledState = (await pg.query(
@@ -446,7 +461,7 @@ try {
   assert(cancelledState.cancelledQueues === 1, "Cancellation left an active queue entry");
   const closedConsultation = await requestWithCookie(`/api/visits/${shaCancellationVisit.body.visit.id}/consultation`, sessionCookie, {
     method: "POST",
-    body: JSON.stringify({ action: "SAVE_NOTES", data: { chiefComplaint: "Stale screen", historyPresentingIllness: "Attempt after cancellation", generalExamination: "Not performed", disposition: "OUTPATIENT" } }),
+    body: JSON.stringify({ action: "SAVE_NOTES", expectedRevision: null, data: { chiefComplaint: "Stale screen", historyPresentingIllness: "Attempt after cancellation", generalExamination: "Not performed", disposition: "OUTPATIENT" } }),
   });
   assert(closedConsultation.response.status === 409, "A cancelled visit accepted consultation changes");
 
@@ -534,7 +549,7 @@ try {
   const missingSafeguarding = await requestWithCookie("/api/service-points", sessionCookie, {
     method: "POST",
     body: JSON.stringify({
-      action: "SAVE_ASSESSMENT",
+      action: "SAVE_ASSESSMENT", expectedRevision: null,
       visitId: adolescentAnc.body.visit.id,
       servicePoint: "ANC",
       templateVersion: "KE-ANC-2026.4",
@@ -547,7 +562,7 @@ try {
   const implausibleObstetricHistory = await requestWithCookie("/api/service-points", sessionCookie, {
     method: "POST",
     body: JSON.stringify({
-      action: "SAVE_ASSESSMENT",
+      action: "SAVE_ASSESSMENT", expectedRevision: null,
       visitId: adolescentAnc.body.visit.id,
       servicePoint: "ANC",
       templateVersion: "KE-ANC-2026.4",
@@ -560,7 +575,7 @@ try {
   const adolescentAssessment = await api("canonicalize structured ANC dating from LNMP", "/api/service-points", {
     method: "POST",
     body: JSON.stringify({
-      action: "SAVE_ASSESSMENT",
+      action: "SAVE_ASSESSMENT", expectedRevision: null,
       visitId: adolescentAnc.body.visit.id,
       servicePoint: "ANC",
       templateVersion: "KE-ANC-2026.4",
@@ -579,6 +594,11 @@ try {
   });
 
   const appointmentTime = new Date(Date.now() + 7 * 86400000);
+  await verifyAssessmentLifecycle({ pg, api, request: (path, options) => requestWithCookie(path, sessionCookie, options), authenticate, requestWithCookie, relatedPatientId: patient.id, assert, steps });
+  await verifyAssessmentRevision({ pg, databaseKind: databaseBackend.kind, api, request: (path, options) => requestWithCookie(path, sessionCookie, options), assert, steps });
+  await verifyAssessmentHistory({ pg, api, request: (path, options) => requestWithCookie(path, sessionCookie, options), authenticate, requestWithCookie, assert, steps });
+  const capturedAssessment = await verifyAssessmentCapture({ pg, api, request: (path, options) => requestWithCookie(path, sessionCookie, options), assert, steps });
+  await verifyAssessmentHistoryDisclosure({ pg, request: (path, options) => requestWithCookie(path, sessionCookie, options), authenticate, requestWithCookie, assert, steps, ...capturedAssessment });
   appointmentTime.setUTCHours(7, 0, 0, 0);
   const appointmentResult = await api("book follow-up appointment", "/api/appointments", { method: "POST", body: JSON.stringify({ patientId: patient.id, scheduledAt: appointmentTime.toISOString(), clinic: "Outpatient", notes: "E2E follow-up" }) });
   const appointmentId = appointmentResult.body.appointment.id;
@@ -597,6 +617,10 @@ try {
   await api("reschedule follow-up appointment", `/api/appointments/${appointmentId}/status`, { method: "PATCH", body: JSON.stringify({ action: "RESCHEDULE", scheduledAt: rescheduledTime.toISOString(), reason: "Patient requested a different clinic day" }) });
   const appointments = await api("verify appointment reminder history", "/api/appointments?scope=all");
   assert(appointments.body.appointments.some(item => item.id === appointmentId && item.reminderDeliveries.length === 1), "Reminder delivery history was not retained after rescheduling");
+  const prematureNoShow = await requestWithCookie(`/api/appointments/${appointmentId}/status`, sessionCookie, { method: "PATCH", body: JSON.stringify({ status: "NO_SHOW" }) });
+  assert(prematureNoShow.response.status === 422, "A future appointment was marked missed");
+  await pg.query(`UPDATE "Appointment" SET "scheduledAt" = CURRENT_TIMESTAMP - INTERVAL '1 day' WHERE id = $1`, [appointmentId]);
+  steps.push("reject premature no-show before simulating a missed appointment");
   await api("mark missed follow-up appointment", `/api/appointments/${appointmentId}/status`, { method: "PATCH", body: JSON.stringify({ status: "NO_SHOW" }) });
 
   const visitResult = await api("open outpatient visit", "/api/visits", {
@@ -639,10 +663,10 @@ try {
   const calledQueue = await api("call next consultation by priority", "/api/queues", { method: "POST", body: JSON.stringify({ action: "CALL_NEXT", servicePoint: "CONSULTATION" }) });
   await api("start called consultation", "/api/queues", { method: "POST", body: JSON.stringify({ action: "START", queueEntryId: calledQueue.body.entry.id }) });
 
-  await api("save consultation notes", `/api/visits/${visit.id}/consultation`, {
+  const savedConsultation = await api("save consultation notes", `/api/visits/${visit.id}/consultation`, {
     method: "POST",
     body: JSON.stringify({
-      action: "SAVE_NOTES",
+      action: "SAVE_NOTES", expectedRevision: null,
       data: {
         chiefComplaint: "Headache and fatigue",
         complaints: [
@@ -658,6 +682,7 @@ try {
         generalExamination: "Well appearing and clinically stable.",
         systemicExamination: "Neurological examination grossly normal.",
         plan: "Supportive care, safety-net advice and referral record.",
+        followUpDate: new Date(Date.now() + 7 * 86400000).toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }),
         disposition: "OUTPATIENT",
       },
     }),
@@ -666,7 +691,7 @@ try {
   await api("record primary ICD-11 diagnosis", `/api/visits/${visit.id}/consultation`, {
     method: "POST",
     body: JSON.stringify({
-      action: "SAVE_DIAGNOSIS",
+      action: "SAVE_DIAGNOSIS", expectedRevision: savedConsultation.body.draftRevision,
       data: {
         code: "MG30.0",
         title: "Acute headache",
@@ -703,7 +728,7 @@ try {
     body: JSON.stringify({ status: "SENT" }),
   });
 
-  await api("submit prescription", `/api/visits/${visit.id}/consultation`, {
+  const submittedPrescription = await api("submit prescription", `/api/visits/${visit.id}/consultation`, {
     method: "POST",
     body: JSON.stringify({
       action: "SAVE_PRESCRIPTION",
@@ -726,15 +751,21 @@ try {
             quantityConfirmed: true,
             instructions: "Take one tablet twice daily after food for five days.",
             doseTiming: "SCHEDULED",
+            refillsAllowed: 1,
           },
         ],
       },
     }),
   });
 
+  assert(submittedPrescription.body.warnings.some(warning => warning.startsWith("Allergy history has not been recorded")), "Prescribing for a patient without an allergy history did not prompt the prescriber");
+  steps.push("prompt the prescriber when the allergy history has never been taken");
+  const signSnapshot = await api("read consultation revision before signing", `/api/visits/${visit.id}/consultation`);
+  const signEncounter = signSnapshot.body.visit.encounters[0];
+  const signRevision = `${signEncounter.id}:${signEncounter.updatedAt}`;
   await api("sign consultation", `/api/visits/${visit.id}/consultation`, {
     method: "POST",
-    body: JSON.stringify({ action: "SIGN", data: { disposition: "OUTPATIENT" } }),
+    body: JSON.stringify({ action: "SIGN", expectedRevision: signRevision, data: { disposition: "OUTPATIENT" } }),
   });
 
   const problemResult = await api("record longitudinal patient problem", `/api/patients/${patient.id}/problems`, {
@@ -784,17 +815,72 @@ try {
   assert(dispensingPlan.body.available === 100, "Seeded stock was not available to dispense");
   assert(dispensingPlan.body.allocation?.[0]?.batchNumber === "E2E-PARA-001", "FEFO did not select the expected batch");
 
-  const dispensation = await api("dispense prescribed medicine", `/api/orders/${medicationOrder.id}/dispense`, {
+  // Owner rule: a cash patient pays before pharmacy supplies medicine (emergencies exempt).
+  const unpaidSupply = await requestWithCookie(`/api/orders/${medicationOrder.id}/dispense`, sessionCookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 4, counsellingCompleted: true, notes: "Attempt before payment." }) });
+  assert(unpaidSupply.response.status === 402 && /send the patient to the cashier/.test(unpaidSupply.body.reason || unpaidSupply.body.error), `Pharmacy supplied an unpaid cash prescription: ${unpaidSupply.response.status}`);
+  const cashierQueue = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [visit.id])).rows[0].count;
+  assert(cashierQueue === 1, "Submitting a cash prescription did not send the patient to the cashier");
+  steps.push("refuse unpaid cash medicine supply and route the patient to the cashier");
+  const cashierShift = await api("open cashier shift", "/api/billing/shifts", { method: "POST", body: JSON.stringify({ action: "OPEN", openingFloat: 1000 }) });
+
+  const paymentKey = randomUUID();
+  const paymentRequest = {
+    method: "POST",
+    body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
+  };
+  const payment = await verifyFinancialAbort({ pg, databaseKind: databaseBackend.kind, action: "PAYMENT_RECEIVED", facilityId: facility.id, actorId: admin.id, entityId: invoice.id, successStatus: 201, assert, steps,
+    request: () => requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, paymentRequest) });
+  const paymentReplay = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
+    method: "POST", body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
+  });
+  assert(paymentReplay.response.status === 200 && paymentReplay.body.payment.id === payment.body.payment.id, "Cash retry created a second receipt or failed to replay");
+  const paymentConflict = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
+    method: "POST", body: JSON.stringify({ method: "CASH", amount: 549, idempotencyKey: paymentKey }),
+  });
+  assert(paymentConflict.response.status === 409, "Payment replay key accepted changed details");
+  steps.push("verify payment replay and reject changed payment details");
+  assert(payment.body.visitCompleted === false, "Payment bypassed clinician discharge");
+  assert(payment.body.balance === 0, "Invoice retained a balance after full payment");
+  const releasedCashierQueue = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [visit.id])).rows[0].count;
+  assert(releasedCashierQueue === 0, "Advance payment did not return the patient from the cashier to pharmacy");
+  steps.push("collect cash for prescribed medicine before supply and return the patient to pharmacy");
+  const dispensingPath = `/api/orders/${medicationOrder.id}/dispense`;
+  const partialRequest = { action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 4, counsellingCompleted: true, notes: "Synthetic partial supply counselling recorded." };
+  const concurrentSupply = await Promise.all([1, 2].map(() => requestWithCookie(dispensingPath, sessionCookie, { method: "POST", body: JSON.stringify(partialRequest) })));
+  assert(concurrentSupply.every(item => item.response.status === 200), "Concurrent dispensing retries did not both confirm");
+  assert(concurrentSupply.filter(item => item.body.replayed).length === 1, "Concurrent supply was not replayed exactly once");
+  assert(concurrentSupply.every(item => item.body.remainingQuantity === 6), "Partial supply balance is incorrect");
+  const partialRows = (await pg.query(`SELECT "id" FROM "Dispensation" WHERE "idempotencyKey" = $1`, [partialRequest.idempotencyKey])).rows;
+  assert(partialRows.length === 1, "Concurrent retry created duplicate supply records");
+  const movementCount = (await pg.query(`SELECT COUNT(*)::int AS count FROM "StockMovement" WHERE "dispensationId" = $1`, [partialRows[0].id])).rows[0].count;
+  assert(movementCount === 1, "Concurrent retry deducted stock more than once");
+  const partialBilling = (await pg.query(`SELECT COUNT(*)::int AS count, SUM("quantity")::float AS quantity FROM "InvoiceItem" WHERE "orderId" = $1`, [medicationOrder.id])).rows[0];
+  assert(partialBilling.count === 1 && partialBilling.quantity === 4, "Concurrent partial supply billed more than once");
+  const changedSupply = await requestWithCookie(dispensingPath, sessionCookie, { method: "POST", body: JSON.stringify({ ...partialRequest, quantity: 3 }) });
+  assert(changedSupply.response.status === 409, "Changed dispensing payload reused an existing key");
+  const pharmacyStaff = await authenticate("MMS", "pharmacy@example.test");
+  const actorMismatch = await requestWithCookie(dispensingPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify(partialRequest) });
+  assert(actorMismatch.response.status === 409, "Another staff member confirmed the original supply key");
+  const deniedSupply = await requestWithCookie(dispensingPath, mmsReception.cookie, { method: "POST", body: JSON.stringify(partialRequest) });
+  assert(deniedSupply.response.status === 403, "Reception replayed a dispensing request");
+  const replayEvents = (await pg.query(`SELECT "action" FROM "AuditEvent" WHERE "entityType" = 'Dispensation' AND "entityId" = $1`, [partialRows[0].id])).rows;
+  assert(replayEvents.some(item => item.action === "DISPENSING_REQUEST_RECORDED") && replayEvents.some(item => item.action === "DISPENSING_REPLAY_CONFIRMED"), "Supply and replay receipts were not retained");
+  steps.push("verify concurrent partial-supply retries, actor-bound payloads and audit receipts");
+
+  const finalSupplyRequest = {
     method: "POST",
     body: JSON.stringify({
       action: "DISPENSE",
       idempotencyKey: randomUUID(),
-      quantity: 10,
+      quantity: 6,
       counsellingCompleted: true,
       notes: "Dose, route, duration and return precautions explained.",
     }),
-  });
+  };
+  const dispensation = await verifyFinancialAbort({ pg, databaseKind: databaseBackend.kind, action: "MEDICATION_DISPENSED", facilityId: facility.id, actorId: admin.id, entityId: medicationOrder.id, successStatus: 200, assert, steps,
+    request: () => requestWithCookie(dispensingPath, sessionCookie, finalSupplyRequest) });
   assert(dispensation.body.dispenseStatus === "DISPENSED", "Medicine was not fully dispensed");
+  assert(JSON.stringify(dispensation.body.refill) === JSON.stringify({ refillNumber: null, refillsAllowed: 1, remaining: 1 }), `Dispensing label refill state was wrong after the original supply (${JSON.stringify(dispensation.body.refill)})`);
 
   const forecast = await api("generate stock forecast and reorder worklist", "/api/inventory/forecast?days=90");
   assert(forecast.body.forecasts.some(item => item.code === "PARACETAMOL_500" && item.consumed === 10), "Stock forecast omitted recorded medicine consumption");
@@ -815,24 +901,6 @@ try {
   assert(shaPreflight.body.preflight.draftReady === true, "Complete SHA draft preparation was not ready to save");
   assert(shaPreflight.body.preflight.submissionReady === false && shaPreflight.body.preflight.externalHoldCount === 2, "Unsigned contract and unavailable gateway did not keep SHA submission on external hold");
 
-  const cashierShift = await api("open cashier shift", "/api/billing/shifts", { method: "POST", body: JSON.stringify({ action: "OPEN", openingFloat: 1000 }) });
-
-  const paymentKey = randomUUID();
-  const payment = await api("receive payment and close visit", `/api/invoices/${invoice.id}/payments`, {
-    method: "POST",
-    body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
-  });
-  const paymentReplay = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
-    method: "POST", body: JSON.stringify({ method: "CASH", amount: 550, idempotencyKey: paymentKey }),
-  });
-  assert(paymentReplay.response.status === 200 && paymentReplay.body.payment.id === payment.body.payment.id, "Cash retry created a second receipt or failed to replay");
-  const paymentConflict = await requestWithCookie(`/api/invoices/${invoice.id}/payments`, sessionCookie, {
-    method: "POST", body: JSON.stringify({ method: "CASH", amount: 549, idempotencyKey: paymentKey }),
-  });
-  assert(paymentConflict.response.status === 409, "Payment replay key accepted changed details");
-  steps.push("verify payment replay and reject changed payment details");
-  assert(payment.body.visitCompleted === false, "Payment bypassed clinician discharge");
-  assert(payment.body.balance === 0, "Invoice retained a balance after full payment");
   const dischargeDenied = await requestWithCookie(`/api/visits/${visit.id}/discharge`, mmsReception.cookie, { method: "POST", body: JSON.stringify({ outcome: "OUTPATIENT", details: "Test discharge attempted by reception" }) });
   assert(dischargeDenied.response.status === 403, "Reception could perform clinical discharge");
   const foreignDischarge = await requestWithCookie(`/api/visits/${visit.id}/discharge`, otherReception.cookie, { method: "POST", body: JSON.stringify({ outcome: "OUTPATIENT", details: "Test cross-facility closure attempt" }) });
@@ -855,6 +923,20 @@ try {
   assert(operationsReport.body.departments.cashiers.some(item => item.cashier === "Mwein System Administrator" && item.confirmed > 0), "Cashier payment attribution was missing from operational reporting");
   const followUps = await api("load recall and follow-up worklists", "/api/follow-ups");
   assert(followUps.body.worklists.appointments.some(item => item.id === appointmentId), "Missed appointment was absent from the recall worklist");
+  // A clinician's signed review date becomes one booked appointment, then leaves the unbooked list.
+  const plannedFollowUp = followUps.body.worklists.clinical.find(item => item.visitId === visit.id);
+  assert(plannedFollowUp, "The signed consultation's review date was absent from clinical follow-ups");
+  const followUpBody = scheduledAt => JSON.stringify({ patientId: patient.id, sourceEncounterId: plannedFollowUp.id, clinic: "Outpatient", scheduledAt });
+  const followUpTime = new Date(new Date(plannedFollowUp.followUpAt).getTime() + 9 * 3600000).toISOString();
+  const otherPatientFollowUp = await requestWithCookie("/api/appointments", sessionCookie, { method: "POST", body: JSON.stringify({ patientId: (await pg.query(`SELECT "id" FROM "Patient" WHERE "id" <> $1 AND "active" LIMIT 1`, [patient.id])).rows[0].id, sourceEncounterId: plannedFollowUp.id, clinic: "Outpatient", scheduledAt: followUpTime }) });
+  assert(otherPatientFollowUp.response.status === 404, `Another patient's appointment linked this follow-up plan: ${otherPatientFollowUp.response.status}`);
+  const bookedFollowUp = await api("book clinical follow-up from the signed plan", "/api/appointments", { method: "POST", body: followUpBody(followUpTime) });
+  const secondFollowUp = await requestWithCookie("/api/appointments", sessionCookie, { method: "POST", body: followUpBody(new Date(new Date(followUpTime).getTime() + 3600000).toISOString()) });
+  assert(secondFollowUp.response.status === 409, `The same follow-up plan was booked twice: ${secondFollowUp.response.status}`);
+  const followUpsAfterBooking = await api("confirm booked follow-up leaves the unbooked list", "/api/follow-ups");
+  assert(!followUpsAfterBooking.body.worklists.clinical.some(item => item.id === plannedFollowUp.id), "A booked clinical follow-up was still listed as unbooked");
+  const followUpLink = (await pg.query(`SELECT a."sourceEncounterId", (SELECT COUNT(*)::int FROM "AuditEvent" e WHERE e."entityId" = a."id"::text AND e."action" = 'FOLLOW_UP_APPOINTMENT_BOOKED') AS audits FROM "Appointment" a WHERE a."id" = $1`, [bookedFollowUp.body.appointment.id])).rows[0];
+  assert(followUpLink.sourceEncounterId === plannedFollowUp.id && followUpLink.audits === 1, "The follow-up booking was not linked to its plan or not audited");
   const dataQuality = await api("scan facility data quality", "/api/admin/data-quality");
   assert(typeof dataQuality.body.summary.incompleteVisits === "number", "Data-quality workbench did not return operational issue counts");
 
@@ -864,7 +946,7 @@ try {
               b."quantityAvailable"::text AS "batchQuantity",
               lb."quantity"::text AS "storeQuantity",
               (SELECT COUNT(*)::int FROM "Referral" r WHERE r."visitId" = v."id" AND r."status" = 'SENT') AS "sentReferrals",
-              (SELECT COUNT(*)::int FROM "Dispensation" d JOIN "Prescription" p ON p."id" = d."prescriptionId" JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."visitId" = v."id" AND d."status" = 'DISPENSED') AS "dispensations",
+              (SELECT COUNT(*)::int FROM "Dispensation" d JOIN "Prescription" p ON p."id" = d."prescriptionId" JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."visitId" = v."id" AND d."status" IN ('DISPENSED', 'PARTIALLY_DISPENSED')) AS "dispensations",
               (SELECT COUNT(*)::int FROM "MedicationSafetyAssessment" msa JOIN "Prescription" p ON p."id" = msa."prescriptionId" JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."visitId" = v."id" AND msa."outcome" = 'PASS') AS "safetyAssessments",
               (SELECT COUNT(*)::int FROM "InvoiceItem" line WHERE line."invoiceId" = i."id" AND line."catalogItemId" IS NOT NULL AND line."priceVersionId" IS NOT NULL) AS "versionedCharges",
               (SELECT COUNT(*)::int FROM "AccountingJournal" j WHERE j."sourceType" = 'STOCK_MOVEMENT') AS "inventoryJournals"
@@ -881,10 +963,150 @@ try {
   assert(state.versionedCharges >= 1, "Catalogue charges were not linked to their effective price version");
   assert(Number(state.batchQuantity) === 90 && Number(state.storeQuantity) === 90, "Dispensing did not decrement both stock balances");
   assert(state.sentReferrals === 1, "Sent referral was not persisted");
-  assert(state.dispensations === 1, "Dispensation trace was not persisted");
+  assert(state.dispensations === 2, "Partial and final dispensation traces were not persisted exactly once");
   assert(state.safetyAssessments === 1, "Approved medication safety assessment was not persisted");
-  assert(state.inventoryJournals === 1, "Dispensing accounting journal was not posted");
+  assert(state.inventoryJournals === 2, "Partial and final dispensing accounting journals were not posted exactly once");
   steps.push("verify final clinical, referral, stock, accounting, billing and closure state");
+
+  // Pharmacy refill against the prescriber's single authorised refill.
+  const refillCheckIn = await api("check in a medicine-refill visit", "/api/visits", {
+    method: "POST",
+    body: JSON.stringify({ patientId: patient.id, clinic: "Medicine refill", priority: "ROUTINE", visitType: "WALK_IN" }),
+  });
+  const refillVisit = refillCheckIn.body.visit;
+  const refillQueue = (await pg.query(`SELECT v."status", q."servicePoint" FROM "Visit" v JOIN "QueueEntry" q ON q."visitId" = v."id" WHERE v."id" = $1`, [refillVisit.id])).rows;
+  assert(refillQueue.length === 1 && refillQueue[0].status === "AWAITING_PHARMACY" && refillQueue[0].servicePoint === "PHARMACY", "Refill check-in did not go straight to pharmacy");
+  const refillsPath = `/api/visits/${refillVisit.id}/refills`;
+  const refillList = await requestWithCookie(refillsPath, pharmacyStaff.cookie);
+  const paracetamolRefill = refillList.body.refills?.find(item => item.medicine === medicationOrder.displayName);
+  assert(refillList.response.ok && paracetamolRefill?.eligible === true && paracetamolRefill.used === 0 && paracetamolRefill.remaining === 1, "Authorised refill was not offered to pharmacy");
+  const receptionRefills = await requestWithCookie(refillsPath, mmsReception.cookie);
+  assert(receptionRefills.response.status === 403, "Reception could list refills");
+  const refillRequest = { prescriptionId: paracetamolRefill.prescriptionId, idempotencyKey: randomUUID() };
+  const issuedRefills = await Promise.all([1, 2].map(() => requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify(refillRequest) })));
+  assert(issuedRefills.every(item => item.response.status === 200) && new Set(issuedRefills.map(item => item.body.orderId)).size === 1, "Concurrent refill retries did not resolve to one refill");
+  const secondRefill = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ ...refillRequest, idempotencyKey: randomUUID() }) });
+  assert(secondRefill.response.status === 409, "A second refill was issued while the first was waiting");
+  const refillOrderId = issuedRefills[0].body.orderId;
+  const refillRow = (await pg.query(`SELECT p."refillNumber", p."refillOfId", p."refillsAllowed", p."quantity"::float AS quantity, o."orderedById", o."status" FROM "Prescription" p JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."id" = $1`, [refillOrderId])).rows[0];
+  assert(refillRow.refillNumber === 1 && refillRow.refillOfId === paracetamolRefill.prescriptionId && refillRow.refillsAllowed === 0 && refillRow.quantity === 10 && refillRow.status === "REQUESTED", "Refill order did not copy the authorised prescription");
+  // Cash patients pay for a refill before pharmacy supplies it (owner rule); issuing the refill sends them to the cashier.
+  const unpaidRefill = await requestWithCookie(`/api/orders/${refillOrderId}/dispense`, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 10, counsellingCompleted: true, notes: "Attempt before payment." }) });
+  assert(unpaidRefill.response.status === 402 && /send the patient to the cashier/.test(unpaidRefill.body.reason || unpaidRefill.body.error), `Pharmacy supplied an unpaid cash refill: ${unpaidRefill.response.status}`);
+  const refillCashier = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [refillVisit.id])).rows[0].count;
+  assert(refillCashier === 1, "Issuing a cash refill did not send the patient to the cashier");
+  const refillDue = (await pg.query(
+    `SELECT i."id", (SELECT COALESCE(SUM(ii."quantity" * ii."unitPrice"), 0) FROM "InvoiceItem" ii WHERE ii."invoiceId" = i."id" AND (ii."serviceCode" LIKE 'CONSULT-%' OR ii."serviceCode" LIKE 'LAB-%' OR ii."serviceCode" LIKE 'MED-%'))
+        + (SELECT COALESCE(SUM(o."quotedUnitPrice" * p."quantity"), 0) FROM "ClinicalOrder" o JOIN "Prescription" p ON p."orderId" = o."id" WHERE o."id" = $2) AS due
+     FROM "Invoice" i WHERE i."visitId" = $1`, [refillVisit.id, refillOrderId])).rows[0];
+  const refillPayment = await requestWithCookie(`/api/invoices/${refillDue.id}/payments`, sessionCookie, { method: "POST", body: JSON.stringify({ method: "MPESA", amount: Number(refillDue.due), externalReference: "E2E-REFILL-PAY", idempotencyKey: randomUUID() }) });
+  assert(refillPayment.response.status === 201, `Refill advance payment failed: ${refillPayment.response.status} ${JSON.stringify(refillPayment.body)}`);
+  const refillCashierAfter = (await pg.query(`SELECT COUNT(*)::int AS count FROM "QueueEntry" WHERE "visitId" = $1 AND "servicePoint" = 'BILLING' AND "status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')`, [refillVisit.id])).rows[0].count;
+  assert(refillCashierAfter === 0, "Refill payment did not return the patient from the cashier to pharmacy");
+  steps.push("refuse an unpaid cash refill, collect payment and return the patient to pharmacy");
+  const refillSupply = await requestWithCookie(`/api/orders/${refillOrderId}/dispense`, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ action: "DISPENSE", idempotencyKey: randomUUID(), quantity: 10, counsellingCompleted: true, notes: "Synthetic refill counselling recorded." }) });
+  assert(refillSupply.response.ok && refillSupply.body.dispenseStatus === "DISPENSED", "Refill was not supplied through normal dispensing");
+  assert(JSON.stringify(refillSupply.body.refill) === JSON.stringify({ refillNumber: 1, refillsAllowed: 1, remaining: 0 }), `Dispensing label refill state was wrong after the refill (${JSON.stringify(refillSupply.body.refill)})`);
+  steps.push("return the refill state for the dispensing label after the original supply and after the last refill");
+  const afterRefill = (await pg.query(`SELECT v."status", (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'BILLING' AND q."status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')) AS billing, (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."servicePoint" = 'CONSULTATION') AS consultation, (SELECT COUNT(*)::int FROM "InvoiceItem" line JOIN "Invoice" i ON i."id" = line."invoiceId" WHERE i."visitId" = v."id" AND line."orderId" = $2) AS charges FROM "Visit" v WHERE v."id" = $1`, [refillVisit.id, refillOrderId])).rows[0];
+  assert(afterRefill.status === "AWAITING_PAYMENT" && afterRefill.billing === 1 && afterRefill.consultation === 0 && afterRefill.charges === 1, `Refill visit did not go from pharmacy to billing (${JSON.stringify(afterRefill)})`);
+  const usedUp = await requestWithCookie(refillsPath, pharmacyStaff.cookie);
+  const usedUpRow = usedUp.body.refills.find(item => item.prescriptionId === paracetamolRefill.prescriptionId);
+  assert(usedUpRow.eligible === false && usedUpRow.used === 1 && /All authorised refills/.test(usedUpRow.reason), "Used-up refill was still offered");
+  const refillAudit = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'PRESCRIPTION_REFILL_ISSUED' AND "entityId" = $1`, [refillOrderId])).rows[0].count;
+  assert(refillAudit === 1, "Refill issue was not audited exactly once");
+  // Minimum gap and expiry: give the original a second refill with limits, then ask again on the same visit.
+  const original = paracetamolRefill.prescriptionId;
+  await pg.query(`UPDATE "Prescription" SET "refillsAllowed" = 2, "refillIntervalDays" = 28 WHERE "id" = $1`, [original]);
+  const tooSoon = (await requestWithCookie(refillsPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  const kenyaToday = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" });
+  const gapEnd = new Date(`${kenyaToday}T00:00:00Z`); gapEnd.setUTCDate(gapEnd.getUTCDate() + 28);
+  assert(tooSoon.eligible === false && tooSoon.nextRefillFrom === gapEnd.toISOString().slice(0, 10) && /Too soon/.test(tooSoon.reason), `Minimum refill gap was not applied (${JSON.stringify(tooSoon)})`);
+  const gapIssue = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, idempotencyKey: randomUUID() }) });
+  assert(gapIssue.response.status === 409, "A refill was issued inside the minimum gap");
+  // Book the next refill appointment from pharmacy inside the allowed window, then prepare its reminder.
+  const bookingPath = `/api/visits/${refillVisit.id}/refill-appointments`;
+  const booking = (await requestWithCookie(bookingPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  assert(booking?.window.bookable && booking.window.from === tooSoon.nextRefillFrom && booking.booked === null, `Refill booking window did not follow the minimum gap (${JSON.stringify(booking)})`);
+  const early = await requestWithCookie(bookingPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: kenyaToday }) });
+  assert(early.response.status === 422, "A refill appointment was booked inside the minimum gap");
+  const booked = await requestWithCookie(bookingPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: booking.window.from }) });
+  assert(booked.response.status === 201 && booked.body.appointment.clinic === "Medicine refill" && booked.body.appointment.refillPrescriptionId === original && !/paracetamol/i.test(booked.body.appointment.notes || ""), `Refill appointment was not booked (${JSON.stringify(booked.body)})`);
+  const twice = await requestWithCookie(bookingPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: booking.window.to }) });
+  assert(twice.response.status === 409, "A second open refill appointment was booked");
+  const deniedBooking = await requestWithCookie(bookingPath, mmsReception.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, date: booking.window.from }) });
+  assert(deniedBooking.response.status === 403, "Reception booked a refill from the pharmacy endpoint");
+  const refillAppointmentId = booked.body.appointment.id;
+  const badMove = await requestWithCookie(`/api/appointments/${refillAppointmentId}/status`, sessionCookie, { method: "PATCH", body: JSON.stringify({ action: "RESCHEDULE", scheduledAt: new Date(Date.now() + 2 * 86400000).toISOString(), reason: "Synthetic early reschedule attempt" }) });
+  assert(badMove.response.status === 422, "A refill appointment was moved inside the minimum gap");
+  const otherClinic = await requestWithCookie(`/api/appointments/${refillAppointmentId}/status`, sessionCookie, { method: "PATCH", body: JSON.stringify({ action: "RESCHEDULE", scheduledAt: booked.body.appointment.scheduledAt, clinic: "Outpatient", reason: "Synthetic clinic change attempt" }) });
+  assert(otherClinic.response.status === 422, "A refill appointment was moved to another clinic");
+  await pg.query(`INSERT INTO "Consent" ("id", "patientId", "type", "granted", "recordedById") VALUES (gen_random_uuid(), $1, 'MESSAGING', true, $2)`, [patient.id, admin.id]);
+  const refillReminderResult = await api("prepare medicine refill reminder", `/api/appointments/${refillAppointmentId}/reminder`, { method: "POST" });
+  assert(/medicine refill is due at/.test(refillReminderResult.body.message) && !/paracetamol|tablet/i.test(refillReminderResult.body.message), "Refill reminder text was wrong or named the medicine");
+  const bookedView = (await requestWithCookie(bookingPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  assert(bookedView.booked?.id === refillAppointmentId && bookedView.booked.reminderPrepared === true, "Pharmacy did not see the booked refill and its reminder");
+  await pg.query(`UPDATE "Appointment" SET "status" = 'CANCELLED' WHERE "id" = $1`, [refillAppointmentId]);
+  await pg.query(`UPDATE "Consent" SET "withdrawnAt" = CURRENT_TIMESTAMP WHERE "patientId" = $1 AND type = 'MESSAGING' AND "withdrawnAt" IS NULL`, [patient.id]);
+  steps.push("book the next refill appointment from pharmacy inside the refill limits, block early or duplicate bookings and moves, and prepare a reminder that does not name the medicine");
+  await pg.query(`UPDATE "Prescription" SET "refillIntervalDays" = NULL, "startDate" = CURRENT_DATE - 2, "refillValidUntil" = CURRENT_DATE - 2 WHERE "id" = $1`, [original]);
+  const expired = (await requestWithCookie(refillsPath, pharmacyStaff.cookie)).body.refills.find(item => item.prescriptionId === original);
+  assert(expired.eligible === false && /Refills expired on/.test(expired.reason), `Expired refills were still offered (${JSON.stringify(expired)})`);
+  const expiredIssue = await requestWithCookie(refillsPath, pharmacyStaff.cookie, { method: "POST", body: JSON.stringify({ prescriptionId: original, idempotencyKey: randomUUID() }) });
+  assert(expiredIssue.response.status === 409, "A refill was issued after expiry");
+  steps.push("refuse refills inside the prescriber's minimum gap and after refill expiry");
+  // Read-only refill history for the patient, from any pharmacy visit.
+  const historyPath = `/api/visits/${refillVisit.id}/refill-history`;
+  const pharmacyUserId = (await pg.query(`SELECT "id" FROM "User" WHERE "email" = 'pharmacy@example.test'`)).rows[0].id;
+  const disclosuresBefore = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'SENSITIVE_DATA_ACCESSED' AND "reason" = 'DISPENSING_DETAILS' AND "userId" = $1`, [pharmacyUserId])).rows[0].count;
+  const history = await requestWithCookie(historyPath, pharmacyStaff.cookie);
+  const historyRow = history.body.prescriptions?.find(item => item.prescriptionId === original);
+  assert(history.response.ok && historyRow?.state === "Expired" && historyRow.used === 1 && historyRow.remaining === 1 && historyRow.refillsAllowed === 2, `Refill history summary was wrong (${JSON.stringify(historyRow)})`);
+  assert(historyRow.supplies.length === 2 && historyRow.supplies[0].label === "Original supply" && historyRow.supplies[0].status === "SUPPLIED"
+    && historyRow.supplies[1].label === "Refill 1" && historyRow.supplies[1].status === "SUPPLIED" && historyRow.supplies[1].dispensedQuantity === 10
+    && historyRow.supplies[1].visitNumber === refillVisit.visitNumber && historyRow.supplies[1].dispensedBy, `Refill history supplies were wrong (${JSON.stringify(historyRow.supplies)})`);
+  assert(historyRow.appointments.some(item => item.status === "CANCELLED"), "Refill history did not show the refill appointment");
+  const disclosuresAfter = (await pg.query(`SELECT COUNT(*)::int AS count FROM "AuditEvent" WHERE "action" = 'SENSITIVE_DATA_ACCESSED' AND "reason" = 'DISPENSING_DETAILS' AND "userId" = $1`, [pharmacyUserId])).rows[0].count;
+  assert(disclosuresAfter === disclosuresBefore + 1, "Viewing refill history was not recorded as a disclosure");
+  assert((await requestWithCookie(historyPath, mmsReception.cookie)).response.status === 403, "Reception could read refill history");
+  const historyRefillCount = (await pg.query(`SELECT COUNT(*)::int AS count FROM "Prescription" WHERE "refillOfId" = $1`, [original])).rows[0].count;
+  assert(historyRefillCount === 1, "Reading refill history changed refills");
+  steps.push("show pharmacy the patient's refill history (each supply, who supplied it, appointments, expired state) read-only, recorded as a disclosure, and refused to reception");
+  // The same refill history in the patient's clinical record, for staff who read longitudinal history.
+  const recordHistoryPath = `/api/patients/${patient.id}/refill-history`;
+  const recordHistory = await requestWithCookie(recordHistoryPath, medicalDirector.cookie);
+  const recordRow = recordHistory.body.prescriptions?.find(item => item.prescriptionId === original);
+  assert(recordHistory.response.ok && JSON.stringify(recordRow) === JSON.stringify(historyRow), `Clinical record refill history differed from pharmacy (${JSON.stringify(recordRow)})`);
+  const recordAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"REFILL_HISTORY"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(recordAccess && JSON.parse(recordAccess.reason).resources.some(item => item.type === "Patient" && item.id === patient.id)
+    && JSON.parse(recordAccess.reason).resources.some(item => item.type === "ClinicalOrder" && item.id === refillOrderId), "Clinical record refill history access was not audited with the patient and orders");
+  assert((await requestWithCookie(recordHistoryPath, pharmacyStaff.cookie)).response.status === 403, "Pharmacy read refill history through the clinical record");
+  assert((await requestWithCookie(recordHistoryPath, mmsReception.cookie)).response.status === 403, "Reception read refill history through the clinical record");
+  steps.push("show the same refill history in the patient's clinical record to staff with longitudinal history access, audited, and refused to pharmacy and reception");
+  // The printed prescription reads only the refills behind one visit's medicines.
+  const printedRecord = await requestWithCookie(`${recordHistoryPath}?visitId=${visit.id}`, medicalDirector.cookie);
+  const visitOriginals = (await pg.query(`SELECT DISTINCT COALESCE(p."refillOfId", p."id") AS id FROM "Prescription" p JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."visitId" = $1 AND (p."refillOfId" IS NOT NULL OR p."refillsAllowed" > 0)`, [visit.id])).rows.map(row => row.id).sort();
+  assert(printedRecord.response.ok && JSON.stringify(printedRecord.body.prescriptions.map(item => item.prescriptionId).sort()) === JSON.stringify(visitOriginals)
+    && JSON.stringify(printedRecord.body.prescriptions.find(item => item.prescriptionId === original)) === JSON.stringify(historyRow), `Printed prescription refill record was not scoped to the visit (${JSON.stringify(printedRecord.body)})`);
+  const unrelatedVisit = await requestWithCookie(`${recordHistoryPath}?visitId=${randomUUID()}`, medicalDirector.cookie);
+  assert(unrelatedVisit.response.status === 404, "A refill record was returned for a visit that is not this patient's");
+  const printedAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"REFILL_HISTORY"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(JSON.parse(printedAccess.reason).resources.some(item => item.type === "Visit" && item.id === visit.id), "Printed prescription refill record access did not name the visit");
+  steps.push("scope the printed prescription's refill record to the visit's medicines, refuse other visits and audit the visit");
+  // The visit summary carries the refill history of the medicines on that visit, for both the prescribing and the refill visit.
+  const summaryFor = async visitId => (await requestWithCookie(`/api/visit-summaries?visitId=${visitId}`, medicalDirector.cookie)).body.summaries?.[0];
+  const prescribingSummary = await summaryFor(visit.id);
+  const refillSummary = await summaryFor(refillVisit.id);
+  for (const [label, summary] of [["prescribing", prescribingSummary], ["refill", refillSummary]]) {
+    const entry = summary?.refillHistory?.find(item => item.prescriptionId === original);
+    assert(JSON.stringify(entry) === JSON.stringify(historyRow), `The ${label} visit summary did not carry the refill history (${JSON.stringify(summary?.refillHistory)})`);
+  }
+  const summaryAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"VISIT_SUMMARIES"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(summaryAccess && JSON.parse(summaryAccess.reason).resources.some(item => item.type === "ClinicalOrder" && item.id === refillOrderId), "Visit summary access did not audit the refill orders it disclosed");
+  steps.push("show the refill history of a visit's medicines in the visit summary for the prescribing and the refill visit, with the refill orders audited");
+  // Close the synthetic refill visit so later isolated steps start from the same patient state.
+  await pg.query(`UPDATE "Visit" SET "status" = 'COMPLETED' WHERE "id" = $1`, [refillVisit.id]);
+  steps.push("check in a medicine refill, issue the authorised refill once under concurrent retries, supply it through pharmacy, route to billing and stop further refills");
   for (const outcome of ["RECOVERED", "OUTPATIENT", "DECEASED", "REFERRED", "AGAINST_MEDICAL_ADVICE", "OTHER"]) {
     const closureId = randomUUID(); const encounterId = randomUUID();
     await pg.query(`INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "status", "reason", "updatedAt") VALUES ($1,$2,$3,$4,'Outpatient','WALK_IN','ADMITTED','Isolated closure regression',now())`, [closureId, facility.id, patient.id, `E2E-CLOSE-${outcome}`]);
@@ -897,7 +1119,7 @@ try {
     }
     const closed = await api(`close signed visit with ${outcome} independently of an invoice`, `/api/visits/${closureId}/discharge`, { method: "POST", body: JSON.stringify({ outcome, details: "Isolated test: clinical circumstances, counselling and handover documented" }) });
     assert(closed.body.visit.status === "DISCHARGED" && closed.body.disposition.outcome === outcome && closed.body.visit.clinicallyClosedAt, `Closure did not preserve ${outcome}`);
-    const staleWrite = await requestWithCookie(`/api/visits/${closureId}/consultation`, sessionCookie, { method: "POST", body: JSON.stringify({ action: "SAVE_NOTES", data: { chiefComplaint: "Stale edit", historyPresentingIllness: "Closed record", generalExamination: "Not examined", disposition: "OUTPATIENT" } }) });
+    const staleWrite = await requestWithCookie(`/api/visits/${closureId}/consultation`, sessionCookie, { method: "POST", body: JSON.stringify({ action: "SAVE_NOTES", expectedRevision: null, data: { chiefComplaint: "Stale edit", historyPresentingIllness: "Closed record", generalExamination: "Not examined", disposition: "OUTPATIENT" } }) });
     assert(staleWrite.response.status === 409, "Discharged encounter accepted new clinical notes");
   }
 
@@ -915,13 +1137,41 @@ try {
   await pg.query(`INSERT INTO "Encounter" ("id", "visitId", "clinicianId", "status", "plan", "updatedAt") VALUES ($1,$2,$3,'DRAFT',$4,now())`, [deathEncounter, deathId, admin.id, JSON.stringify({ plan: "Synthetic test: circumstances and next steps documented" })]);
   await pg.query(`INSERT INTO "Diagnosis" ("id", "encounterId", "type", "description", "code", "primary") VALUES ($1,$2,'FINAL','Synthetic test diagnosis','MG30.0',true)`, [randomUUID(), deathEncounter]);
   await pg.query(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName") VALUES ($1,$2,$3,'MEDICATION','Synthetic unstarted medicine')`, [unstartedOrder, deathId, admin.id]);
+  const deathSnapshot = await api("read exceptional consultation revision", `/api/visits/${deathId}/consultation`);
+  const deathSaved = deathSnapshot.body.visit.encounters[0];
+  const deathRevision = `${deathSaved.id}:${deathSaved.updatedAt}`;
   const deathData = { disposition: "DECEASED", dispositionDetails: "Synthetic mortality test: circumstances and handover recorded" };
-  const unsignedDeath = await requestWithCookie(`/api/visits/${deathId}/consultation`, sessionCookie, { method: "POST", body: JSON.stringify({ action: "SIGN", data: deathData }) });
+  const unsignedDeath = await requestWithCookie(`/api/visits/${deathId}/consultation`, sessionCookie, { method: "POST", body: JSON.stringify({ action: "SIGN", expectedRevision: deathRevision, data: deathData }) });
   assert(unsignedDeath.response.status === 409, "Exceptional signing silently discarded pending orders");
-  await api("sign exceptional outcome with explicit unstarted-order cancellation", `/api/visits/${deathId}/consultation`, { method: "POST", body: JSON.stringify({ action: "SIGN", data: { ...deathData, cancelPendingOrders: true } }) });
+  await api("sign exceptional outcome with explicit unstarted-order cancellation", `/api/visits/${deathId}/consultation`, { method: "POST", body: JSON.stringify({ action: "SIGN", expectedRevision: deathRevision, data: { ...deathData, cancelPendingOrders: true } }) });
   const deathState = (await pg.query(`SELECT v."status", (SELECT "status" FROM "ClinicalOrder" WHERE "id"=$2) AS "orderStatus", (SELECT COUNT(*)::int FROM "QueueEntry" WHERE "visitId"=v."id" AND "status" IN ('WAITING','CALLED','IN_PROGRESS')) AS "activeQueues" FROM "Visit" v WHERE v."id"=$1`, [deathId, unstartedOrder])).rows[0];
-  assert(deathState.status === "DISCHARGED" && deathState.orderStatus === "CANCELLED" && deathState.activeQueues === 0, "Deceased patient remained in an ordinary care queue");
+  assert(deathState.status === "DISCHARGED" && deathState.orderStatus === "CANCELLED" && deathState.activeQueues === 1, "Exceptional closure did not retain exactly one administrative review task");
+  const deathTasks = await pg.query(`SELECT "servicePoint" FROM "QueueEntry" WHERE "visitId"=$1 AND status IN ('WAITING','CALLED','IN_PROGRESS')`, [deathId]);
+  assert(deathTasks.rows.every(task => task.servicePoint === "BILLING"), "Deceased patient remained in an ordinary care queue");
 
+  const { verifyPrescriptionList } = await import("./e2e-prescription-list.mjs");
+  await verifyPrescriptionList({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, patient, admin, assert, steps });
+
+  const { verifyPrescribingDefaults } = await import("./e2e-prescribing-defaults.mjs");
+  await verifyPrescribingDefaults({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, patient, admin, assert, steps });
+
+  const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
+  await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
+  const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");
+  await verifyAllergyRecord({ pg, requestWithCookie, authenticate, facility, otherFacilityId, admin, assert, steps });
+  const { verifyPatientJourney, verifyConcurrentResultHandoff } = await import("./e2e-patient-journey.mjs");
+  await verifyPatientJourney({ pg, api, requestWithCookie, sessionCookie, facility, patient, admin, assert, steps });
+  await verifyConcurrentResultHandoff({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
+  const { verifyTriageReleaseReview } = await import("./e2e-triage-release-review.mjs");
+  await verifyTriageReleaseReview({ pg, requestWithCookie, sessionCookie, facility, patient, assert, steps });
+  const { verifyTriageObservationReview } = await import("./e2e-triage-observation-review.mjs");
+  await verifyTriageObservationReview({ pg, requestWithCookie, sessionCookie, facility, patient, assert, steps });
+
+  await verifySupplyDocuments({ pg, api, requestWithCookie, authenticate, sessionCookie, facility, medicine, storeId, otherFacilityId, assert, steps });
+
+  const { verifyPayerCoverage } = await import("./e2e-payer-coverage.mjs");
+  await verifyPayerCoverage({ pg, requestWithCookie, authenticate, facility, otherFacilityId, admin, assert, steps });
+  await verifyDocumentNumbering({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const auditExport = await requestWithCookie("/api/admin/audit/export", sessionCookie);
   assert(auditExport.response.ok, `Audit export failed: ${JSON.stringify(auditExport.body)}`);
   assert(auditExport.body.chain.valid === true && Number(auditExport.body.chain.eventCount) > 0, "Audit export did not verify its serialized chain");
@@ -929,6 +1179,8 @@ try {
   const accessEvents = auditExport.body.events.filter((event) => event.action === "CLINICAL_RECORDS_ACCESSED");
   assert(accessEvents.some((event) => JSON.parse(event.reason).context === "PATIENT_HISTORY"), "Patient history disclosure was missing from the retained audit chain");
   assert(accessEvents.some((event) => JSON.parse(event.reason).context === "VISIT_WORKLIST"), "Visit worklist disclosure was missing from the retained audit chain");
+  assert(auditExport.body.events.some(event => event.action === "SENSITIVE_DATA_ACCESSED" && event.reason === "OPERATIONS_READ:supply-document-print"), "Supply print requests were missing from the retained audit chain");
+  assert(auditExport.body.events.filter(event => event.action === "GOODS_RECEIPT_POSTED").length === 3, "Goods receipt posting evidence was missing or duplicated in the audit chain");
   assert(accessEvents.every((event) => event.userId && event.sessionId && event.facilityId === facility.id), "Read audit events omitted their actor/session/facility boundary");
   steps.push("verify clinical access events are retained with actor, session and facility");
   steps.push("verify facility audit chain and export digest");
@@ -953,7 +1205,7 @@ try {
   if (productionServer) {
     const mfaPort = await availablePort();
     const mfaOrigin = `http://127.0.0.1:${mfaPort}`;
-    const mfaServer = spawn("./node_modules/.bin/next", ["start", "--hostname", "127.0.0.1", "-p", String(mfaPort)], {
+    const mfaServer = spawn(process.execPath, [nextCli, "start", "--hostname", "127.0.0.1", "-p", String(mfaPort)], {
       cwd: root,
       env: { ...process.env, DATABASE_URL: applicationDatabaseUrl, AUTH_SECRET: authSecret, APP_ORIGIN: mfaOrigin, MFA_REQUIRED: "true", NODE_ENV: "production" },
       stdio: ["ignore", "pipe", "pipe"],
@@ -966,6 +1218,11 @@ try {
     } finally { await stopChild(mfaServer); childProcesses.delete(mfaServer); }
   }
 
+  if (process.env.E2E_TWO_PRESCRIPTIONS === "1" || process.argv.includes("--two-prescriptions")) {
+    const { verifyEncounterPharmacy } = await import("./e2e-encounter-pharmacy.mjs");
+    await verifyEncounterPharmacy({ pg, facility, admin, storeId, origin, adminPassword });
+    steps.push("save two prescriptions through the encounter and dispense both through pharmacy with correct stock and charges after retry");
+  }
   console.log(`Outpatient E2E passed (${steps.length} checks)`);
   steps.forEach((step, index) => console.log(`${index + 1}. ${step}`));
   if (process.env.E2E_HOLD === "1") {
@@ -981,6 +1238,9 @@ try {
 } catch (error) {
   // Print before cleanup: a broken socket shutdown must not hide the original failure.
   console.error(error);
+  // Preserve bounded diagnostic codes without dumping credentials or server payloads.
+  const diagnosticCodes = [...new Set(nextOutput.match(/\b(?:P\d{4}|ECONNRESET|ECONNREFUSED|ETIMEDOUT|40P01|40001|25P02)\b/g) || [])];
+  console.error("Isolated application diagnostic codes", JSON.stringify(diagnosticCodes));
   process.exitCode = 1;
 } finally {
   const cleanupDeadline = setTimeout(() => {
@@ -989,10 +1249,6 @@ try {
   }, 10_000);
   cleanupDeadline.unref();
   for (const child of childProcesses) await stopChild(child);
-  await socketServer.stop();
-  // pglite-socket defers socket-close handling with setImmediate; let it detach
-  // while the database is still alive, before destroying the WASM instance.
-  await new Promise((resolve) => setImmediate(resolve));
-  await pg.close();
+  await databaseBackend?.close();
   clearTimeout(cleanupDeadline);
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const visitDispositionOptions = [
   { code: "RECOVERED", label: "Recovered" },
-  { code: "OUTPATIENT", label: "Discharged for outpatient care (not necessarily recovered)" },
+  { code: "OUTPATIENT", label: "Discharged home / outpatient follow-up" },
   { code: "DECEASED", label: "Deceased" },
   { code: "REFERRED", label: "Referred to another facility" },
   { code: "AGAINST_MEDICAL_ADVICE", label: "Discharged against medical advice" },
@@ -33,9 +33,14 @@ export function dispositionVisitStatus(disposition: string, medicines: number) {
 }
 
 export const closeVisitSchema = z.object({
+  requestKey: z.uuid().optional(),
+  expectedRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   outcome: z.enum(["RECOVERED", "OUTPATIENT", "DECEASED", "REFERRED", "AGAINST_MEDICAL_ADVICE", "OTHER"]),
   details: z.string().trim().min(10).max(2000),
   cancelPendingOrders: z.boolean().default(false),
+}).superRefine((input, context) => {
+  if (input.cancelPendingOrders && !input.expectedRevision)
+    context.addIssue({ code: "custom", path: ["expectedRevision"], message: "Review the current orders before cancelling them at discharge" });
 });
 
 export function clinicalClosureBlockers(visit: { status: string; encounters: { status: string }[]; orders: { status: string }[] }, cancelPendingOrders: boolean) {

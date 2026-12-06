@@ -1,6 +1,9 @@
 "use client";
+import { RecordFields, recordValue } from "./RecordFields";
+import { AssessmentSnapshotFields } from "./AssessmentSnapshotFields";
+import { AssessmentHistory } from "./AssessmentHistory";
 
-import { FormEvent, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   careServiceForClinic,
   careServiceProfile,
@@ -10,7 +13,7 @@ import {
   type CareServiceProfile,
 } from "@/lib/care-service-points";
 import { validateCareAssessment } from "@/lib/care-assessment-validation";
-import { jsonRequest } from "@/lib/client-http";
+import { ApiRequestError, jsonRequest } from "@/lib/client-http";
 import { applyLnmpDating, dateInTimeZone, gestationalAgeLabel, pregnancyDatingFromLnmp } from "@/lib/pregnancy-dating";
 import { FacilityLetterhead } from "@/components/FacilityBrand";
 
@@ -84,6 +87,13 @@ type ServiceRecord = {
   riskLevel?: string | null;
   followUpAt?: string | null;
   updatedAt: string;
+  updatedBy?: { displayName: string } | null;
+};
+
+type NarrativeHistory = {
+  items: { id: string; encounterId: string; text: string; reason: string; createdAt: string; author?: { displayName: string } | null }[];
+  hasMore: boolean;
+  limit: number;
 };
 
 type Relationship = {
@@ -159,6 +169,7 @@ export default function ServicePointsWorkstation({
   visits,
   facilityTimeZone,
   initialVisitId,
+  initialReferralNumber,
   onInitialVisitOpened,
   onOpenClinical,
   onUpdated,
@@ -166,13 +177,14 @@ export default function ServicePointsWorkstation({
   visits: Visit[];
   facilityTimeZone: string;
   initialVisitId?: string | null;
+  initialReferralNumber?: string | null;
   onInitialVisitOpened?: () => void;
   onOpenClinical: (visitId: string) => void;
   onUpdated: () => Promise<void>;
 }) {
   const initialVisit = visits.find((visit) => visit.id === initialVisitId);
   const initialProfile = initialVisit ? careServiceForClinic(initialVisit.clinic) : undefined;
-  const [selectedCode, setSelectedCode] = useState(initialVisit ? initialProfile?.code || "REFERRAL" : "ANC");
+  const [selectedCode, setSelectedCode] = useState(initialReferralNumber ? "REFERRAL" : initialVisit ? initialProfile?.code || "REFERRAL" : "ANC");
   const [activeVisit, setActiveVisit] = useState<Visit | null>(initialProfile ? initialVisit || null : null);
   const [referralVisitId, setReferralVisitId] = useState<string | null>(initialVisit && !initialProfile ? initialVisit.id : null);
   const [metrics, setMetrics] = useState<Record<string, Metric>>({});
@@ -257,6 +269,7 @@ export default function ServicePointsWorkstation({
 
       {selectedProfile.code === "REFERRAL" ? (
         <ReferralWorkspace
+          initialQuery={initialReferralNumber || ""}
           visits={visits}
           initialVisitId={referralVisitId}
           onInitialVisitOpened={() => setReferralVisitId(null)}
@@ -307,33 +320,64 @@ function AssessmentWorkspace({
   const [riskLevel, setRiskLevel] = useState("ROUTINE");
   const [followUpAt, setFollowUpAt] = useState("");
   const [record, setRecord] = useState<ServiceRecord | null>(null);
+  const [addenda, setAddenda] = useState<NarrativeHistory | null>(null);
   const [relationships, setRelationships] = useState<Relationship[]>([]);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [readOnly, setReadOnly] = useState(true);
+  const [encounterStatus, setEncounterStatus] = useState<string | null>(null);
+  const [visitStatus, setVisitStatus] = useState(visit.status);
+  const loadController = useRef<AbortController | null>(null);
+  const draftLoaded = useRef(false);
+  const revision = useRef<string | null | undefined>(undefined);
+  const [latestRevision, setLatestRevision] = useState<string | null | undefined>(undefined);
+  const [reviewRequired, setReviewRequired] = useState(false);
+  const [reviewLoaded, setReviewLoaded] = useState(false);
   const facilityToday = dateInTimeZone(new Date(), facilityTimeZone);
   const ancDating = profile.code === "ANC" && typeof values.lmp === "string"
     ? pregnancyDatingFromLnmp(values.lmp, facilityToday)
     : null;
   const assessmentValidation = useMemo(() => validateCareAssessment(profile, values), [profile, values]);
 
-  async function load() {
+  async function load(preserveDraft = false, reviewing = false) {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
     setBusy(true);
+    setLoaded(false);
+    setAddenda(null);
+    setError("");
     try {
-      const response = await api<{ record: ServiceRecord | null; relationships: Relationship[] }>(`/api/service-points?visitId=${visit.id}`);
+      const response = await api<{ record: ServiceRecord | null; addenda?: NarrativeHistory; assessmentRevision: string | null; relationships: Relationship[]; encounterStatus: string | null; readOnly: boolean; visitStatus: string }>(`/api/service-points?visitId=${visit.id}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (response.assessmentRevision !== null && !/^[a-f0-9]{64}$/.test(response.assessmentRevision || "")) throw new Error("The assessment revision is unavailable. Reload before editing.");
+      setLatestRevision(response.assessmentRevision);
       setRecord(response.record);
+      setAddenda(response.addenda || null);
+      setEncounterStatus(response.encounterStatus);
+      setReadOnly(response.readOnly !== false || ["SIGNED", "CORRECTED"].includes(response.encounterStatus || ""));
+      setVisitStatus(response.visitStatus);
       const loadedValues = response.record?.data || {};
-      setValues(profile.code === "ANC" ? applyLnmpDating(loadedValues, facilityToday).data : loadedValues);
-      setRiskLevel(response.record?.riskLevel || "ROUTINE");
-      setFollowUpAt(response.record?.followUpAt?.slice(0, 10) || "");
+      if (!preserveDraft || !draftLoaded.current) {
+        revision.current = response.assessmentRevision;
+        setValues(profile.code === "ANC" ? applyLnmpDating(loadedValues, facilityToday).data : loadedValues);
+        setRiskLevel(response.record?.riskLevel || "ROUTINE");
+        setFollowUpAt(response.record?.followUpAt?.slice(0, 10) || "");
+        setSaved(Boolean(response.record));
+      }
+      if (preserveDraft && draftLoaded.current && revision.current !== response.assessmentRevision) { setReviewRequired(true); setSaved(false); }
+      if (reviewing) setReviewLoaded(true);
+      draftLoaded.current = true;
       setRelationships(response.relationships);
-      setSaved(Boolean(response.record));
-    } catch (reason) { setError((reason as Error).message); }
-    finally { setBusy(false); }
+      setLoaded(true);
+    } catch (reason) { if (!controller.signal.aborted) setError((reason as Error).message); }
+    finally { if (!controller.signal.aborted) setBusy(false); }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); return () => loadController.current?.abort(); }, []);
 
   function change(key: string, value: string | boolean) {
     setValues((current) => {
@@ -354,41 +398,52 @@ function AssessmentWorkspace({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !loaded || readOnly || reviewRequired || revision.current === undefined) return;
     if (assessmentValidation.errors.length) {
       setError("Resolve the highlighted clinical data errors before saving.");
       return;
     }
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await api<{ record: ServiceRecord; warnings?: string[] }>("/api/service-points", {
+      const response = await api<{ record: ServiceRecord; assessmentRevision: string; warnings?: string[] }>("/api/service-points", {
         method: "POST",
         body: JSON.stringify({
           action: "SAVE_ASSESSMENT",
           visitId: visit.id,
           servicePoint: profile.code,
           templateVersion: profile.templateVersion,
+          expectedRevision: revision.current,
           data: values,
           riskLevel,
           followUpAt: followUpAt || undefined,
         }),
       });
+      revision.current = response.assessmentRevision;
+      setLatestRevision(response.assessmentRevision);
+      setEncounterStatus("DRAFT");
       setRecord(response.record);
       setSaved(true);
       setNotice(`${profile.label} assessment saved in this patient's encounter.${response.warnings?.length ? " Clinical-range alerts remain visible for review." : ""}`);
-      await onSaved();
-    } catch (reason) { setError((reason as Error).message); }
+      try { await onSaved(); }
+      catch (reason) { setError(`The assessment was saved, but the worklist could not refresh. ${(reason as Error).message}`); }
+    } catch (reason) {
+      setError((reason as Error).message);
+      if (reason instanceof ApiRequestError && [0, 409, 428, 500, 502, 503, 504].includes(reason.status)) {
+        setReviewRequired(true); setReviewLoaded(false);
+      }
+    }
     finally { setBusy(false); }
   }
 
   return (
-    <>
+    <section className="assessmentWorkspace">
       <header className="servicePatientHeader">
         <div><p className="eyebrow">{profile.label} assessment</p><h1>{visit.patient.fullName}</h1><p>{visit.patient.patientNumber} · {visit.visitNumber} · {visit.clinic}</p></div>
         <div className="actions"><button className="secondary" type="button" onClick={onBack}>← Queue</button><button className="primary" type="button" onClick={onOpenClinical}>Diagnosis, orders &amp; sign →</button></div>
       </header>
       <section className="clinicalSummary serviceSafetyStrip">
         <div><small>Priority</small><strong>{visit.priority}</strong></div>
-        <div><small>Visit state</small><strong>{visit.status.replaceAll("_", " ")}</strong></div>
+        <div><small>Visit state</small><strong>{visitStatus.replaceAll("_", " ")}</strong></div>
         <div><small>Allergies</small><strong className={visit.patient.allergies?.length ? "dangerText" : ""}>{visit.patient.allergies?.length ? visit.patient.allergies.map((item) => item.substance).join(", ") : "None recorded—verify"}</strong></div>
         <div><small>Template</small><strong>{profile.templateVersion}</strong></div>
       </section>
@@ -396,10 +451,25 @@ function AssessmentWorkspace({
         <strong>Pregnancy confirmed</strong>
         <span>{visit.ancAdmissionEvidence.method.replaceAll("_", " ").toLowerCase()} · tested {new Date(visit.ancAdmissionEvidence.testedAt).toLocaleDateString()} · reference {visit.ancAdmissionEvidence.evidenceReference}.{visit.ancAdmissionEvidence.safeguardingReviewRequired ? " Provide a private, non-judgemental safeguarding assessment now; do not delay ANC." : " Continue WHO-aligned ANC assessment."}</span>
       </section>}
-      {profile.code === "MCH_PNC" && <PatientLinkPanel visit={visit} relationships={relationships} onLinked={load} />}
+      {profile.code === "MCH_PNC" && loaded && !readOnly && <PatientLinkPanel visit={visit} relationships={relationships} onLinked={() => load(true)} />}
       <form className="serviceAssessment" onSubmit={submit}>
         {error && <div className="alert">{error}</div>}
+        {!busy && !loaded && <div role="status">Assessment unavailable. Editing is disabled until the saved record loads. <button type="button" className="secondary" onClick={() => void load(true)}>Retry assessment load</button></div>}
+        {loaded && readOnly && <p role="status">Read-only assessment: this visit is closed or its encounter is signed/corrected. Retained saved data is shown below.</p>}
         {notice && <div className="inlineSaveConfirmation" role="status">✓ {notice}</div>}
+        {reviewRequired && <div className="clinicalBoundary assessmentRevisionReview" role="status">
+          <strong>Review required before saving</strong><span>Your entries are retained. Load the latest saved snapshot below before replacing your entries and editing again.</span>
+          <button className="secondary" type="button" disabled={busy} onClick={() => void load(true, true)}>Review latest saved assessment</button>
+          {reviewLoaded && loaded && !readOnly && <button className="secondary" type="button" onClick={() => {
+            if (!window.confirm("Replace your unsaved entries with the latest saved assessment?")) return;
+            const current = record?.data || {};
+            setValues(profile.code === "ANC" ? applyLnmpDating(current, facilityToday).data : current);
+            setRiskLevel(record?.riskLevel || "ROUTINE"); setFollowUpAt(record?.followUpAt?.slice(0, 10) || "");
+            revision.current = latestRevision; setSaved(Boolean(record)); setReviewRequired(false); setReviewLoaded(false); setError("");
+          }}>Replace my entries with saved assessment</button>}
+        </div>}
+        <fieldset className="assessmentInputs" disabled={busy || !loaded || readOnly}>
+        <legend>{profile.label} assessment entries</legend>
         {assessmentValidation.errors.length > 0 && <div className="alert clinicalEntryAlert" role="alert" aria-live="assertive">
           <strong>Cannot save these entries</strong>
           <ul>{assessmentValidation.errors.map((issue) => <li key={`${issue.field || "form"}:${issue.message}`}>{issue.message}</li>)}</ul>
@@ -425,10 +495,38 @@ function AssessmentWorkspace({
         <section className="card servicePlanBar">
           <label>Clinical risk *<select value={riskLevel} onChange={(event) => { setRiskLevel(event.target.value); setSaved(false); }}><option value="ROUTINE">Routine</option><option value="INCREASED">Increased</option><option value="HIGH">High risk</option><option value="EMERGENCY">Emergency action</option></select></label>
           <label>Next follow-up<input type="date" value={followUpAt} onChange={(event) => { setFollowUpAt(event.target.value); setSaved(false); }} /></label>
-          <div className="serviceSave">{saved ? <span className="inlineSaveConfirmation">✓ Saved {record?.updatedAt ? new Date(record.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span> : <button className="primary" disabled={busy || assessmentValidation.errors.length > 0}>{busy ? "Saving…" : assessmentValidation.errors.length ? "Resolve entry errors" : `Save ${profile.label} assessment`}</button>}</div>
+          <div className="serviceSave">{saved ? <span className="inlineSaveConfirmation">✓ Saved {record?.updatedAt ? new Date(record.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span> : <button className="primary" disabled={busy || reviewRequired || assessmentValidation.errors.length > 0}>{busy ? "Saving…" : assessmentValidation.errors.length ? "Resolve entry errors" : `Save ${profile.label} assessment`}</button>}</div>
         </section>
+        </fieldset>
       </form>
-    </>
+      {record && <section className="card savedAssessment"><h2>Saved {profile.label} assessment</h2>
+        <div className="assessmentIdentity"><strong>{visit.patient.fullName}</strong><span>{visit.patient.patientNumber} · {visit.visitNumber} · {visit.clinic}</span></div>
+        <p>Template {record.templateVersion} · Last saved by {record.updatedBy?.displayName || "Recorder not available"} · {new Date(record.updatedAt).toLocaleString(undefined, { timeZone: facilityTimeZone })} ({facilityTimeZone}) · Encounter: {encounterStatus || "Not available"}</p>
+        <p className="noPrint">The saved snapshot and loaded narrative addenda are printed; unsaved entries are excluded.</p>
+        <AssessmentSnapshotFields snapshot={record} />
+      </section>}
+      {loaded && record && <AssessmentHistory key={`${record.id}:${record.updatedAt}:${latestRevision}`} visitId={visit.id} recordId={record.id} facilityTimeZone={facilityTimeZone} identity={{ ...visit.patient, visitNumber: visit.visitNumber, clinic: visit.clinic }} />}
+      <section className="card assessmentAddenda" aria-label="Saved narrative addenda">
+        <h2>Saved narrative addenda</h2>
+        <div className="assessmentIdentity"><strong>{visit.patient.fullName}</strong><span>{visit.patient.patientNumber} · {visit.visitNumber} · {visit.clinic}</span></div>
+        <p>These notes belong to this visit&apos;s encounters. They do not replace the structured assessment, risk or follow-up fields. Retained structured versions can be reviewed separately in Structured assessment history.</p>
+        {!addenda ? <p role="status">Narrative addenda unavailable. Reload the assessment to review them.</p> : <>
+          <p>{addenda.hasMore ? `Showing the latest ${addenda.limit} narrative addenda. Older addenda are omitted from this view and printout.` : `${addenda.items.length} saved narrative addenda.`} Most recent first.</p>
+          {addenda.items.length === 0 && <p>No narrative addenda recorded for this visit.</p>}
+          {addenda.items.map(item => <article key={item.id} className="assessmentAddendum">
+            <RecordFields fields={[
+              { label: "Recorded by", value: item.author?.displayName || "Recorder not available" },
+              { label: "Recorded at", value: item.createdAt ? `${new Date(item.createdAt).toLocaleString(undefined, { timeZone: facilityTimeZone })} (${facilityTimeZone})` : "Not recorded" },
+              { label: "Encounter reference", value: item.encounterId || "Not recorded" },
+              { label: "Addendum reference", value: item.id },
+              { label: "Reason", value: item.reason || "Not recorded", wide: true },
+              { label: "Narrative addendum", value: item.text || "Not recorded", wide: true },
+            ]} />
+          </article>)}
+        </>}
+      </section>
+      {!record && <p className="assessmentPrintEmpty">No saved assessment is available for this visit.</p>}
+    </section>
   );
 }
 
@@ -472,17 +570,19 @@ function PatientLinkPanel({ visit, relationships, onLinked }: { visit: Visit; re
 
 function ReferralWorkspace({
   visits,
+  initialQuery = "",
   initialVisitId,
   onInitialVisitOpened,
   onMetricsChanged,
 }: {
   visits: Visit[];
+  initialQuery?: string;
   initialVisitId?: string | null;
   onInitialVisitOpened?: () => void;
   onMetricsChanged: () => Promise<void>;
 }) {
   const [referrals, setReferrals] = useState<Referral[]>([]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [visitQuery, setVisitQuery] = useState("");
   const [visit, setVisit] = useState<Visit | null>(null);
   const [key, setKey] = useState(() => crypto.randomUUID());
@@ -648,12 +748,15 @@ export function ReferralRow({ referral, onUpdated, onPrint }: { referral: Referr
 function ReferralLetter({ referral }: { referral: Referral }) {
   return <article className="referralLetter" aria-label="Printable referral letter">
     <FacilityLetterhead facilityName={referral.referringFacility} title="Clinical referral" reference={referral.referralNumber} badge={<strong>{referral.urgency}</strong>} />
-    <section className="summaryIdentity"><div><small>Patient</small><strong>{referral.patient.fullName}</strong><span>{referral.patient.patientNumber}</span></div><div><small>Visit</small><strong>{referral.visit.visitNumber}</strong><span>{referral.visit.clinic}</span></div><div><small>Referral type</small><strong>{referral.type}</strong><span>{new Date(referral.createdAt).toLocaleString()}</span></div><div><small>Appointment</small><strong>{referral.appointmentAt ? new Date(referral.appointmentAt).toLocaleString() : "Not scheduled"}</strong></div></section>
-    <section><h2>Referred to</h2><p><strong>{referral.receivingFacility}</strong>{referral.receivingDepartment ? ` · ${referral.receivingDepartment}` : ""}</p></section>
-    <section><h2>Reason and diagnosis</h2><p>{referral.reason}</p><p><strong>Diagnosis / indication:</strong> {referral.diagnosisSummary}</p></section>
-    <section><h2>Clinical summary and treatment</h2><p>{referral.clinicalSummary}</p></section>
+    <section className="summaryIdentity"><div><small>Patient</small><strong>{referral.patient.fullName}</strong><span>{referral.patient.patientNumber}</span></div><div><small>Visit</small><strong>{referral.visit.visitNumber}</strong><span>{referral.visit.clinic}</span></div><div><small>Referral type</small><strong>{referral.type}</strong><span>{new Date(referral.createdAt).toLocaleString()}</span></div>{referral.appointmentAt && <div><small>Appointment</small><strong>{new Date(referral.appointmentAt).toLocaleString()}</strong></div>}</section>
+    <RecordFields fields={[
+      { label: "Receiving facility", value: referral.receivingFacility }, { label: "Receiving department", value: referral.receivingDepartment },
+      { label: "Reason for referral", value: referral.reason, wide: true },
+      { label: "Diagnosis / indication", value: referral.diagnosisSummary, wide: true },
+      { label: "Clinical summary and treatment", value: referral.clinicalSummary, wide: true },
+    ]} />
     {referral.attachments.length ? <section><h2>Attached findings</h2><ul>{referral.attachments.map((attachment) => <li key={attachment.id}>{attachment.metadata.displayName} — {attachment.sourceType === "LABORATORY_RESULT" ? "laboratory result" : "imaging report"} ({attachment.resultId}; metadata v{attachment.metadataVersion})</li>)}</ul></section> : null}
     {referral.acknowledgements.length ? <section><h2>Receiving-provider acknowledgements</h2><ul>{referral.acknowledgements.map((item) => <li key={item.id}>{item.eventType}: {item.providerName}{item.providerRole ? `, ${item.providerRole}` : ""} — {new Date(item.acknowledgedAt).toLocaleString()}</li>)}</ul></section> : null}
-    <footer><div><small>Referrer</small><strong>{referral.referrerName}</strong><span>{referral.referringDepartment || "Clinical service"}</span></div><div><small>Receiving-provider feedback</small><span>{referral.feedback || "________________________________________________________________"}</span></div></footer>
+    <footer><div><small>Referrer</small><strong>{referral.referrerName}</strong><span>{referral.referringDepartment || "Clinical service"}</span></div>{recordValue(referral.feedback) && <div><small>Receiving-provider feedback</small><span>{referral.feedback}</span></div>}</footer>
   </article>;
 }

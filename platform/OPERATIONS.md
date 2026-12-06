@@ -6,18 +6,36 @@ Production release is deliberately separate from application build and from firs
 
 Set the hosting project root to `platform/`, framework to Next.js, install command to `npm ci`, and build command to `npm run vercel-build`. The root repository's `vercel.json`, Dockerfile and cloud bundle are legacy-only. Preview environments must never receive production database credentials.
 
-Require the GitHub **Platform verification** check in branch protection/rulesets. It verifies types, unit tests, migrations, the production build, the isolated outpatient flow and browser workflows. Merely adding the workflow does not configure branch protection. Build jobs need no live database credentials; database changes run in a separately authorised release context.
+Require the GitHub **Platform verification** check in branch protection/rulesets. It checks production dependency advisories (`npm audit --omit=dev --audit-level=high`), types, unit tests, migrations, the production build, the isolated outpatient flow and browser workflows. Resolve high/critical dependency findings with reviewed compatible updates before release; do not use forced major upgrades or suppress findings to pass CI. The audit depends on the registry and is not a complete security review. Merely adding the workflow does not configure branch protection. Build jobs need no live database credentials; database changes run in a separately authorised release context.
+
+## Mandatory independent test and retest gate
+
+Owner instruction, 16 October 2026: every release must complete a test run and retest using all available collaborating agents before deployment. This gate applies to patches as well as feature releases.
+
+- Freeze a full source SHA and unique version. Run types, unit tests, migrations/constraints, dependency checks, production build, isolated synthetic workflow tests and browser checks before staging or promotion. Never run synthetic fixtures against production.
+- Assign every available agent a recorded independent review or retest scope, including workflow logic, exact persisted outcomes, authorization/facility isolation, failure/retry/audit behavior and release evidence. Record the participating agents, source reviewed, tests/results, limitations and resolution of findings. A passing count or UI success response alone is insufficient.
+- Reproduce each reported defect with a failing regression where practical, then confirm the correction with independently specified expected outcomes. Check stored values, flags, attribution and handoff counts, not only response status.
+- After the final application change, retest the frozen source and obtain successful exact-source hosted CI plus each available reviewer's final result. Any substantive edit invalidates earlier approval for affected scope; unresolved findings block promotion. Document unavailable reviewers rather than silently counting them as a pass.
+- One named coordinator owns production changes. Check the live baseline before promotion, retain immutable source/deployment evidence, and perform read-only live verification afterwards. Preserve history; retrospective clinical-data corrections require separate governed review.
 
 ## Release order
 
-1. Take and externally retain a verified database backup.
-2. Run `npm run release:migrate` as a controlled release job with production `DATABASE_URL`.
+1. Classify the exact-source release against the currently deployed source. For any database/schema/data/provisioning change, take and externally retain a fresh verified database backup before the change. An application-only release must retain proof of no schema/migration/provisioning change and run no database mutation; prior backup evidence is historical, not a new backup.
+2. For a database release, run only the reviewed required migrations through `npm run release:migrate` as a controlled release job with production `DATABASE_URL`. Skip this step for a proven application-only release. Never reuse the October 15 one-release backup exception.
 3. Deploy the immutable application build (`npm run vercel-build`). The build never migrates or seeds a database.
 4. Check `/api/health` for liveness and `/api/ready` for production readiness. Do not direct clinical traffic while readiness is blocked.
-5. Run `npm test`, `npm run test:migrations`, `npm run test:e2e`, and `npm run test:browser`, then record the release evidence in Administration → Release gates. Browser runners without a system Chrome installation must first install Chromium with `npx playwright install chromium`.
+5. Record the pre-deployment test/retest evidence and read-only live checks in Administration → Release gates. The mandatory gate above must already have passed; production is not the test fixture. Browser runners without a system Chrome installation must first install Chromium with `npx playwright install chromium`.
 6. Verify the deployed source and database are the approved pair: `RELEASE_ORIGIN=https://... EXPECTED_RELEASE_SHA=<full commit> EXPECTED_MIGRATION=<migration name> npm run ops:release-verify`. Retain the output with the deployment approval. A mismatch is release drift and blocks clinical use.
 
 Run `npm run db:bootstrap` only for explicit first-time provisioning or a reviewed role/catalogue change. `BOOTSTRAP_ADMIN_PASSWORD` is required to create the initial administrator; reruns do not reactivate a disabled account or overwrite facility metadata.
+
+## Build identity and parallel contributors
+
+The **Mwein version · Build** footer on both public and authenticated screens identifies the loaded application. Expand it for the full source commit, hosting environment, branch and Vercel deployment ID. `/api/health` reports the same release identity; Administration uses its short commit. Follow the [shared version ledger and allocation procedure](certification/releases/README.md); the initial release is 1 (canonical 1.0.0), followed by 1.1.0. For numbered releases, add `EXPECTED_RELEASE_VERSION` to the release-verification environment. A production hosting label or numbered version does not replace the clinical readiness check.
+
+For a CLI release, archive a clean, reviewed Git commit and set `DEPLOYMENT_VERSION` to that full SHA at build time and runtime, with `RELEASE_BRANCH` set to the source branch. Vercel Git deployments supply their corresponding Git variables automatically. Never substitute a mutable branch name for the source SHA or copy another deployment's ID; Vercel supplies its own ID. Keep deployment/job purpose in Vercel metadata and record the deployment URL, source SHA and migration in the release log. Git release tags must be unique and must never be moved to a different commit.
+
+Before promotion, check the live commit against the release baseline. If another contributor has promoted a different commit, reconcile that release before proceeding; do not overwrite it blindly or force-push the shared branch. A staged production build uses `--prod --skip-domain` until validation is complete. Only promote the application deployment; a controlled database release job is never an application candidate. Builds do not migrate or seed the database.
 
 ## Required production configuration
 
@@ -33,13 +51,21 @@ Before enabling provider login, run `npm run ops:oidc-verify` in the release env
 
 ## Backup and restore evidence
 
-Set an explicit dedicated `BACKUP_DIR` and run `npm run ops:backup`. The command creates a PostgreSQL custom-format dump and a SHA-256 checksum. Transfer both to the approved encrypted backup target; the local directory is not the retention control.
+Set an explicit dedicated `BACKUP_DIR` and protected `DATABASE_URL`, then run `npm run ops:backup` with compatible `pg_dump` and `pg_restore` installed. The URL must name an explicit PostgreSQL host, user and database; supported query settings are `sslmode`, `channel_binding` and `connect_timeout`. Other connection overrides, connection-string database names, missing configuration and filesystem-root destinations are refused before starting PostgreSQL. Inherited libpq routing settings are removed. The selected credentials are passed through the child environment, never process arguments; raw tool output is withheld from application/general logs. The operator account and process environment must remain private: this does not make environment variables a secret store or change any credentials.
+
+The utility stages a custom-format dump in a unique `.partial-mwein-*` directory, checks its archive list, decodes the full archive to the null device without connecting a restore target, then hashes the unchanged file. Only after every check passes does it rename the whole directory to `mwein-<timestamp>-<unique suffix>`, containing `backup.dump`, `backup.dump.sha256` and `evidence.json`. Its JSON success output identifies those three paths, source identity digest, byte count and SHA-256. Consumers must use these returned paths rather than assume dumps are directly under `BACKUP_DIR`. Concurrent runs use separate directories. Transfer the complete set to the approved encrypted backup target and verify retained readback; local archive verification does **not** prove external retention, encryption, clinical readiness or a successful restore.
+
+Every nonzero tool exit, any tool stderr (including an exit-zero warning), missing/empty/changed archive, timeout or handled interruption fails closed and emits a sanitized failure phase. `BACKUP_TIMEOUT_SECONDS` bounds each tool invocation (default 900; integer 1–86400). Failed runs remove only their own known staging files; `cleanupFailed: true` requires restricted operator cleanup. An uncatchable process/host crash can leave `.partial-*` artifacts; these are never completed backups. Inspect them under the same access/retention controls before removing them. Do not ingest a partial directory just because an archive file exists.
+
+Provision the dedicated directory on approved protected storage. On POSIX, the parent must exclude group/other access; created run directories use 0700 and files use 0600. On Windows, provision and verify the parent ACL separately: Node's POSIX mode flags do not establish Windows ACL isolation. The command does not encrypt local archives, upload them, enforce expiry or append a facility operations approval. A database-wide backup may contain multiple facilities and is an authorized infrastructure operation, not a facility-scoped clinical export. Retain evidence in the governed operations register and require its existing independent verification; do not invent a staff approver from the operating-system account.
+
+Connection and archive behavior follow PostgreSQL's [libpq environment parameters](https://www.postgresql.org/docs/current/libpq-envars.html), [connection-string expansion](https://www.postgresql.org/docs/current/libpq-connect.html) and [pg_dump documentation](https://www.postgresql.org/docs/current/app-pgdump.html). Environment exposure, separately governed restore testing and whole-cluster recovery remain operational limits; a single database dump omits cluster-wide roles/tablespaces.
 
 At the agreed cadence, create a disposable isolated PostgreSQL database, supply the independently reviewed restore approval and source/target/backup settings described under “Verified disposable restore plan”, and run `npm run ops:restore-drill`. The script requires verified distinct approved database systems before restoration. Run application smoke tests against the restored database, destroy the disposable database through the provider, and attach the results to the Backup and restore governance gate.
 
 ## Audit retention
 
-Patient searches, patient history, active visit worklists, visit summaries and verified diagnostic-result reads now append `CLINICAL_RECORDS_ACCESSED` before returning data. The event records the user, session, facility, fixed workflow context and resource references, without names, search text or clinical notes. A list produces one event containing its resource references; even an empty search is recorded. Responses use `private, no-store`. If the append fails, these endpoints return an error instead of disclosing records; use the approved downtime procedure during an audit-storage outage.
+Patient searches, patient history, active visit worklists, visit summaries and verified diagnostic-result reads now append `CLINICAL_RECORDS_ACCESSED` before returning data. The consultation investigation panel adds the `VISIT_INVESTIGATIONS` context with the visit and disclosed report IDs. The event records the user, session, facility, fixed workflow context and resource references, without names, search text or clinical notes. A list produces one event containing its resource references; even an empty search is recorded. Responses use `private, no-store`. If the append fails, these endpoints return an error instead of disclosing records; use the approved downtime procedure during an audit-storage outage.
 
 These events record authorised server disclosure, not proof of viewing, printing or external delivery. Other endpoints, denied-access monitoring and infrastructure log retention still require a complete coverage review. Audit exports themselves remain sensitive because resource references can identify records.
 
@@ -69,6 +95,10 @@ Each cashier opens a shift before accepting cash. At close, the cashier records 
 Alert on 5xx rate, `/api/health` failure, `/api/ready` failure, repeated login throttles, audit-chain export failure, backup failure, and migration failure. Logs must be shipped off-host with access controls and must never include request bodies, passwords, session cookies, clinical notes, or patient identifiers.
 
 If a clinical save fails, staff must not infer it succeeded. Use the facility downtime register, reconcile from the immutable audit and domain records after recovery, and record the incident under the approved response plan.
+
+## Assigning staff to more than one department
+
+Open **Administration → Users & access**. On a new or existing staff account, check every authorised role under **Assigned roles**, then save. For example, a member assigned both **Clinician** and **Pharmacy & inventory officer** can open both workspaces with one sign-in. To end pharmacy cover, uncheck the pharmacy role and keep Clinician selected. Saving access ends the staff member’s existing sessions; their next sign-in uses the updated selection. Role edits do not create a second staff account or change existing visits or bills.
 
 ## DHA access-control release: reporting permissions
 
@@ -149,3 +179,7 @@ Migration `20260924120000_measured_vitals` adds append-only measurement history 
 Follow [MFA onboarding, key custody and recovery requirements](certification/WORKFORCE-MFA-IMPLEMENTATION.md) before rollout. Migration `20260924130000_workforce_mfa` is required before the new build. Explicitly configure `MFA_REQUIRED=true`, safeguard AUTH_SECRET and enroll separate recovery administrators. Password reset does not remove MFA. Lost-factor recovery requires another authorized administrator with a recent MFA sign-in and a protected identity-check record reference.
 
 Run `ENFORCE_AUDIT_COVERAGE=true npm run ops:audit-coverage`. Review changed routes before updating their hashes in `certification/audit-route-review.json`; do not automatically approve an exception after code changes. See [current remaining-work status](certification/assessment-pack/REMAINING-WORK-STATUS.md). App implementation and configuration are not substitutes for approved operational evidence.
+
+## Rights identity evidence — 1.3.0 candidate
+
+Apply the controlled migration `20261016010000_rights_identity_evidence` only after a fresh verified backup and exact-source checks. Follow the [identity verification procedure and legacy-request rules](certification/RIGHTS-IDENTITY-IMPLEMENTATION.md). No verification evidence is backfilled. Existing request deadlines remain unchanged; older prepared exports require fresh preparation after verification. National HIE consent is a separate workflow, tracked in the [DHA HIE register](certification/assessment-pack/DHA-HIE-REQUIREMENTS.md).

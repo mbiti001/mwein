@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("@/lib/auth", () => ({ requirePermission: vi.fn() }));
 vi.mock("@/lib/disclosure-audit", () => ({ recordDisclosure: vi.fn() }));
-vi.mock("@/lib/db", () => ({ db: Object.fromEntries(["appointment", "referral", "servicePointRecord", "encounter", "queueEntry", "servicePointControl", "visit", "patientRelationship", "user", "role"].map(name => [name, { findMany: vi.fn(), findFirst: vi.fn() }])) }));
+vi.mock("@/lib/db", () => ({ db: Object.fromEntries(["encounterAddendum", "appointment", "referral", "servicePointRecord", "encounter", "queueEntry", "servicePointControl", "visit", "patientRelationship", "user", "role"].map(name => [name, { findMany: vi.fn(), findFirst: vi.fn() }])) }));
 import { requirePermission } from "@/lib/auth";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { db } from "@/lib/db";
@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requirePermission).mockResolvedValue({ id: "actor", facilityId: "facility-a", sessionId: "session", roles: ["FACILITY_ADMIN"], permissions: ["admin.assign_governance"], facility: { timezone: "Africa/Nairobi" } } as any);
   for (const model of Object.values(db) as any[]) model.findMany.mockResolvedValue([]);
-  vi.mocked(db.visit.findFirst).mockResolvedValue({ id, patientId: "patient", encounters: [] } as any);
+  vi.mocked(db.visit.findFirst).mockResolvedValue({ id, patientId: "patient", status: "AWAITING_CLINICIAN", clinicallyClosedAt: null, encounters: [], _count: { encounters: 0 } } as any);
 });
 it.each(cases)("audits $name before returning private data", async ({ read, context }) => {
   const response = await read();

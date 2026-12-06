@@ -1,6 +1,6 @@
 {
   "name": "mwein-hmis-platform",
-  "version": "0.1.0",
+  "version": "1.8.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -10,8 +10,10 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-outpatient.mjs",
+    "test:encounter-pharmacy": "node scripts/e2e-outpatient.mjs --two-prescriptions",
     "test:browser": "playwright test",
     "test:migrations": "node scripts/verify-migrations.mjs",
+    "test:assessment-history-store": "node scripts/verify-assessment-revision-store.mjs",
     "release:migrate": "prisma migrate deploy",
     "db:bootstrap": "node scripts/bootstrap.mjs",
     "ops:backup": "node scripts/backup-postgres.mjs",
@@ -31,13 +33,13 @@
   "dependencies": {
     "@prisma/client": "6.12.0",
     "exceljs": "^4.4.0",
-    "next": "16.3.3",
+    "next": "16.4.6",
     "openai": "^7.15.0",
     "otpauth": "^9.5.2",
     "qrcode": "^1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "zod": "4.5.4"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
@@ -47,11 +49,13 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "pg": "8.23.1",
     "prisma": "6.12.0",
     "typescript": "7.0.2",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   },
   "overrides": {
-    "uuid": "11.1.1"
+    "uuid": "11.1.1",
+    "vite": "8.2.4"
   }
 }

@@ -51,6 +51,7 @@ test("starts triage with blank measured observations and an explicit concern", a
   await page.getByLabel("Estimated age").fill("30");
   await page.getByLabel("Sex at birth *").selectOption("FEMALE");
   await page.getByLabel("Phone *").fill("+254700654321");
+  await page.getByLabel("County *", { exact: true }).fill("Busia");
   await page.getByLabel("Subcounty *").fill("Teso North");
   await page.getByLabel("Consent to treatment *").check();
   await page.getByLabel("Consent to electronic record *").check();
@@ -59,13 +60,25 @@ test("starts triage with blank measured observations and an explicit concern", a
 
   await expect(page.getByLabel("Temperature °C")).toHaveValue("");
   await expect(page.getByLabel("Consciousness")).toHaveValue("");
-  await expect(page.getByLabel("Triage category *")).toHaveValue("");
+  await expect(page.getByRole("group", { name: "Triage category *" }).getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(page.getByLabel("Presenting concern / immediate red flag *")).toBeVisible();
-  await expect(page.getByText("No “normal” observations are prefilled.")).toBeVisible();
+  await expect(page.getByText("No normal observations are prefilled.")).toBeVisible();
   await page.getByLabel("Pregnancy status").selectOption("PREGNANT");
   await page.getByLabel("LNMP — first day of last normal menstrual period").fill("2026-01-01");
   await expect(page.getByLabel("Estimated delivery date")).toHaveValue("2026-10-08");
   await expect(page.getByLabel("Gestational age today")).toHaveValue(/\d+ weeks [0-6] days/);
+  // The category is four large colour-coded choices; one tap selects, and the choice is what is sent.
+  const categories = page.getByRole("group", { name: "Triage category *" });
+  await expect(categories.getByRole("radio")).toHaveCount(4);
+  for (const choice of await categories.locator("label").all()) expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await categories.getByText("Red · Emergency").click();
+  await expect(categories.getByRole("radio", { name: "Red · Emergency" })).toBeChecked();
+  await page.getByLabel("Presenting concern / immediate red flag *").fill("Synthetic difficulty breathing");
+  for (const [label, value] of [["Temperature °C", "37"], ["Pulse /min", "90"], ["Respirations /min", "20"], ["BP systolic", "120"], ["BP diastolic", "80"], ["SpO₂ %", "97"], ["Weight kg", "60"], ["Pain /10", "3"]]) await page.getByLabel(label).fill(value);
+  await page.getByLabel("Consciousness").selectOption("ALERT");
+  const saved = page.waitForRequest(request => /\/api\/visits\/[^/]+\/triage$/.test(request.url()) && request.method() === "POST");
+  await page.getByRole("button", { name: "Complete triage" }).click();
+  expect((await saved).postDataJSON().triageCategory).toBe("EMERGENCY");
 });
 
 test("cancels an undelivered visit with a documented SHA benefit outcome", async ({ page }) => {
@@ -76,6 +89,7 @@ test("cancels an undelivered visit with a documented SHA benefit outcome", async
   await page.getByLabel("Estimated age").fill("41");
   await page.getByLabel("Sex at birth *").selectOption("MALE");
   await page.getByLabel("Phone *").fill("+254700654399");
+  await page.getByLabel("County *", { exact: true }).fill("Busia");
   await page.getByLabel("Subcounty *").fill("Teso North");
   await page.getByLabel("Consent to treatment *").check();
   await page.getByLabel("Consent to electronic record *").check();
@@ -88,7 +102,11 @@ test("cancels an undelivered visit with a documented SHA benefit outcome", async
   await page.getByLabel("SHA outcome").selectOption("BENEFIT_NOT_COVERED");
   await page.getByLabel("SHA check / verification reference").fill("BROWSER-SHA-CHECK-001");
   await page.getByLabel("Cancellation explanation").fill("Routine benefit was unavailable; alternatives and next steps were explained.");
+  const cancellationResponse = page.waitForResponse(response => response.request().method() === "POST" && /\/api\/visits\/[^/]+\/cancel$/.test(response.url()));
   await page.getByRole("button", { name: "Confirm cancellation" }).click();
+  const cancelled = await cancellationResponse;
+  expect(cancelled.status()).toBe(200);
+  expect(await cancelled.json()).toMatchObject({ visit: { status: "CANCELLED" }, cancellation: { reasonCode: "SHA_BENEFIT_OR_ELIGIBILITY", shaOutcome: "BENEFIT_NOT_COVERED", shaEligibilityReference: "BROWSER-SHA-CHECK-001" } });
   await expect(page.getByText(/was cancelled with a documented reason/)).toBeVisible();
 });
 
@@ -112,6 +130,7 @@ test("shows WHO-aligned ANC confirmation and adolescent safeguarding controls", 
   await page.getByLabel("Estimated age").fill("14");
   await page.getByLabel("Sex at birth *").selectOption("FEMALE");
   await page.getByLabel("Phone *").fill("+254711000014");
+  await page.getByLabel("County *", { exact: true }).fill("Busia");
   await page.getByLabel("Subcounty *").fill("Teso North");
   await page.getByLabel("Consent to treatment *").check();
   await page.getByLabel("Consent to electronic record *").check();
@@ -137,7 +156,7 @@ test("blocks senseless ANC counts and alerts on abnormal clinical ranges", async
   await expect(page.getByRole("button", { name: "Resolve entry errors" })).toBeDisabled();
 
   await gravida.fill("1");
-  await page.getByText("Assessment and risk", { exact: true }).click();
+  await page.locator(".serviceAssessment summary").filter({ hasText: "Assessment and risk" }).click();
   await page.locator("label").filter({ hasText: "Fetal heart rate" }).locator("input").fill("170");
   await expect(page.getByText("Clinical review alert — verify these unusual values")).toBeVisible();
   await expect(page.getByText(/Fetal heart rate outside 110–160 bpm/)).toBeVisible();
@@ -145,7 +164,7 @@ test("blocks senseless ANC counts and alerts on abnormal clinical ranges", async
 
 for (const role of [
   { email: "clinician.cover@example.test", visible: ["Consultation", "Registration", "Triage", "Billing"], hidden: ["Pharmacy & stock", "Administration"] },
-  { email: "shared.user@example.test", visible: ["Registration", "Appointments"], hidden: ["Triage", "Consultation", "Billing"] },
+  { email: "shared.user@example.test", visible: ["Registration", "Appointments", "Triage"], hidden: ["Vitals", "Consultation", "Billing"] },
   { email: "nurse@example.test", visible: ["Triage"], hidden: ["Registration", "Consultation", "Billing"] },
   { email: "clinician@example.test", visible: ["Consultation", "Service points", "Patient records"], hidden: ["Registration", "Billing", "Administration"] },
   { email: "laboratory@example.test", visible: ["Laboratory"], hidden: ["Consultation", "Pharmacy & stock", "Billing"] },
@@ -181,7 +200,7 @@ test("shows the new administration workbenches to an authorised administrator", 
   await expect(page.getByRole("heading", { name: "Potential duplicate patients" })).toBeVisible();
 });
 
-test("completes registration and triage through the browser and routes to consultation", async ({ page }) => {
+test("a pending triage save prevents navigation until its result is confirmed", async ({ page }) => {
   await login(page, "admin@mwein.local");
   await page.getByRole("button", { name: "Registration" }).click();
   await page.getByLabel("First name *").fill("Browser");
@@ -189,6 +208,7 @@ test("completes registration and triage through the browser and routes to consul
   await page.getByLabel("Estimated age").fill("32");
   await page.getByLabel("Sex at birth *").selectOption("MALE");
   await page.getByLabel("Phone *").fill("+254711654322");
+  await page.getByLabel("County *", { exact: true }).fill("Busia");
   await page.getByLabel("Subcounty *").fill("Teso North");
   await page.getByLabel("Consent to treatment *").check();
   await page.getByLabel("Consent to electronic record *").check();
@@ -204,8 +224,27 @@ test("completes registration and triage through the browser and routes to consul
   await page.getByLabel("Weight kg").fill("70");
   await page.getByLabel("Pain /10").fill("2");
   await page.getByLabel("Consciousness").selectOption("ALERT");
-  await page.getByLabel("Triage category *").selectOption("ROUTINE");
+  await page.getByRole("radio", { name: "Green · Routine" }).check();
+  let releaseResponse!: () => void;
+  const responseGate = new Promise<void>(resolve => { releaseResponse = resolve; });
+  let requestStarted!: () => void;
+  const started = new Promise<void>(resolve => { requestStarted = resolve; });
+  await page.route("**/api/visits/*/triage", async route => {
+    requestStarted();
+    const response = await route.fetch();
+    await responseGate;
+    await route.fulfill({ response });
+  });
   await page.getByRole("button", { name: "Complete triage" }).click();
+  await started;
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(page.getByLabel("Temperature °C")).toHaveValue("38.1");
+  const confirmed = page.waitForResponse(response => response.url().endsWith("/triage") && response.request().method() === "POST");
+  releaseResponse();
+  await (await confirmed).finished();
+  await expect(page.getByText(/Triage saved for Browser Full Flow/)).toBeVisible();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: "Consultation", exact: true }).click();
   await expect(page.getByText("Browser Full Flow", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Waiting for triage", exact: true })).toHaveCount(0);
 });

@@ -4,10 +4,12 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
+import { duplicateChargeMessage } from "@/lib/single-charge";
 import { appendAudit } from "@/lib/audit";
 import { operationalReference } from "@/lib/domain";
 import { prepareShaDraftClaim, shaGatewayReadiness } from "@/lib/sha";
 import { shaClaimPreparationInputSchema } from "@/lib/sha-claim-preflight";
+import { lineTotal, roundMoney } from "@/lib/payer-coverage";
 
 const schema = z.object({
   payer: z.enum(["SHA", "PRIVATE_INSURER", "EMPLOYER"]),
@@ -46,11 +48,21 @@ export async function POST(
             where: { status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PAID"] } },
             include: { lines: true },
           },
-          visit: { include: { facility: true, patient: { include: { identifiers: true } }, encounters: { include: { diagnoses: true } }, orders: true } },
+          visit: { include: { facility: true, patient: { include: { identifiers: true } }, encounters: { include: { diagnoses: true } }, orders: true, coverages: { where: { active: true }, include: { payer: true } } } },
         },
       });
       if (!invoice)
         throw Object.assign(new Error("Invoice not found"), { status: 404 });
+      // Visits with recorded cover claim from that cover only. Visits without cover keep the
+      // earlier manual claim path for compatibility.
+      const coverage = invoice.visit.coverages[0];
+      if (coverage) {
+        if (coverage.payer.type !== input.payer) throw Object.assign(new Error(`This visit is covered by ${coverage.payer.name}; prepare the claim for that payer`), { status: 422 });
+        if (coverage.memberNumber.trim().toUpperCase() !== input.memberNumber.trim().toUpperCase()) throw Object.assign(new Error("The claim member number does not match the visit cover"), { status: 422 });
+        if (coverage.eligibilityStatus === "NOT_ELIGIBLE") throw Object.assign(new Error("The payer reported this member as not eligible. Change the visit to cash or another payer."), { status: 422 });
+        if (input.shaPreparation && coverage.shaFund && coverage.shaFund !== input.shaPreparation.fund) throw Object.assign(new Error(`The visit cover records SHA fund ${coverage.shaFund}; the claim must use the same fund`), { status: 422 });
+        if (input.shaPreparation && !input.shaPreparation.eligibilityReference && coverage.eligibilityStatus === "VERIFIED_BY_STAFF" && coverage.eligibilityReference) input.shaPreparation.eligibilityReference = coverage.eligibilityReference;
+      }
       if (input.payer === "SHA") {
         const shaNumber = invoice.visit.patient.identifiers.find(identifier => identifier.type === "SHA")?.value;
         if (!shaNumber) throw Object.assign(new Error("Record and verify the patient SHA number before preparing this claim"), { status: 422 });
@@ -74,7 +86,16 @@ export async function POST(
       const alreadyAllocated = new Set(invoice.claims.flatMap(claim => claim.lines.map(line => line.invoiceItemId)));
       const duplicate = selected.find(item => alreadyAllocated.has(item.id));
       if (duplicate) throw Object.assign(new Error(`${duplicate.description} is already allocated to an active claim`), { status: 409 });
-      const amount = selected.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0);
+      const payerLines = selected.map(item => {
+        const total = lineTotal(item);
+        if (!coverage) return { item, payerAmount: total, patientShare: 0 };
+        if (item.patientShareAmount === null) throw Object.assign(new Error(`Record the payer/patient split for ${item.description} before claiming it`), { status: 409 });
+        const patientShare = roundMoney(Number(item.patientShareAmount));
+        const payerAmount = roundMoney(total - patientShare);
+        if (payerAmount <= 0) throw Object.assign(new Error(`${item.description} is fully patient-pay and cannot be claimed`), { status: 422 });
+        return { item, payerAmount, patientShare };
+      });
+      const amount = roundMoney(payerLines.reduce((sum, line) => sum + line.payerAmount, 0));
       const year = new Date().getFullYear();
       const seq = await tx.referenceSequence.upsert({
         where: {
@@ -97,7 +118,9 @@ export async function POST(
           invoiceId: id,
           createdById: user.id,
           payer: input.payer,
-          memberNumber: input.memberNumber,
+          memberNumber: coverage?.memberNumber ?? input.memberNumber,
+          payerId: coverage?.payerId,
+          coverageId: coverage?.id,
           claimNumber: operationalReference(
             invoice.visit.facility.code,
             "CLM",
@@ -109,7 +132,7 @@ export async function POST(
           shaPreparation: shaPreparation as Prisma.InputJsonValue | undefined,
           status: input.submit ? "SUBMITTED" : "DRAFT",
           submittedAt: input.submit ? new Date() : undefined,
-          lines: { create: selected.map(item => ({ invoiceItemId: item.id, amount: new Prisma.Decimal(Number(item.quantity) * Number(item.unitPrice)) })) },
+          lines: { create: payerLines.map(line => ({ invoiceItemId: line.item.id, amount: new Prisma.Decimal(line.payerAmount), patientShareAmount: new Prisma.Decimal(line.patientShare) })) },
         },
       });
       await appendAudit(tx, {
@@ -134,6 +157,8 @@ export async function POST(
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return NextResponse.json(result, { status: 201 });
   } catch (e) {
+    const duplicateCharge = duplicateChargeMessage(e);
+    if (duplicateCharge) return NextResponse.json({ error: duplicateCharge }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
     return apiError(e);
   }
 }

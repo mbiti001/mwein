@@ -1,0 +1,125 @@
+{
+  "application": "Mwein HMIS",
+  "releases": [
+    {
+      "version": "1.0.0",
+      "displayName": "1",
+      "status": "deployed",
+      "source": "1f9ce53871a81daeff1448b7b6fd04bc638d095c",
+      "deploymentId": "dpl_6at1exbSbP6ufqMSc64MvzzpNhkF",
+      "evidence": "2026-10-15-1f9ce53.json",
+      "note": "Retrospective designation requested by the owner; the historical source and deployment are unchanged."
+    },
+    {
+      "version": "1.1.0",
+      "displayName": "1.1.0",
+      "status": "deployed",
+      "branch": "codex/hosipoa-expiry-report",
+      "requiredMigration": "20261015193000_rights_response_delivery",
+      "note": "Verified private backup, controlled rights-delivery migration, exact-source CI and public browser verification completed. Independent patient-use approval remains blocked.",
+      "source": "98ba5cfaa56d97ccb41b83967796d082c38b1bbc",
+      "deploymentId": "dpl_78MkuDQq5y5StPisHXizVCFME8CN",
+      "evidence": "2026-10-15-1.1.0.json"
+    },
+    {
+      "version": "1.2.0",
+      "displayName": "1.2.0",
+      "status": "deployed",
+      "branch": "codex/mwein-platform",
+      "requiredMigration": "20261016001000_clinic_document_numbering",
+      "note": "Structured clinic/PO/GRN serials, diagnostic review and backup hardening released after fresh private backup, controlled migrations, exact-source CI and live browser verification. Independent patient-use readiness remains blocked.",
+      "source": "601a591799461719678e082b31144ea41a918b56",
+      "deploymentId": "dpl_DeoV14bAxdDBqtqbrFDtdysANWob",
+      "evidence": "2026-10-16-1.2.0.json"
+    },
+    {
+      "version": "1.3.0",
+      "displayName": "1.3.0",
+      "status": "deployed",
+      "branch": "codex/mwein-platform",
+      "note": "Combined rights identity and patient-journey release verified after fresh private backup, controlled rights migration, exact-source CI and live desktop/tablet/phone checks. Clinical readiness remains blocked. Later 1.4.0 work is not included.",
+      "requiredMigration": "20261016010000_rights_identity_evidence",
+      "source": "65b66f8cf435b7f555c2e4e7705cddd7599e63e7",
+      "deploymentId": "dpl_Trb7SALM7hMdjL8YZrzDcpHYWudv",
+      "evidence": "2026-10-16-1.3.0.json"
+    },
+    {
+      "version": "1.4.0",
+      "displayName": "1.4.0",
+      "status": "deployed",
+      "branch": "codex/mwein-platform",
+      "note": "Diagnostic table/search/paging deployed from exact successful CI source. Public desktop/tablet/phone and Vercel checks passed. No database changes. Clinical readiness remains blocked; later prescribing and unified vitals/triage work is separate.",
+      "source": "e21384455f78449a1fb4437a9836797baf52615b",
+      "deploymentId": "dpl_FouhRPioAV9Ak9YqdzdCGdkzTTwa",
+      "evidence": "2026-10-16-1.4.0.json"
+    },
+    {
+      "version": "1.5.0",
+      "displayName": "1.5.0",
+      "status": "deployed",
+      "branch": "codex/mwein-platform",
+      "note": "Multi-medicine prescribing, safe revisions and retries, governed inactive Kenya medicine references, patient-summary exclusions. Exact-source CI and live browser/Vercel checks passed. Application-only release; clinical readiness remains blocked.",
+      "source": "fe310daf67b2f4ab8caf4aa297cac70906ac1ed2",
+      "deploymentId": "dpl_5nckHZrUB5ev2HjXH8tPs5juNTTL",
+      "evidence": "2026-10-16-1.5.0.json"
+    },
+    {
+      "version": "1.6.0",
+      "displayName": "1.6.0",
+      "status": "deployed",
+      "branch": "codex/mwein-platform",
+      "note": "One Triage navigation destination with Vitals inside, automatic reuse, partial-set completion with original provenance, atomic measurement/assessment/handoff and safe retries. Exact-source CI and live browser/Vercel checks passed. Application-only release; clinical readiness remains blocked. Known inherited observation-flag defect discovered as promotion completed; values/handoffs pass but logical completeness is not claimed. Separate 1.6.1 correction deployed for future writes; historical observations remain unchanged.",
+      "source": "acd30b4b46042a910c1dcead64c944154212c7b6",
+      "deploymentId": "dpl_7dQC4aP5KLoWcwgDwboabjUGGV5c",
+      "evidence": "2026-10-16-1.6.0.json"
+    },
+    {
+      "version": "1.6.1",
+      "displayName": "1.6.1",
+      "status": "deployed",
+      "branch": "codex/mwein-platform",
+      "note": "Correct per-observation abnormal and critical flags and reject blank or invalid numeric triage inputs before writes, preserving existing thresholds, original observations, shared Triage/Vitals workflow and all prior release work. Exact-source CI and live browser/Vercel checks passed. Application-only release; clinical readiness remains blocked.",
+      "source": "a0a0909bf61d2b0e382689a523b3b126d40d9eb6",
+      "deploymentId": "dpl_4XsM4VZuihAG9BFNiHzjDD7WR335",
+      "evidence": "2026-10-16-1.6.1.json"
+    },
+    {
+      "version": "1.6.2",
+      "displayName": "1.6.2",
+      "status": "deployed",
+      "branch": "codex/mwein-platform",
+      "note": "Demographic and emergency form corrections, compact responsive workflow tables, bounded confirmed-abort transaction handling and native PostgreSQL fixtures. Exact-source hosted/local checks, independent reviews, public browser and redirects passed. Application-only release; clinical readiness remains blocked.",
+      "source": "89e693df430571b9371cefad7db1e750ae41fe30",
+      "deploymentId": "dpl_F3uShagMUnYftappZnbrmSdTf42T",
+      "evidence": "2026-10-19-1.6.2.json"
+    },
+    {
+      "version": "1.7.0",
+      "displayName": "1.7.0",
+      "status": "deployed",
+      "branch": "codex/encounter-pharmacy-workflow",
+      "note": "Promoted to the engineering pilot. Release identity, migration and sign-in verified. Clinical readiness is blocked and patient use is on hold. FHIR remains disabled.",
+      "source": "1a0faef367af32fab5e237b8d107aa2bb20a13d1",
+      "deploymentId": "dpl_BPBWRsdCteheQtycirQ93bWbGufm"
+    },
+    {
+      "version": "1.7.1",
+      "displayName": "1.7.1",
+      "status": "deployed",
+      "branch": "codex/encounter-pharmacy-workflow",
+      "note": "Order the outpatient encounter around investigations, treatment, final diagnosis and disposition. Use a compact medicine editor and enable direct issue-unit calculation without preset clinical regimens.",
+      "source": "8161e98994ebc087babda1618d923df94c0fec9c",
+      "deploymentId": "dpl_GtEoZBAUuDgXmP1btfkPUxoonSTj"
+    },
+    {
+      "version": "1.8.0",
+      "displayName": "1.8.0",
+      "status": "deployed",
+      "branch": "codex/encounter-workspace",
+      "note": "Patient encounter with section navigation, patient overview and responsive saved prescriptions. Authorised staff can hold multiple roles. Engineering pilot, patient use on hold.",
+      "source": "e24baeafc2b312649c116c70538acb7f273d4e95",
+      "deploymentId": "dpl_GqyVZE2MoifC7Gdyg13vr5SAw6Bz",
+      "evidence": "2026-11-10-1.8.0.json"
+    }
+  ]
+}

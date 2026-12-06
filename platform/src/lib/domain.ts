@@ -35,7 +35,7 @@ export const patientRegistrationSchema = z.object({
   familyName: z.string().trim().min(1).max(60).optional(),
   fullName: z.string().trim().min(3).max(160).optional(),
   dateOfBirth: z.iso.date().optional(),
-  estimatedAgeYears: z.coerce.number().int().min(0).max(120).optional(),
+  estimatedAgeYears: z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number()).pipe(z.number().int().min(0).max(120)).optional(),
   sexAtBirth: z.enum(["FEMALE", "MALE", "INTERSEX", "UNKNOWN"]).default("UNKNOWN"),
   phone: z.string().trim().min(7).max(30).optional(),
   alternativePhone: z.string().trim().max(30).optional(),
@@ -74,18 +74,23 @@ export const patientRegistrationSchema = z.object({
   }
 });
 
+// Browser number inputs arrive as strings; blanks, null and booleans are not observations.
+const triageNumber = (bounds: z.ZodNumber) => z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number()).pipe(bounds);
+
 export const triageSchema = z.object({
+  requestKey: z.uuid().optional(),
+  measuredAt: z.iso.datetime().refine(value => new Date(value).getTime() <= Date.now(), "Measurement time cannot be in the future").optional(),
   reviewedVitalsId: z.uuid().optional(),
   chiefComplaint: z.string().trim().min(2).max(500),
-  temperatureC: z.coerce.number().min(25).max(45),
-  pulseBpm: z.coerce.number().int().min(20).max(300),
-  respiratoryRate: z.coerce.number().int().min(4).max(100),
-  systolicBp: z.coerce.number().int().min(40).max(300),
-  diastolicBp: z.coerce.number().int().min(20).max(200),
-  oxygenSaturation: z.coerce.number().min(40).max(100),
-  weightKg: z.coerce.number().positive().max(500),
-  heightCm: z.coerce.number().positive().max(260).optional(),
-  painScore: z.coerce.number().int().min(0).max(10),
+  temperatureC: triageNumber(z.number().min(25).max(45)),
+  pulseBpm: triageNumber(z.number().int().min(20).max(300)),
+  respiratoryRate: triageNumber(z.number().int().min(4).max(100)),
+  systolicBp: triageNumber(z.number().int().min(40).max(300)),
+  diastolicBp: triageNumber(z.number().int().min(20).max(200)),
+  oxygenSaturation: triageNumber(z.number().min(40).max(100)),
+  weightKg: triageNumber(z.number().positive().max(500)),
+  heightCm: triageNumber(z.number().positive().max(260)).optional(),
+  painScore: triageNumber(z.number().int().min(0).max(10)),
   consciousness: z.enum(["ALERT", "VOICE", "PAIN", "UNRESPONSIVE"]),
   triageCategory: z.enum(["ROUTINE", "PRIORITY", "URGENT", "EMERGENCY"]),
   notes: z.string().trim().max(2000).optional(),
@@ -115,16 +120,34 @@ export function patientClinicalGroup(patient: PatientDemographics, now = new Dat
 
 export type TriageVitals = Pick<z.infer<typeof triageSchema>, "temperatureC" | "pulseBpm" | "respiratoryRate" | "systolicBp" | "diastolicBp" | "oxygenSaturation" | "painScore" | "consciousness">;
 
+// Field-specific flags use the existing triage thresholds, not a new clinical policy.
+export function triageObservationFlags(vitals: TriageVitals) {
+  const flag = (abnormal: boolean, critical = false) => ({ abnormal, critical });
+  return {
+    TEMP: flag(vitals.temperatureC < 35 || vitals.temperatureC >= 39),
+    PULSE: flag(vitals.pulseBpm < 50 || vitals.pulseBpm > 130),
+    RESP_RATE: flag(vitals.respiratoryRate < 10 || vitals.respiratoryRate > 30),
+    BP_SYS: flag(vitals.systolicBp < 90 || vitals.systolicBp >= 180, vitals.systolicBp < 90 || vitals.systolicBp >= 180),
+    BP_DIA: flag(vitals.diastolicBp >= 120, vitals.diastolicBp >= 120),
+    SPO2: flag(vitals.oxygenSaturation < 90, vitals.oxygenSaturation < 90),
+    PAIN: flag(vitals.painScore >= 7),
+    CONSCIOUSNESS: flag(vitals.consciousness !== "ALERT", vitals.consciousness !== "ALERT"),
+    // No existing triage alert rule classifies weight or height in isolation.
+    WEIGHT: flag(false), HEIGHT: flag(false),
+  };
+}
+
 export function assessTriageVitals(vitals: TriageVitals) {
+  const flags = triageObservationFlags(vitals);
   const alerts: { severity: "CRITICAL" | "WARNING"; message: string }[] = [];
-  if (vitals.oxygenSaturation < 90) alerts.push({ severity: "CRITICAL", message: "Oxygen saturation below 90%" });
+  if (flags.SPO2.critical) alerts.push({ severity: "CRITICAL", message: "Oxygen saturation below 90%" });
   if (vitals.systolicBp < 90) alerts.push({ severity: "CRITICAL", message: "Systolic blood pressure below 90 mmHg" });
-  if (vitals.systolicBp >= 180 || vitals.diastolicBp >= 120) alerts.push({ severity: "CRITICAL", message: "Severely elevated blood pressure" });
-  if (vitals.temperatureC < 35 || vitals.temperatureC >= 39) alerts.push({ severity: "WARNING", message: "Temperature outside the expected range" });
-  if (vitals.respiratoryRate < 10 || vitals.respiratoryRate > 30) alerts.push({ severity: "WARNING", message: "Respiratory rate outside the expected range" });
-  if (vitals.pulseBpm < 50 || vitals.pulseBpm > 130) alerts.push({ severity: "WARNING", message: "Pulse outside the expected range" });
-  if (vitals.painScore >= 7) alerts.push({ severity: "WARNING", message: "Severe pain score reported" });
-  if (vitals.consciousness !== "ALERT") alerts.push({ severity: "CRITICAL", message: `Reduced consciousness: ${vitals.consciousness.toLowerCase()}` });
+  if ((flags.BP_SYS.critical && vitals.systolicBp >= 180) || flags.BP_DIA.critical) alerts.push({ severity: "CRITICAL", message: "Severely elevated blood pressure" });
+  if (flags.TEMP.abnormal) alerts.push({ severity: "WARNING", message: "Temperature outside the expected range" });
+  if (flags.RESP_RATE.abnormal) alerts.push({ severity: "WARNING", message: "Respiratory rate outside the expected range" });
+  if (flags.PULSE.abnormal) alerts.push({ severity: "WARNING", message: "Pulse outside the expected range" });
+  if (flags.PAIN.abnormal) alerts.push({ severity: "WARNING", message: "Severe pain score reported" });
+  if (flags.CONSCIOUSNESS.critical) alerts.push({ severity: "CRITICAL", message: `Reduced consciousness: ${vitals.consciousness.toLowerCase()}` });
   return alerts;
 }
 

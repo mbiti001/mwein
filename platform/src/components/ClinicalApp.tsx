@@ -1,16 +1,21 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { rolesSummary } from "@/lib/role-labels";
+import { departmentForScreen, departmentQueueCounts, FORMS_PERMISSION, homeWorkTiles, visibleDepartments } from "@/lib/department-modules";
 import dynamic from "next/dynamic";
-import { assessTriageVitals, patientClinicalGroup } from "@/lib/domain";
+import { flushSync } from "react-dom";
+import { confirmWorkspaceNavigation } from "@/components/useUnsavedConsultation";
+import { patientClinicalGroup } from "@/lib/domain";
+import { registrationFormPayload } from "@/lib/registration-input";
 import type { StockFocus } from "@/components/InventoryWorkstation";
-import VisitVitalsPanel from "@/components/VisitVitalsPanel";
 import { Button } from "@/components/ui/Button";
+import { PatientJourney } from "./PatientJourney";
+import type { ConsultationVisit } from "./ConsultationWorkstation";
 import { activeServiceTasks, servicePoints, isWaitingOverdue, type ServicePointCode } from "@/lib/service-points";
 import { appointmentClinics } from "@/lib/appointments";
 import { careServiceForClinic } from "@/lib/care-service-points";
-import { jsonRequest } from "@/lib/client-http";
-import { dateInTimeZone, gestationalAgeLabel, pregnancyDatingFromLnmp } from "@/lib/pregnancy-dating";
+import { ApiRequestError, jsonRequest } from "@/lib/client-http";
 import { documentDefinitions, documentKinds } from "@/lib/clinic-documents";
 import { BrandWordmark } from "@/components/FacilityBrand";
 import ReadinessSnapshot from "@/components/ReadinessSnapshot";
@@ -18,6 +23,10 @@ import MfaWorkstation from "@/components/MfaWorkstation";
 import VisitClosurePanel from "@/components/VisitClosurePanel";
 import PatientIdentityPanel from "@/components/PatientIdentityPanel";
 import { shaCancellationOutcomes, visitCancellationReasons } from "@/lib/visit-cancellation";
+import { useWorklist } from "@/lib/use-worklist";
+import type { FollowUpPatient } from "@/lib/follow-ups";
+import { isOpenClinicalVisit } from "@/lib/visit-check-in";
+import PayerCoverageFields, { coverageFromForm } from "@/components/PayerCoverageFields";
 
 const ClinicForms = dynamic(() => import("@/components/ClinicForms"));
 
@@ -29,13 +38,14 @@ const BillingWorkstation = dynamic(() => import("@/components/BillingWorkstation
 const VisitSummaryWorkstation = dynamic(() => import("@/components/VisitSummaryWorkstation"), { loading: workspaceLoading });
 const ImagingWorkstation = dynamic(() => import("@/components/ImagingWorkstation"), { loading: workspaceLoading });
 const SurveillanceWorkstation = dynamic(() => import("@/components/SurveillanceWorkstation"), { loading: workspaceLoading });
-const VitalsWorkstation = dynamic(() => import("@/components/VitalsWorkstation"), { loading: workspaceLoading });
+const VitalsTriageWorkstation = dynamic(() => import("@/components/VitalsTriageWorkstation"), { loading: workspaceLoading });
 const ReportingWorkstation = dynamic(() => import("@/components/ReportingWorkstation"), { loading: workspaceLoading });
 const AppointmentWorkstation = dynamic(() => import("@/components/AppointmentWorkstation"), { loading: workspaceLoading });
 const AdminCenter = dynamic(() => import("@/components/AdminCenter"), { loading: workspaceLoading });
 const ServicePointsWorkstation = dynamic(() => import("@/components/ServicePointsWorkstation"), { loading: workspaceLoading });
 const QueueOperationsPanel = dynamic(() => import("@/components/QueueOperationsPanel"), { loading: workspaceLoading });
 const FollowUpWorkstation = dynamic(() => import("@/components/FollowUpWorkstation"), { loading: workspaceLoading });
+const DiagnosticReviewWorkstation = dynamic(() => import("@/components/DiagnosticReviewWorkstation"), { loading: workspaceLoading });
 
 type User = {
   displayName: string;
@@ -55,13 +65,14 @@ type Patient = {
   dateOfBirth?: string | null;
   estimatedAgeYears?: number | null;
   contacts?: { value: string }[];
+  identifiers?: { type: string; value: string }[];
   allergies?: {
     substance: string;
     reaction?: string | null;
     severity?: string | null;
   }[];
 };
-type Visit = {
+export type Visit = {
   id: string;
   visitNumber: string;
   clinic: string;
@@ -69,6 +80,7 @@ type Visit = {
   priority: string;
   status: string;
   clinicallyClosedAt?: string | null;
+  triage?: ConsultationVisit["triage"];
   reason?: string;
   arrivedAt: string;
   patient: Patient;
@@ -142,11 +154,11 @@ type Screen =
   | "registration"
   | "appointments"
   | "visit"
-  | "vitals"
   | "triage"
   | "servicePoints"
   | "consultation"
   | "diagnostics"
+  | "diagnosticReviews"
   | "imaging"
   | "pharmacy"
   | "billing"
@@ -165,11 +177,25 @@ async function api<T>(url: string, options?: RequestInit): Promise<T> {
 export default function ClinicalApp() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [screen, setScreen] = useState<Screen>("dashboard");
+  const [screen, setScreenState] = useState<Screen>("dashboard");
+  const [encounterWorkspaceOpen, setEncounterWorkspaceOpen] = useState(false);
+  const encounterFocused = screen === "consultation" && encounterWorkspaceOpen;
+  const navigationVersion = useRef(0);
+  const setScreen = useCallback((next: Screen) => {
+    navigationVersion.current++;
+    setScreenState(next);
+  }, []);
+  // A completed request may refresh data, but must not undo later navigation.
+  const renderedNavigationVersion = navigationVersion.current;
+  const stillOnThisScreen = () => navigationVersion.current === renderedNavigationVersion;
   const [visits, setVisits] = useState<Visit[]>([]);
   const [selected, setSelected] = useState<Patient | null>(null);
   const [appointment, setAppointment] = useState<{ id: string; clinic: string } | null>(null);
+  const [appointmentFocus, setAppointmentFocus] = useState<{ patient: FollowUpPatient; appointmentId: string } | null>(null);
+  const [referralFocus, setReferralFocus] = useState<string | null>(null);
+  const [recordFocus, setRecordFocus] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [navigationError, setNavigationError] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [focusedVisitId, setFocusedVisitId] = useState<string | null>(null);
   const [contextVisitId, setContextVisitId] = useState<string | null>(null);
@@ -197,6 +223,12 @@ export default function ClinicalApp() {
     visitsRequest.current = request;
     return request;
   }, []);
+
+  useEffect(() => {
+    if (screen === "pharmacy" && user?.permissions.includes("visit.read")) {
+      void loadVisits().catch(() => undefined);
+    }
+  }, [screen, user, loadVisits]);
 
   useEffect(() => {
     api<{ user: User }>("/api/auth/me")
@@ -231,10 +263,10 @@ export default function ClinicalApp() {
       appointments: "Appointments",
       visit: "Clinic check-in",
       triage: "Triage",
-      vitals: "Vitals",
       servicePoints: "Service points",
       consultation: "Consultation",
       diagnostics: "Laboratory",
+      diagnosticReviews: "Diagnostic review work",
       imaging: "Imaging",
       pharmacy: "Pharmacy & stock",
       billing: "Billing",
@@ -279,37 +311,34 @@ export default function ClinicalApp() {
     }} />;
 
   const openVisit = (patient?: Patient) => {
+    setAppointment(null);
+    setContextVisitId(null);
     setSelected(patient || null);
     setScreen("visit");
     setNotice("");
   };
-  const allNav: [Screen, string, string?][] = [
-    ["dashboard", "Home"],
-    ["registration", "Registration", "patient.create"],
-    ["appointments", "Appointments", "visit.create"],
-    ["followUps", "Follow-up work", "visit.read"],
-    ["triage", "Triage", "triage.write"],
-    ["vitals", "Vitals", "vitals.write"],
-    ["servicePoints", "Service points", "encounter.write"],
-    ["consultation", "Consultation", "encounter.write"],
-    ["diagnostics", "Laboratory", "laboratory.write"],
-    ["imaging", "Imaging", "imaging.write"],
-    ["pharmacy", "Pharmacy & stock", "inventory.view"],
-    ["billing", "Billing", "billing.read"],
-    ["summaries", "Patient records", "clinical.summary.read"],
-    ["surveillance", "Local IDSR", "surveillance.read"],
-  ];
-  const nav: [Screen, string][] = allNav.filter(([, , permission]) => !permission || user.permissions.includes(permission)).map(([key, label]) => [key, label]);
-  if (user.permissions.some(permission => ["reports.clinical", "reports.operations"].includes(permission)))
-    nav.push(["reports", "Reports"]);
-  if ((user.permissions || []).includes("admin.dashboard"))
-    nav.push(["admin", "Administration"]);
-  if (documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission))) nav.push(["forms", "Clinic forms"]);
+  async function signOut() {
+    if (!confirmWorkspaceNavigation()) return;
+    setNavigationError("");
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+      flushSync(() => setUser(null));
+      location.reload();
+    } catch {
+      setNavigationError("Sign out could not be confirmed. Your open form is still here. Check the connection and try again.");
+    }
+  }
+
+  // Modules are grouped by department, following the MWEIN_HMIS navigation (§14).
+  // Triage, consultation and service points open from patient queues, not the menu.
+  const departments = visibleDepartments(user.permissions, documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission)) ? [FORMS_PERMISSION] : []);
+  const queueCounts = departmentQueueCounts(visits, user.permissions);
+  const currentDepartment = departmentForScreen(screen);
   return (
-    <main className="shell">
-      <button className="mobileNavToggle" aria-label={mobileNavOpen ? "Close menu" : "☰ Menu"} aria-expanded={mobileNavOpen} aria-controls="main-navigation" onClick={() => setMobileNavOpen(value => !value)}><span>{mobileNavOpen ? "Close menu" : "☰ Menu"}</span><span aria-hidden="true"><BrandWordmark className="mobileWordmark" /></span></button>
-      {mobileNavOpen && <button className="navScrim" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
-      <aside className={`sidebar ${mobileNavOpen ? "mobileOpen" : ""}`} id="main-navigation">
+    <main className={`shell ${encounterFocused ? "encounterFocused" : ""}`}>
+      {!encounterFocused && <button className="mobileNavToggle noPrint" aria-label={mobileNavOpen ? "Close menu" : "☰ Menu"} aria-expanded={mobileNavOpen} aria-controls="main-navigation" onClick={() => setMobileNavOpen(value => !value)}><span>{mobileNavOpen ? "Close menu" : "☰ Menu"}</span><span aria-hidden="true"><BrandWordmark className="mobileWordmark" /></span></button>}
+      {!encounterFocused && mobileNavOpen && <button className="navScrim noPrint" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
+      {!encounterFocused && <aside className={`sidebar ${mobileNavOpen ? "mobileOpen" : ""}`} id="main-navigation">
         <div className="brand brandWithWordmark">
           <BrandWordmark />
           <div>
@@ -317,32 +346,39 @@ export default function ClinicalApp() {
             <small>Exceptional care close to you.</small>
           </div>
         </div>
-        <nav>
-          {nav.map(([key, label]) => (
-            <button
-              className={screen === key ? "active" : ""}
-              onClick={() => { setReturnToConsultation(false); setScreen(key); setFocusedVisitId(null); setStockFocus(null); setMobileNavOpen(false); }}
-              key={key}
-            >
-              {label}
-            </button>
-          ))}
+        <nav aria-label="Department modules">
+          {departments.map(department => {
+            const waiting = department.queue ? queueCounts[department.queue] || 0 : 0;
+            const countId = `nav-count-${department.key}`;
+            return (
+              <div className={`navGroup ${currentDepartment?.key === department.key ? "currentDepartment" : ""}`} data-department={department.key} key={department.key} role="group" aria-label={department.label}>
+                {department.key !== "home" && <span className="navGroupLabel" aria-hidden="true">{department.label}{department.queue && <span className={`navCount ${waiting ? "" : "empty"}`}>{waiting}</span>}</span>}
+                {department.queue && <span id={countId} className="visuallyHidden">{waiting} waiting</span>}
+                {department.entries.map(({ screen: key, label }, index) => (
+                  <button
+                    className={screen === key ? "active" : ""}
+                    aria-current={screen === key ? "page" : undefined}
+                    aria-describedby={department.queue && index === 0 ? countId : undefined}
+                    onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); if (key === "visit") { setSelected(null); setAppointment(null); } setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
+                    key={key}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="facility">
           <small>Signed in as</small>
           <strong>{user.displayName}</strong>
           <span>{user.facility.name}</span>
-          <button
-            onClick={async () => {
-              await api("/api/auth/logout", { method: "POST" });
-              location.reload();
-            }}
-          >
-            Sign out
-          </button>
+          <button onClick={signOut}>Sign out</button>
         </div>
-      </aside>
+      </aside>}
       <section className="workspace">
+        {!encounterFocused && currentDepartment && currentDepartment.key !== "home" && <p className="moduleTrail noPrint" data-department={currentDepartment.key}><span>{currentDepartment.label}</span>{currentDepartment.queue && <span className="moduleTrailCount">{queueCounts[currentDepartment.queue] || 0} waiting</span>}</p>}
+        {navigationError && <p className="alert" role="alert">{navigationError}</p>}
         {visitsRefreshFailed && user.permissions.includes("visit.read") && (
           <div className="alert syncWarning" role="status">
             <span>
@@ -354,9 +390,10 @@ export default function ClinicalApp() {
             <button className="secondary" onClick={() => void loadVisits().catch(() => undefined)}>Retry</button>
           </div>
         )}
-        {user.permissions.includes("patient.read") && (
+        {!encounterFocused && user.permissions.includes("patient.read") && (
           <GlobalPatientFinder onSelect={(patient) => {
-            const activeVisit = visits.find(visit => visit.patient.id === patient.id);
+            if (!confirmWorkspaceNavigation()) return;
+            const activeVisit = visits.find(visit => visit.patient.id === patient.id && isOpenClinicalVisit(visit));
             if (activeVisit) {
               setContextVisitId(activeVisit.id);
               setNotice(`${patient.fullName} is open in visit ${activeVisit.visitNumber}. Use “Open current task” to continue.`);
@@ -364,11 +401,7 @@ export default function ClinicalApp() {
             } else openVisit(patient);
           }}/>
         )}
-        {screen !== "dashboard" &&
-          !["forms", "summaries", "reports", "surveillance", "vitals", "security", "appointments", "admin"].includes(screen) && (
-            <WorkflowSteps screen={screen} />
-          )}{" "}
-        {contextVisitId && (() => {
+        {!encounterFocused && contextVisitId && (() => {
           const visit = visits.find(item => item.id === contextVisitId);
           return visit ? <PatientContextBar
             visit={visit}
@@ -376,9 +409,10 @@ export default function ClinicalApp() {
             showBalance={user.permissions.includes("billing.read")}
             canCancel={user.permissions.includes("visit.cancel")}
             onClear={() => setContextVisitId(null)}
-            onOpen={(target) => { setFocusedVisitId(visit.id); setScreen(target); }}
+            onOpen={(target) => { if (!confirmWorkspaceNavigation()) return; setFocusedVisitId(visit.id); setScreen(target); }}
             onCancelled={async () => {
               await loadVisits();
+              if (!stillOnThisScreen()) return;
               setContextVisitId(null);
               setFocusedVisitId(null);
               setScreen("dashboard");
@@ -386,13 +420,15 @@ export default function ClinicalApp() {
             }}
           /> : null;
         })()}
-        {notice && <div className="alert success" role="status">{notice}</div>}
+        {!encounterFocused && notice && <div className="alert success" role="status">{notice}</div>}
         {screen === "dashboard" && (
           <Dashboard
             visits={visits}
             onGovernance={() => setScreen("admin")}
+            onOpenWorkspace={target => { if (!confirmWorkspaceNavigation()) return; if (target === "visit") { setSelected(null); setAppointment(null); } setContextVisitId(null); setFocusedVisitId(null); setNotice(""); setScreen(target); }}
             user={user}
             onStart={() => {
+              setContextVisitId(null); setAppointment(null);
               setScreen("registration");
               setNotice("");
             }}
@@ -404,6 +440,8 @@ export default function ClinicalApp() {
         {screen === "registration" && (
           <PatientRegister
             onRegistered={(patient) => {
+              if (!stillOnThisScreen()) return;
+              setContextVisitId(null); setAppointment(null);
               setSelected(patient);
               setNotice(
                 `${patient.fullName} registered as ${patient.patientNumber}.`,
@@ -415,7 +453,11 @@ export default function ClinicalApp() {
         )}
         {screen === "appointments" && (
           <AppointmentWorkstation
+            key={appointmentFocus?.appointmentId || "appointments"}
+            initialPatient={appointmentFocus?.patient}
+            initialAppointmentId={appointmentFocus?.appointmentId}
             onCheckIn={(booked) => {
+              setContextVisitId(null);
               setSelected(booked.patient);
               setAppointment({ id: booked.id, clinic: booked.clinic });
               setNotice(`Confirm check-in for ${booked.patient.fullName}.`);
@@ -425,30 +467,62 @@ export default function ClinicalApp() {
         )}
         {screen === "visit" && (
           <StartVisit
+            key={`${selected?.id || "search"}:${appointment?.id || "walk-in"}`}
             patient={selected}
             appointment={appointment}
             fromConsultation={returnToConsultation}
             onCreated={async (visit) => {
-              await loadVisits();
+              const refreshed = await loadVisits().then(() => true, () => false);
+              if (!stillOnThisScreen()) return;
               setAppointment(null);
               setContextVisitId(visit.id);
               setFocusedVisitId(visit.id);
+              if (!isOpenClinicalVisit(visit)) {
+                setNotice(`Check-in was already saved as ${visit.visitNumber}. This visit is now closed; no new visit was created.`);
+                setFocusedVisitId(null); setContextVisitId(null); setScreen("dashboard");
+                return;
+              }
+              if (!refreshed) {
+                setNotice(`Check-in saved as ${visit.visitNumber}. Refresh the queue to open the saved visit.`);
+                setFocusedVisitId(null); setScreen("dashboard");
+                return;
+              }
+              const refill = visit.clinic === "Medicine refill";
+              const initialStatus = refill ? "AWAITING_PHARMACY" : visit.clinic === "Walk-in" ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE";
+              if (visit.status && visit.status !== initialStatus) {
+                setNotice(`Check-in saved as ${visit.visitNumber}. This visit has progressed to ${visit.status.replaceAll("_", " ").toLowerCase()}; continue its current task.`);
+                setFocusedVisitId(null); setScreen("dashboard");
+                return;
+              }
+              if (refill) {
+                setNotice(`${visit.visitNumber} started and sent to pharmacy for a medicine refill.`);
+                setScreen(user.permissions.includes("pharmacy.dispense") ? "pharmacy" : "dashboard");
+                return;
+              }
               const direct = visit.clinic === "Walk-in";
               setNotice(`${visit.visitNumber} started and sent to ${direct ? "the walk-in clinical review" : "triage"}.`);
-              setScreen(direct && user.permissions.includes("encounter.write") ? "servicePoints" : user.permissions.includes("triage.write") ? "triage" : user.permissions.includes("vitals.write") ? "vitals" : "dashboard");
+              setScreen(direct && user.permissions.includes("encounter.write") ? "servicePoints" : user.permissions.includes("triage.write") ? "triage" : user.permissions.includes("vitals.write") ? "triage" : "dashboard");
+            }}
+            onExisting={async (visit) => {
+              await loadVisits().catch(() => undefined);
+              if (!stillOnThisScreen()) return;
+              setAppointment(null); setFocusedVisitId(null); setContextVisitId(visit.id);
+              setNotice(`${visit.visitNumber} is already open. Continue its current task; no additional visit or invoice was created.`);
+              setScreen("dashboard");
             }}
           />
         )}
-        {screen === "vitals" && user.permissions.includes("vitals.write") && <VitalsWorkstation visits={visits} initialVisitId={focusedVisitId} onInitialVisitOpened={() => setFocusedVisitId(null)} />}
-        {screen === "triage" && (
-          <TriageWorkstation
-            visits={visits.filter(
-              (visit) => visit.status === "AWAITING_TRIAGE",
-            )}
-            onCompleted={async (patientName, visitId) => {
-              await loadVisits();
+        {screen === "triage" && user.permissions.some(permission => ["triage.write", "vitals.write"].includes(permission)) && (
+          <VitalsTriageWorkstation
+            canAssess={user.permissions.includes("triage.write")}
+            canCapture={user.permissions.includes("vitals.write")}
+            visits={visits.filter(isOpenClinicalVisit)}
+            onCompleted={async (patientName, visitId, status) => {
+              let refreshed = true;
+              try { await loadVisits(); } catch { refreshed = false; }
+              if (!stillOnThisScreen()) return;
               setNotice(
-                `Triage completed for ${patientName}; the patient is now awaiting consultation.`,
+                `Triage saved for ${patientName}. Current status: ${status.replaceAll("_", " ").toLowerCase()}.${refreshed ? "" : " The visit list could not refresh; refresh before continuing."}`,
               );
               setFocusedVisitId(returnToConsultation ? visitId : null);
               setContextVisitId(returnToConsultation ? visitId : null);
@@ -462,6 +536,8 @@ export default function ClinicalApp() {
         )}
         {screen === "servicePoints" && (
           <ServicePointsWorkstation
+            key={referralFocus || "services"}
+            initialReferralNumber={referralFocus}
             visits={visits}
             facilityTimeZone={user.facility.timezone}
             initialVisitId={focusedVisitId}
@@ -472,17 +548,10 @@ export default function ClinicalApp() {
         )}
         {screen === "consultation" && (
           <>
-          <section className="card compact" aria-label="Consultation room actions">
-            <h2>Consultation room actions</h2>
-            <p>Start a visit, record measured vitals, consult, then handle billing and clinical discharge as your assigned role permits.</p>
-            <div className="actions">
-              {user.permissions.includes("visit.create") && <button className="primary" onClick={() => { setSelected(null); setAppointment(null); setFocusedVisitId(null); setContextVisitId(null); setReturnToConsultation(true); setNotice(""); setScreen("visit"); }}>Start visit from consultation</button>}
-              {user.permissions.includes("patient.create") && <button className="secondary" onClick={() => { setSelected(null); setAppointment(null); setReturnToConsultation(true); setNotice(""); setScreen("registration"); }}>Register new patient</button>}
-              {user.permissions.includes("vitals.write") && <button className="secondary" onClick={() => { setFocusedVisitId(null); setReturnToConsultation(true); setScreen(user.permissions.includes("triage.write") ? "triage" : "vitals"); }}>Take vitals</button>}
-              {user.permissions.includes("billing.read") && <button className="secondary" onClick={() => { setFocusedVisitId(null); setScreen("billing"); }}>Open billing</button>}
-            </div>
-          </section>
           <ConsultationWorkstation
+            onWorkspaceChange={setEncounterWorkspaceOpen}
+            onHome={() => { if (!confirmWorkspaceNavigation()) return; setScreen("dashboard"); setContextVisitId(null); setFocusedVisitId(null); setNotice(""); }}
+            onSignOut={signOut}
             visits={visits.filter((visit) =>
               ["AWAITING_CLINICIAN", "UNDER_CONSULTATION"].includes(
                 visit.status,
@@ -490,18 +559,20 @@ export default function ClinicalApp() {
             )}
             onCompleted={async (patientName) => {
               await loadVisits();
+              if (!stillOnThisScreen()) return;
               setNotice(
                 `Consultation signed for ${patientName}; orders and billing have been updated.`,
               );
               setFocusedVisitId(null); setContextVisitId(null); setScreen("consultation");
             }}
-            onOpenServicePoints={(visitId) => { setFocusedVisitId(visitId); setContextVisitId(visitId); setScreen("servicePoints"); }}
+            onOpenServicePoints={(visitId) => { if (!confirmWorkspaceNavigation()) return; setFocusedVisitId(visitId); setContextVisitId(visitId); setScreen("servicePoints"); }}
             initialVisitId={focusedVisitId}
             onInitialVisitOpened={() => setFocusedVisitId(null)}
           />
-          <VisitClosurePanel visits={visits} onUpdated={loadVisits} />
+          {!encounterFocused && <VisitClosurePanel visits={visits} onUpdated={loadVisits} />}
           </>
         )}
+        {screen === "diagnosticReviews" && <DiagnosticReviewWorkstation />}
         {screen === "diagnostics" && (
           <LaboratoryWorkstation visits={visits} onUpdated={loadVisits} initialVisitId={focusedVisitId} onInitialVisitOpened={() => setFocusedVisitId(null)} />
         )}{" "}
@@ -512,8 +583,12 @@ export default function ClinicalApp() {
         {screen === "billing" && (
           <BillingWorkstation visits={visits} permissions={user.permissions} onUpdated={loadVisits} initialVisitId={focusedVisitId} onInitialVisitOpened={() => setFocusedVisitId(null)} />
         )}
-        {screen === "summaries" && <VisitSummaryWorkstation canAddendum={user.permissions.includes("encounter.write")} />}
-        {screen === "followUps" && <FollowUpWorkstation/>}
+        {screen === "summaries" && <VisitSummaryWorkstation key={recordFocus || "records"} initialVisitId={recordFocus} canAddendum={user.permissions.includes("encounter.write")} />}
+        {screen === "followUps" && <FollowUpWorkstation permissions={user.permissions}
+          onAppointments={(patient, appointmentId) => { setAppointmentFocus({ patient, appointmentId }); setContextVisitId(null); setNotice(""); setScreen("appointments"); }}
+          onReferral={reference => { setReferralFocus(reference); setFocusedVisitId(null); setContextVisitId(null); setNotice(""); setScreen("servicePoints"); }}
+          onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }}
+        />}
         {screen === "surveillance" && <SurveillanceWorkstation permissions={user.permissions} />}
         {screen === "reports" && <ReportingWorkstation permissions={user.permissions} />}
         {screen === "security" && <MfaWorkstation enrolled={user.mfaEnrolled} required={false} onCompleted={async () => {
@@ -527,58 +602,8 @@ export default function ClinicalApp() {
 
 function GlobalPatientFinder({ onSelect }: { onSelect: (patient: Patient) => void }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Patient[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => { if (query.trim().length < 2) { setResults([]); return; } const controller = new AbortController(); const timer = window.setTimeout(() => { api<{ patients: Patient[] }>(`/api/patients?q=${encodeURIComponent(query)}`, { signal: controller.signal }).then(data => { setResults(data.patients); setError(""); }).catch(reason => { if ((reason as Error).name !== "AbortError") setError("Patient search is temporarily unavailable"); }); }, 250); return () => { clearTimeout(timer); controller.abort(); }; }, [query]);
-  return <div className="globalPatientFinder noPrint"><label><span>Find a patient anywhere</span><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, patient number, phone, National ID or SHA number" autoComplete="off"/></label>{error && <small className="dangerText">{error}</small>}{results.length > 0 && <div className="globalPatientResults">{results.slice(0, 8).map(patient => <button type="button" key={patient.id} onClick={() => { onSelect(patient); setQuery(""); setResults([]); }}><strong>{patient.fullName}</strong><span>{patient.patientNumber} · {patientClinicalGroup(patient).label}</span></button>)}</div>}</div>;
-}
-
-function WorkflowSteps({ screen }: { screen: Screen }) {
-  const stages = [
-    {
-      keys: ["registration", "visit"],
-      number: 1,
-      label: "Reception",
-      detail: "Register & check in",
-    },
-    {
-      keys: ["triage"],
-      number: 2,
-      label: "Triage",
-      detail: "Vitals & priority",
-    },
-    {
-      keys: ["servicePoints", "consultation"],
-      number: 3,
-      label: "Consultation",
-      detail: "Complaint, examination & plan",
-    },
-    {
-      keys: ["diagnostics", "imaging", "pharmacy", "billing"],
-      number: 4,
-      label: "Complete visit",
-      detail: "Orders, medicines & billing",
-    },
-  ];
-  const current = stages.findIndex((stage) => stage.keys.includes(screen));
-  return (
-    <ol className="workflowSteps" aria-label="Patient visit workflow">
-      {stages.map((stage, index) => (
-        <li
-          className={
-            index === current ? "current" : index < current ? "complete" : ""
-          }
-          key={stage.number}
-        >
-          <b>{index < current ? "✓" : stage.number}</b>
-          <span>
-            <strong>{stage.label}</strong>
-            <small>{stage.detail}</small>
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
+  const search = useWorklist<{ patients: Patient[] }>(query.trim().length >= 2 ? `/api/patients?q=${encodeURIComponent(query.trim())}` : null, 0, 250);
+  return <div className="globalPatientFinder noPrint"><label><span>Find a patient anywhere</span><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, patient number, phone, National ID or SHA number" autoComplete="off"/></label>{search.error && <small className="dangerText" role="alert">{search.error}</small>}{search.loading && <small role="status">Searching patients…</small>}{search.data && <div className="globalPatientResults">{search.data.patients.slice(0, 8).map(patient => <button type="button" key={patient.id} onClick={() => { onSelect(patient); setQuery(""); }}><strong>{patient.fullName}</strong><span>{patient.patientNumber} · {patientClinicalGroup(patient).label}</span></button>)}{!search.data.patients.length && <p>No matching patient. Check the identifier or use Registration.</p>}</div>}</div>;
 }
 
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
@@ -629,14 +654,9 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <a className="heroPrimary" href="#sign-in">Open clinical workspace</a>
             <span>Secure · Role-based · Audit-ready</span>
           </div>
-          <div className="publicFeatures" aria-label="Platform benefits">
-            <article><b>01</b><strong>Follow the patient</strong><span>Clear queues and direct handoffs at every service point.</span></article>
-            <article><b>02</b><strong>Work safely</strong><span>Clinical checks, duplicate prevention and traceable actions.</span></article>
-            <article><b>03</b><strong>Know the facility</strong><span>Live stock, billing and monthly reporting in one system.</span></article>
-          </div>
+          <img className="loginImage" src="/images/mwein-care-hero.webp" width={1672} height={941} fetchPriority="high" alt="Clinician reviewing care information with a patient" />
         </div>
         <aside className="loginVisual" id="sign-in">
-          <div className="loginImage" role="img" aria-label="Clinician reviewing care information with a patient" />
           <form className="formCard landingLogin" onSubmit={submit}>
             <div><p className="eyebrow">Secure access</p><h2>Welcome back</h2><p>Sign in with your staff account.</p></div>
             {error && <div className="alert" role="alert">{error}</div>}
@@ -648,6 +668,11 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
           </form>
         </aside>
       </section>
+      <div className="publicFeatures" aria-label="Platform benefits">
+        <article><b>01</b><strong>Follow the patient</strong><span>Clear queues and direct handoffs at every service point.</span></article>
+        <article><b>02</b><strong>Work safely</strong><span>Clinical checks, duplicate prevention and traceable actions.</span></article>
+        <article><b>03</b><strong>Know the facility</strong><span>Live stock, billing and monthly reporting in one system.</span></article>
+      </div>
       <footer className="publicFooter"><span>© {new Date().getFullYear()} Mwein Medical Services</span><span>Built for clear, connected care.</span></footer>
     </main>
   );
@@ -686,6 +711,7 @@ function PasswordChange({ onChanged }: { onChanged: () => Promise<void> }) {
 
 function Dashboard({
   visits,
+  onOpenWorkspace,
   onGovernance,
   user,
   onStart,
@@ -693,6 +719,7 @@ function Dashboard({
   onUpdated,
 }: {
   visits: Visit[];
+  onOpenWorkspace: (screen: Screen) => void;
   onGovernance: () => void;
   user: User;
   onStart: () => void;
@@ -703,7 +730,7 @@ function Dashboard({
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [department, setDepartment] = useState<ServicePointCode | "ALL">("ALL");
   const access: Partial<Record<ServicePointCode, { permission: string; screen: Screen; action: string }>> = {
-    TRIAGE: user.permissions.includes("triage.write") ? { permission: "triage.write", screen: "triage", action: "Start triage" } : { permission: "vitals.write", screen: "vitals", action: "Record vitals" },
+    TRIAGE: user.permissions.includes("triage.write") ? { permission: "triage.write", screen: "triage", action: "Start triage" } : { permission: "vitals.write", screen: "triage", action: "Record vitals" },
     CONSULTATION: { permission: "encounter.write", screen: "consultation", action: "Open consultation" },
     LABORATORY: { permission: "laboratory.write", screen: "diagnostics", action: "Open laboratory" },
     IMAGING: { permission: "imaging.write", screen: "imaging", action: "Open imaging" },
@@ -728,12 +755,33 @@ function Dashboard({
         <div>
           <p className="eyebrow">Mwein · care workspace</p>
           <h1>My work now</h1>
-          <p>{user.roles?.join(" · ") || "Clinical operations"} · tasks are ordered by urgency and waiting time.</p>
+          <p>{rolesSummary(user.roles)} · tasks are ordered by urgency and waiting time.</p>
         </div>
-        {user.permissions.includes("patient.create") && <button className="new" onClick={onStart}>
-          + Reception / register patient
-        </button>}
       </header>
+      {user.permissions.some(permission => ["patient.create", "visit.create"].includes(permission)) && <section className="card" aria-label="Reception">
+        <h2>Reception</h2>
+        <div className="actions">
+          {user.permissions.includes("patient.create") && <button className="primary" onClick={onStart}>Register patient</button>}
+          {user.permissions.includes("visit.create") && <>
+            <button className="secondary" onClick={() => onOpenWorkspace("appointments")}>Book appointment</button>
+            <button className="secondary" onClick={() => onOpenWorkspace("visit")}>Check in existing patient</button>
+          </>}
+        </div>
+      </section>}
+      {(() => {
+        const tiles = homeWorkTiles(user.permissions, departmentQueueCounts(visits, user.permissions));
+        return tiles.length ? <section className="homeWork" aria-label="My work">
+          <h2>My work</h2>
+          <p>Choose your area. The number shows how many patients are waiting.</p>
+          <div className="homeWorkTiles">{tiles.map(tile => {
+            const describedBy = `home-tile-${tile.department}`;
+            return <button key={tile.screen} type="button" className="homeWorkTile" data-department={tile.department} aria-label={tile.label} aria-describedby={describedBy} onClick={() => onOpenWorkspace(tile.screen)}>
+              <strong aria-hidden="true">{tile.label}</strong>
+              <span id={describedBy}>{tile.waiting === undefined ? tile.hint : `${tile.waiting} waiting · ${tile.hint}`}</span>
+            </button>;
+          })}</div>
+        </section> : null;
+      })()}
       <div className="metrics">
         <article>
           <small>My open tasks</small>
@@ -820,7 +868,7 @@ function PatientContextBar({ visit, permissions, showBalance, canCancel, onClear
   const active = activeServiceTasks(visit);
   const point = active.map(task => servicePoints.find(item => item.code === task.point)?.label).join(" · ") || visit.status.replaceAll("_", " ");
   const pointPermission: Record<ServicePointCode, string> = { TRIAGE: permissions.includes("triage.write") ? "triage.write" : "vitals.write", CONSULTATION: "encounter.write", LABORATORY: "laboratory.write", IMAGING: "imaging.write", PHARMACY: "pharmacy.dispense", BILLING: "billing.read" };
-  const targets: Partial<Record<ServicePointCode, Screen>> = { TRIAGE: permissions.includes("triage.write") ? "triage" : "vitals", CONSULTATION: careServiceForClinic(visit.clinic) ? "servicePoints" : "consultation", LABORATORY: "diagnostics", IMAGING: "imaging", PHARMACY: "pharmacy", BILLING: "billing" };
+  const targets: Partial<Record<ServicePointCode, Screen>> = { TRIAGE: "triage", CONSULTATION: careServiceForClinic(visit.clinic) ? "servicePoints" : "consultation", LABORATORY: "diagnostics", IMAGING: "imaging", PHARMACY: "pharmacy", BILLING: "billing" };
   const balance = showBalance && visit.invoice ? visit.invoice.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0) - visit.invoice.payments.filter(item => item.status === "CONFIRMED").reduce((sum, item) => sum + Number(item.amount), 0) : 0;
   return <div className="patientContextGroup">
     <aside className="patientContext" aria-label="Current patient context">
@@ -831,6 +879,7 @@ function PatientContextBar({ visit, permissions, showBalance, canCancel, onClear
       {active.filter(task => permissions.includes(pointPermission[task.point])).map(task => <button key={task.point} className="contextAction" onClick={() => onOpen(targets[task.point]!)}>{active.length === 1 ? "Open current task" : `Open ${servicePoints.find(item => item.code === task.point)?.label}`}</button>)}
       <button className="contextClose" onClick={onClear} aria-label="Clear patient context">×</button>
     </aside>
+    {permissions.includes("encounter.write") && <PatientJourney visit={visit} />}
     {canCancel && <VisitCancellationControl key={visit.id} visit={visit} onCancelled={onCancelled} />}
   </div>;
 }
@@ -849,6 +898,7 @@ function VisitCancellationControl({ visit, onCancelled }: { visit: Visit; onCanc
     event.preventDefault();
     setError("");
     if (emergencySha) return setError("Urgent and emergency care must not be cancelled because of a SHA benefit or eligibility outcome.");
+    if (!confirmWorkspaceNavigation()) return;
     setBusy(true);
     try {
       await api(`/api/visits/${visit.id}/cancel`, {
@@ -912,33 +962,20 @@ function PatientRegister({
   onRegistered: (patient: Patient) => void;
   onStart: (patient: Patient) => void;
 }) {
-  const [patients, setPatients] = useState<Patient[]>([]);
+  const [patientQuery, setPatientQuery] = useState("");
+  const patientSearch = useWorklist<{ patients: Patient[] }>(patientQuery.trim().length >= 2 ? `/api/patients?q=${encodeURIComponent(patientQuery.trim())}` : null, 0, 250);
+  const patients = patientSearch.data?.patients || [];
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [registrationMode, setRegistrationMode] = useState("STANDARD");
-  async function search(value: string) {
-    if (value.trim().length < 2) return setPatients([]);
-    try {
-      setPatients(
-        (
-          await api<{ patients: Patient[] }>(
-            `/api/patients?q=${encodeURIComponent(value)}`,
-          )
-        ).patients,
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+  function search(value: string) { setPatientQuery(value); }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true; setSaving(true);
     setError("");
-    const f = new FormData(event.currentTarget);
-    const body: Record<string, unknown> = Object.fromEntries(f.entries());
-    body.treatmentConsent = f.get("treatmentConsent") === "on";
-    body.electronicRecordConsent = f.get("electronicRecordConsent") === "on";
-    body.messagingConsent = f.get("messagingConsent") === "on";
-    if (!body.dateOfBirth) delete body.dateOfBirth;
-    if (!body.estimatedAgeYears) delete body.estimatedAgeYears;
+    const body = registrationFormPayload(new FormData(event.currentTarget));
     try {
       onRegistered(
         (
@@ -950,28 +987,29 @@ function PatientRegister({
       );
     } catch (e) {
       setError((e as Error).message);
-    }
+    } finally { savingRef.current = false; setSaving(false); }
   }
   return (
     <>
       <header>
         <div>
           <p className="eyebrow">Reception</p>
-          <h1>Reception · Patient registration</h1>
-          <p>
-            Find an existing patient or register a new patient, then continue to
-            clinic check-in.
-          </p>
+          <h1>Patient registration</h1>
+          <p>Search first so the patient is not registered twice. Then check them in.</p>
         </div>
       </header>
       <section className="card search">
         <label>
-          Find an existing patient
+          Step 1 · Search first: is the patient already registered?
           <input
+            value={patientQuery}
             onChange={(e) => search(e.target.value)}
             placeholder="Name, patient number, phone, National ID or SHA number"
           />
         </label>
+        {patientSearch.loading && <p role="status">Searching patients…</p>}
+        {patientSearch.error && <p role="alert">{patientSearch.error}</p>}
+        {patientQuery.trim().length >= 2 && !patientSearch.loading && !patientSearch.error && !patients.length && <p className="registrationHint">No match. Register the patient below.</p>}
         {patients.map((p) => (
           <button
             className="patientResult"
@@ -988,83 +1026,90 @@ function PatientRegister({
           </button>
         ))}
       </section>
-      <form className="card dataForm" onSubmit={submit}>
-        <div className="wide">
-          <h2>Register a new patient</h2>
-          <p>Required fields are marked with an asterisk.</p>
-          {error && <div className="alert">{error}</div>}
+      <form className="card registrationForm" aria-label="Patient registration" onSubmit={submit}>
+        <header className="registrationHeading"><div>
+          <h2>Step 2 · Register a new patient</h2>
+          <p>Fill the fields marked *. The rest can be added later.</p>
         </div>
-        <label className="wide">Registration route
+        <label>Who is giving the details?
           <select name="registrationMode" value={registrationMode} onChange={(event) => setRegistrationMode(event.target.value)}>
-            <option value="STANDARD">Patient provides identity and consent</option>
-            <option value="GUARDIAN_ASSISTED">Parent, guardian or representative</option>
-            <option value="EMERGENCY_UNKNOWN">Emergency unidentified patient</option>
+            <option value="STANDARD">The patient</option>
+            <option value="GUARDIAN_ASSISTED">A parent, guardian or helper</option>
+            <option value="EMERGENCY_UNKNOWN">Emergency: patient cannot be identified</option>
           </select>
         </label>
-        {registrationMode === "EMERGENCY_UNKNOWN" && <div className="wide notice">Create a restricted temporary identity without inventing a name, age, phone or consent. Reconcile identity as soon as clinically safe.</div>}
+        </header>
+        {error && <div className="alert" role="alert">{error}</div>}
+        {registrationMode === "EMERGENCY_UNKNOWN" && <div className="wide notice">Leave unknown details blank. Do not guess a name, age, phone or consent. Update the record as soon as it is safe.</div>}
+        <fieldset className="registrationSection"><legend>Name</legend>
+        <div className="registrationFields registrationNames">
         <label>First name {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="givenName" required={registrationMode !== "EMERGENCY_UNKNOWN"} autoComplete="given-name" /></label>
         <label>Middle name<input name="middleName" autoComplete="additional-name" /></label>
         <label>Surname {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="familyName" required={registrationMode !== "EMERGENCY_UNKNOWN"} autoComplete="family-name" /></label>
+        </div>
+        </fieldset>
+        <fieldset className="registrationSection"><legend>Age, sex and phone</legend>
+        <div className="registrationFields registrationDemographics">
+        <label>
+          Estimated age
+          <input name="estimatedAgeYears" type="number" min="0" max="120" inputMode="numeric" placeholder="Years, if no date of birth" />
+        </label>
         <label>
           Date of birth
           <input name="dateOfBirth" type="date" />
         </label>
         <label>
-          Estimated age
-          <input name="estimatedAgeYears" type="number" min="0" max="120" />
-        </label>
-        <label>
-          Sex at birth *
-          <select name="sexAtBirth" required defaultValue="">
+          Sex at birth {registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}
+          <select name="sexAtBirth" required={registrationMode !== "EMERGENCY_UNKNOWN"} defaultValue="">
             <option value="" disabled>
               Select
             </option>
-            <option>FEMALE</option>
-            <option>MALE</option>
-            <option>INTERSEX</option>
-            <option>UNKNOWN</option>
+            <option value="FEMALE">Female</option>
+            <option value="MALE">Male</option>
+            <option value="INTERSEX">Intersex</option>
+            <option value="UNKNOWN">Not known</option>
           </select>
         </label>
         <label>
-          {registrationMode === "GUARDIAN_ASSISTED" ? "Representative phone *" : `Phone ${registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}`}<input name="phone" type="tel" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
+          {registrationMode === "GUARDIAN_ASSISTED" ? "Representative phone *" : `Phone ${registrationMode === "EMERGENCY_UNKNOWN" ? "" : "*"}`}<input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="07… or +254…" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
         </label>
+        </div>
+        </fieldset>
+        {registrationMode === "GUARDIAN_ASSISTED" && <fieldset className="registrationSection"><legend>Parent, guardian or helper</legend><div className="registrationFields">
+          <label>Representative name *<input name="representativeName" required /></label>
+          <label>Relationship *<input name="representativeRelationship" required placeholder="Parent, guardian, spouse…" /></label>
+        </div></fieldset>}
+        <fieldset className="registrationSection"><legend>Where the patient lives</legend>
+        <div className="registrationFields registrationLocation">
         <label>
-          National ID
-          <input name="nationalId" />
-        </label>
-        <label>
-          SHA number
-          <input name="shaNumber" />
-        </label>
-        <label>
-          County {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="county" defaultValue={registrationMode === "EMERGENCY_UNKNOWN" ? "" : "Busia"} required={registrationMode !== "EMERGENCY_UNKNOWN"} />
+          County {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="county" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
         </label>
         <label>
           Subcounty {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}<input name="subcounty" required={registrationMode !== "EMERGENCY_UNKNOWN"} />
         </label>
-        <label>
-          Ward
-          <input name="ward" />
-        </label>
-        <label>
-          Village
-          <input name="village" />
-        </label>
-        <label>
-          Preferred language
-          <select name="preferredLanguage">
-            <option>English</option>
-            <option>Kiswahili</option>
-          </select>
-        </label>
-        {registrationMode === "GUARDIAN_ASSISTED" && <>
-          <label>Representative name *<input name="representativeName" required /></label>
-          <label>Relationship *<input name="representativeRelationship" required placeholder="Parent, guardian, spouse…" /></label>
-        </>}
-        {registrationMode === "EMERGENCY_UNKNOWN" && <label className="wide">Emergency registration reason *<textarea name="emergencyReason" required minLength={5} placeholder="Why identity and consent cannot currently be obtained" /></label>}
+        </div>
+        </fieldset>
+        <fieldset className="registrationSection"><legend>SHA cover</legend>
+        <div className="registrationFields registrationSha">
+        <label>SHA number<input name="shaNumber" aria-describedby="registration-sha-hint" /></label>
+        <p id="registration-sha-hint" className="registrationHint">Ask every patient. Leave blank if they have none.</p>
+        </div>
+        </fieldset>
+        <details className="registrationSection registrationMore">
+          <summary>More details (optional): National ID, language, ward, village</summary>
+          <div className="registrationFields registrationVillage">
+            <label>National ID<input name="nationalId" inputMode="numeric" /></label>
+            <label>Preferred language<select name="preferredLanguage"><option>English</option><option>Kiswahili</option></select></label>
+          </div>
+          <div className="registrationFields registrationVillage">
+            <label>Ward<input name="ward" /></label>
+            <label>Village<input name="village" /></label>
+          </div>
+        </details>
+        {registrationMode === "EMERGENCY_UNKNOWN" && <label className="wide">Emergency registration reason *<textarea name="emergencyReason" required minLength={5} placeholder="Why the patient cannot be identified or give consent now" /></label>}
         <input type="hidden" name="noticeVersion" value="MWEIN-PRIVACY-2026-01" />
         <input type="hidden" name="lawfulBasis" value={registrationMode === "EMERGENCY_UNKNOWN" ? "VITAL_INTERESTS" : "CONSENT"} />
-        <div className="wide checks">
+        <fieldset className="registrationSection"><legend>Patient agreement {registrationMode === "EMERGENCY_UNKNOWN" ? "(when possible)" : "(ask the patient)"}</legend><div className="registrationConsents">
           <label>
             <input name="treatmentConsent" type="checkbox" required={registrationMode !== "EMERGENCY_UNKNOWN"} /> Consent
             to treatment {registrationMode !== "EMERGENCY_UNKNOWN" ? "*" : ""}
@@ -1077,39 +1122,53 @@ function PatientRegister({
             <input name="messagingConsent" type="checkbox" /> Consent to
             appointment messages
           </label>
-        </div>
-        <button className="primary wide">Register patient and continue</button>
+        </div></fieldset>
+        <div className="registrationActions"><button className="primary" disabled={saving}>{saving ? "Registering patient…" : "Register patient and continue"}</button></div>
       </form>
     </>
   );
 }
+
+type ExistingVisit = Pick<Visit, "id" | "visitNumber" | "clinic" | "status">;
 
 function StartVisit({
   patient,
   appointment,
   fromConsultation = false,
   onCreated,
+  onExisting,
 }: {
   patient: Patient | null;
   appointment?: { id: string; clinic: string } | null;
   fromConsultation?: boolean;
-  onCreated: (visit: Visit) => void;
+  onCreated: (visit: Visit) => void | Promise<void>;
+  onExisting: (visit: ExistingVisit) => void | Promise<void>;
 }) {
-  const [matches, setMatches] = useState<Patient[]>([]);
+  const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState(patient);
+  const search = useWorklist<{ patients: Patient[] }>(!chosen && query.trim().length >= 2 ? `/api/patients?q=${encodeURIComponent(query.trim())}` : null, 0, 250);
+  const matches = search.data?.patients || [];
   const [clinic, setClinic] = useState(appointment?.clinic || "Outpatient");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const attempt = useRef<{ body: string } | null>(null);
+  const [uncertain, setUncertain] = useState(false);
+  const [confirmedVisit, setConfirmedVisit] = useState<Visit | null>(null);
+  const [existingVisit, setExistingVisit] = useState<ExistingVisit | null>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!chosen) return setError("Select a patient first");
-    const f = new FormData(event.currentTarget);
-    const destinationClinic = appointment?.clinic || clinic;
+    if (savingRef.current) return;
+    savingRef.current = true; setSaving(true); setError("");
+    let saved = confirmedVisit;
     try {
-      onCreated(
-        (
-          await api<{ visit: Visit }>("/api/visits", {
-            method: "POST",
-            body: JSON.stringify({
+      if (!saved) {
+        if (!attempt.current) {
+          const f = new FormData(event.currentTarget);
+          const destinationClinic = appointment?.clinic || clinic;
+          attempt.current = { body: JSON.stringify({
+              idempotencyKey: crypto.randomUUID(),
               patientId: chosen.id,
               appointmentId: appointment?.id,
               clinic: destinationClinic,
@@ -1123,28 +1182,45 @@ function StartVisit({
                 evidenceReference: f.get("ancEvidenceReference"),
                 consentConfirmed: f.get("ancConsentConfirmed") === "on",
               } : undefined,
-            }),
-          })
-        ).visit,
-      );
+              coverage: coverageFromForm(f),
+          }) };
+        }
+        saved = (await api<{ visit: Visit }>("/api/visits", { method: "POST", body: attempt.current.body })).visit;
+        setConfirmedVisit(saved); setUncertain(false);
+      }
+      await onCreated(saved);
     } catch (e) {
-      setError((e as Error).message);
-    }
+      if (saved) {
+        setError(`Check-in saved as ${saved.visitNumber}. Continue to refresh the worklist; this will not create another visit.`);
+      } else if (!(e instanceof ApiRequestError) || e.status === 0 || e.status >= 500) {
+        setUncertain(true);
+        setError("Check-in confirmation is unavailable. The request may have been saved. Retry the same check-in to confirm it safely.");
+      } else {
+        const existing = (e.details as { activeVisit?: ExistingVisit } | undefined)?.activeVisit;
+        if (uncertain && !existing) {
+          // A failed retry cannot disprove that the original request committed.
+          setError(`${e.message} The earlier check-in is still unconfirmed. Retry the same check-in to confirm its outcome.`);
+          return;
+        }
+        attempt.current = null; setUncertain(false);
+        setExistingVisit(existing || null);
+        setError(e.message);
+      }
+    } finally { savingRef.current = false; setSaving(false); }
   }
   return (
     <>
       <header>
         <div>
           <p className="eyebrow">{fromConsultation ? "Consultation room" : "Reception"}</p>
-          <h1>Clinic check-in</h1>
-          <p>
-            Confirm the destination clinic and arrival type. Specialty and
-            walk-in services use their focused clinical workflow.
-          </p>
+          <h1>Patient check-in</h1>
+          <p>Choose the clinic and how the patient arrived, then press Check in patient.</p>
         </div>
       </header>
-      <form className="card dataForm" onSubmit={submit}>
-        {error && <div className="alert wide">{error}</div>}
+      <form className="card" onSubmit={submit}>
+        {error && <div className="alert" role="alert">{error}</div>}
+        {existingVisit && <div className="alert" role="status"><strong>{existingVisit.visitNumber} · {existingVisit.clinic} · {existingVisit.status.replaceAll("_", " ")}</strong><p>Continue the existing visit to keep its queue and invoice together.</p><button type="button" className="secondary" disabled={saving} onClick={async () => { if (savingRef.current) return; savingRef.current = true; setSaving(true); try { await onExisting(existingVisit); } catch (reason) { setError((reason as Error).message); } finally { savingRef.current = false; setSaving(false); } }}>Open existing visit</button></div>}
+        <fieldset className="dataForm worklistFieldset" disabled={saving || uncertain || Boolean(confirmedVisit)}>
         {chosen ? (
           <div className="patientBanner wide">
             <div>
@@ -1153,7 +1229,7 @@ function StartVisit({
                 {chosen.patientNumber} · {patientClinicalGroup(chosen).label}
               </span>
             </div>
-            <button type="button" onClick={() => setChosen(null)}>
+            <button type="button" disabled={saving || Boolean(appointment)} onClick={() => { setChosen(null); setQuery(""); setExistingVisit(null); setError(""); }}>
               Change patient
             </button>
           </div>
@@ -1161,25 +1237,19 @@ function StartVisit({
           <label className="wide">
             Search patient *
             <input
-              placeholder="Name, patient number or phone"
-              onChange={async (e) => {
-                if (e.target.value.length >= 2)
-                  setMatches(
-                    (
-                      await api<{ patients: Patient[] }>(
-                        `/api/patients?q=${encodeURIComponent(e.target.value)}`,
-                      )
-                    ).patients,
-                  );
-              }}
+              placeholder="Name, patient number, phone, National ID or SHA number"
+              value={query}
+              onChange={event => setQuery(event.target.value)}
             />
+            {search.loading && <span role="status">Searching patients…</span>}
+            {search.error && <span role="alert">{search.error}</span>}
             {matches.map((p) => (
               <button
                 type="button"
                 className="patientResult"
                 onClick={() => {
                   setChosen(p);
-                  setMatches([]);
+                  setQuery("");
                 }}
                 key={p.id}
               >
@@ -1197,17 +1267,18 @@ function StartVisit({
             ))}
           </select>
         </label>
-        <label>
-          Arrival type *
-          <select name="visitType" defaultValue={appointment ? "APPOINTMENT" : "WALK_IN"} disabled={Boolean(appointment)}>
-            <option value="WALK_IN">Walk-in</option>
-            <option value="APPOINTMENT">Appointment</option>
-            <option value="EMERGENCY">Emergency</option>
-          </select>
-        </label>
+        <fieldset className="arrivalChoices wide" disabled={Boolean(appointment)}>
+          <legend>Arrival type *</legend>
+          {([["WALK_IN", "Walk-in", "Came without booking"], ["APPOINTMENT", "Appointment", "Has a booking"], ["EMERGENCY", "Emergency", "Needs care now"]] as const).map(([value, label, hint]) => (
+            <label key={value} className={`arrivalChoice ${value === "EMERGENCY" ? "emergencyChoice" : ""}`}>
+              <input type="radio" name="visitType" value={value} defaultChecked={value === (appointment ? "APPOINTMENT" : "WALK_IN")} />
+              <span><strong>{label}</strong><small>{hint}</small></span>
+            </label>
+          ))}
+        </fieldset>
         {(appointment?.clinic || clinic) === "ANC" && <fieldset className="coverageItems wide ancAdmission">
           <legend>ANC pregnancy confirmation</legend>
-          <p>Facility routing rule: routine ANC entry requires documented positive pregnancy confirmation. WHO guidance calls for pregnancy confirmation at the first contact and timely, respectful care. Negative, pending or untested results go to pregnancy confirmation or general clinical assessment; emergencies go directly to Emergency.</p>
+          <p>Routine ANC needs a positive pregnancy test on record. If the test is negative, pending or not done, send the patient for pregnancy confirmation or general assessment instead. Emergencies go straight to Emergency.</p>
           <label>Pregnancy-test result *<select name="ancResult" defaultValue="" required><option value="">Select result</option><option value="POSITIVE">Positive</option><option value="NEGATIVE">Negative</option><option value="PENDING">Pending</option><option value="NOT_TESTED">Not tested</option></select></label>
           <label>Confirmation source *<select name="ancMethod" defaultValue="" required><option value="">Select source</option><option value="FACILITY_LAB">Facility laboratory</option><option value="EXTERNAL_LAB">External laboratory</option></select></label>
           <label>Test date *<input name="ancTestedAt" type="date" max={new Date().toISOString().slice(0, 10)} required /></label>
@@ -1215,417 +1286,15 @@ function StartVisit({
           <label className="wide"><input name="ancConsentConfirmed" type="checkbox" required /> The patient gave informed consent to record this pregnancy-test evidence.</label>
           {chosen && patientClinicalGroup(chosen).age !== null && patientClinicalGroup(chosen).age! < 15 && <div className="alert wide"><strong>Confidential safeguarding review required.</strong> Do not ask the patient to justify the pregnancy at reception and do not deny ANC. A clinician must provide a private, non-judgemental safeguarding assessment.</div>}
         </fieldset>}
+        {chosen && <PayerCoverageFields key={chosen.id} shaNumber={chosen.identifiers?.find(identifier => identifier.type === "SHA")?.value} />}
         <div className="privacyNotice wide">
-          <strong>Privacy by design</strong>
-          <span>
-            Do not ask or record symptoms at reception. The clinician will
-            obtain the complaint and history in the consultation room.
-          </span>
+          <strong>Privacy</strong>
+          <span>Do not ask about symptoms here. The clinician will ask in private.</span>
         </div>
-        <button className="primary wide">Check in patient</button>
+        </fieldset>
+        <button className="primary" disabled={saving || !chosen || Boolean(existingVisit)}>{saving ? "Confirming check-in…" : confirmedVisit ? "Continue to worklist" : uncertain ? "Retry same check-in" : "Check in patient"}</button>
       </form>
     </>
   );
 }
 
-function TriageWorkstation({
-  visits,
-  onCompleted,
-  initialVisitId,
-  onInitialVisitOpened,
-  facilityTimeZone,
-}: {
-  visits: Visit[];
-  onCompleted: (patientName: string, visitId: string) => void;
-  initialVisitId?: string | null;
-  onInitialVisitOpened?: () => void;
-  facilityTimeZone: string;
-}) {
-  type TriageDraft = {
-    temperatureC: string;
-    pulseBpm: string;
-    respiratoryRate: string;
-    systolicBp: string;
-    diastolicBp: string;
-    oxygenSaturation: string;
-    painScore: string;
-    consciousness: "" | "ALERT" | "VOICE" | "PAIN" | "UNRESPONSIVE";
-  };
-  const blankVitals = (): TriageDraft => ({
-    temperatureC: "",
-    pulseBpm: "",
-    respiratoryRate: "",
-    systolicBp: "",
-    diastolicBp: "",
-    oxygenSaturation: "",
-    painScore: "",
-    consciousness: "",
-  });
-  const [active, setActive] = useState<Visit | null>(null);
-  const [error, setError] = useState("");
-  const [vitals, setVitals] = useState<TriageDraft>(blankVitals);
-  const [lnmp, setLnmp] = useState("");
-  const [weight, setWeight] = useState("");
-  const [height, setHeight] = useState("");
-  const [reviewedVitalsId, setReviewedVitalsId] = useState<string | undefined>();
-  useEffect(() => { setWeight(""); setHeight(""); setReviewedVitalsId(undefined); }, [active?.id]);
-  const facilityToday = dateInTimeZone(new Date(), facilityTimeZone);
-  const pregnancyDating = useMemo(
-    () => lnmp ? pregnancyDatingFromLnmp(lnmp, facilityToday) : null,
-    [facilityToday, lnmp],
-  );
-  const assessedVitals = useMemo(() => {
-    if (!vitals.consciousness || Object.entries(vitals).some(([key, value]) => key !== "consciousness" && value === "")) return null;
-    return {
-      temperatureC: Number(vitals.temperatureC),
-      pulseBpm: Number(vitals.pulseBpm),
-      respiratoryRate: Number(vitals.respiratoryRate),
-      systolicBp: Number(vitals.systolicBp),
-      diastolicBp: Number(vitals.diastolicBp),
-      oxygenSaturation: Number(vitals.oxygenSaturation),
-      painScore: Number(vitals.painScore),
-      consciousness: vitals.consciousness,
-    };
-  }, [vitals]);
-  const alerts = useMemo(() => assessedVitals ? assessTriageVitals(assessedVitals) : [], [assessedVitals]);
-  useEffect(() => {
-    if (!initialVisitId) return;
-    const visit = visits.find(item => item.id === initialVisitId);
-    if (visit) { setVitals(blankVitals()); setLnmp(""); setActive(visit); onInitialVisitOpened?.(); }
-  }, [initialVisitId, visits, onInitialVisitOpened]);
-  function vital(name: keyof TriageDraft, value: string) {
-    setVitals((current) => ({
-      ...current,
-      [name]: value,
-    }));
-  }
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!active) return;
-    setError("");
-    const f = new FormData(event.currentTarget);
-    try {
-      await api(`/api/visits/${active.id}/triage`, {
-        method: "POST",
-        body: JSON.stringify({
-          ...vitals, reviewedVitalsId,
-          chiefComplaint: f.get("chiefComplaint"),
-          weightKg: f.get("weightKg"),
-          heightCm: f.get("heightCm") || undefined,
-          triageCategory: f.get("triageCategory"),
-          pregnancyStatus: f.get("pregnancyStatus") || undefined,
-          lastMenstrualPeriod: lnmp || undefined,
-          notes: f.get("notes") || undefined,
-        }),
-      });
-      await onCompleted(active.patient.fullName, active.id);
-      setVitals(blankVitals());
-      setLnmp("");
-      setActive(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  if (!active)
-    return (
-      <>
-        <header>
-          <div>
-            <p className="eyebrow">Triage workstation</p>
-            <h1>Waiting for triage</h1>
-            <p>
-              Select the next patient. Only minimum identifying information is
-              displayed.
-            </p>
-          </div>
-        </header>
-        <section className="card">
-          {visits.length === 0 ? (
-            <div className="empty">
-              <strong>No patients awaiting triage</strong>
-              <p>Newly registered visits will appear here automatically.</p>
-            </div>
-          ) : (
-            <div className="queue">
-              {visits.map((v) => (
-                <button
-                  className={`row ${v.priority.toLowerCase()}`}
-                  onClick={() => { setVitals(blankVitals()); setLnmp(""); setActive(v); }}
-                  key={v.id}
-                >
-                  <span className="dot" />
-                  <div>
-                    <strong>{v.patient.fullName}</strong>
-                    <small>
-                      {v.patient.patientNumber} ·{" "}
-                      {patientClinicalGroup(v.patient).label} · {v.clinic}
-                    </small>
-                  </div>
-                  <b>{v.priority}</b>
-                  <time>
-                    {new Date(v.arrivedAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </time>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      </>
-    );
-  return (
-    <>
-      <header>
-        <div>
-          <p className="eyebrow">Triage assessment</p>
-          <h1>{active.patient.fullName}</h1>
-          <p>
-            {active.patient.patientNumber} · {active.visitNumber} ·{" "}
-            {active.clinic}
-          </p>
-        </div>
-        <button className="secondary" onClick={() => setActive(null)}>
-          ← Back to queue
-        </button>
-      </header>
-      <div className={`patientBanner ${active.priority.toLowerCase()}`}>
-        <div>
-          <strong>Arrival priority: {active.priority}</strong>
-          <span>
-            {patientClinicalGroup(active.patient).label} · {active.clinic}
-          </span>
-        </div>
-        <time>
-          Arrived{" "}
-          {new Date(active.arrivedAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-        </time>
-      </div>
-      {active.patient.allergies?.length ? (
-        <div className="allergyAlert">
-          <strong>Allergy alert</strong>
-          {active.patient.allergies.map((a) => (
-            <span key={a.substance}>
-              {a.substance}
-              {a.reaction ? ` — ${a.reaction}` : ""}
-            </span>
-          ))}
-        </div>
-      ) : null}
-      {active.ancAdmissionEvidence?.safeguardingReviewRequired && <div className="dangerPanel">
-        <strong>Confidential safeguarding review required</strong>
-        <span>This ANC client is under 15 with documented positive pregnancy confirmation. Provide private, respectful assessment, consider coercion or violence without judgement, and follow the facility child-protection pathway. Do not delay antenatal care.</span>
-      </div>}
-      <VisitVitalsPanel key={active.id} visitId={active.id} onUse={(values, id) => {
-        setVitals({ ...blankVitals(), temperatureC: values.temperatureC?.toString() ?? "", pulseBpm: values.pulseBpm?.toString() ?? "", respiratoryRate: values.respiratoryRate?.toString() ?? "", systolicBp: values.systolicBp?.toString() ?? "", diastolicBp: values.diastolicBp?.toString() ?? "", oxygenSaturation: values.oxygenSaturation?.toString() ?? "" });
-        setWeight(values.weightKg?.toString() ?? ""); setHeight(values.heightCm?.toString() ?? ""); setReviewedVitalsId(id);
-      }} />
-      <form className="card dataForm triageForm" onSubmit={submit}>
-        {error && <div className="alert wide">{error}</div>}
-        <div className="privacyNotice wide">
-          <strong>Minimum necessary triage detail</strong>
-          <span>
-            Ask enough to identify immediate danger and route safely. Record a
-            brief presenting concern or red flag here; the clinician will take
-            the detailed history in private.
-          </span>
-        </div>
-        <label className="wide">
-          Presenting concern / immediate red flag *
-          <textarea name="chiefComplaint" minLength={2} maxLength={500} rows={2} required placeholder="Brief reason for triage; avoid a detailed history" />
-        </label>
-        <fieldset className="wide vitalGrid">
-          <legend>Vital signs</legend>
-          <p className="wide listHint">Enter the values you measured. No “normal” observations are prefilled.</p>
-          <label>
-            Temperature °C
-            <input
-              type="number"
-              step="0.1"
-              min="25"
-              max="45"
-              value={vitals.temperatureC}
-              onChange={(e) => vital("temperatureC", e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Pulse /min
-            <input
-              type="number"
-              min="20"
-              max="300"
-              value={vitals.pulseBpm}
-              onChange={(e) => vital("pulseBpm", e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Respirations /min
-            <input
-              type="number"
-              min="4"
-              max="100"
-              value={vitals.respiratoryRate}
-              onChange={(e) => vital("respiratoryRate", e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            BP systolic
-            <input
-              type="number"
-              min="40"
-              max="300"
-              value={vitals.systolicBp}
-              onChange={(e) => vital("systolicBp", e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            BP diastolic
-            <input
-              type="number"
-              min="20"
-              max="200"
-              value={vitals.diastolicBp}
-              onChange={(e) => vital("diastolicBp", e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            SpO₂ %
-            <input
-              type="number"
-              min="40"
-              max="100"
-              value={vitals.oxygenSaturation}
-              onChange={(e) => vital("oxygenSaturation", e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Weight kg
-            <input
-              name="weightKg"
-              value={weight} onChange={event => setWeight(event.target.value)}
-              type="number"
-              step="0.1"
-              min="0.1"
-              max="500"
-              required
-            />
-          </label>
-          <label>
-            Height cm
-            <input
-              name="heightCm"
-              value={height} onChange={event => setHeight(event.target.value)}
-              type="number"
-              step="0.1"
-              min="20"
-              max="260"
-            />
-          </label>
-          <label>
-            Pain /10
-            <input
-              type="number"
-              min="0"
-              max="10"
-              value={vitals.painScore}
-              onChange={(e) => vital("painScore", e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Consciousness
-            <select
-              value={vitals.consciousness}
-              onChange={(e) => vital("consciousness", e.target.value)}
-              required
-            >
-              <option value="">Select observed response</option>
-              <option value="ALERT">Alert</option>
-              <option value="VOICE">Responds to voice</option>
-              <option value="PAIN">Responds to pain</option>
-              <option value="UNRESPONSIVE">Unresponsive</option>
-            </select>
-          </label>
-        </fieldset>
-        {alerts.length > 0 && (
-          <div className="dangerPanel wide">
-            <strong>Rule-based clinical alerts — assess immediately</strong>
-            {alerts.map((alert) => (
-              <span
-                className={alert.severity.toLowerCase()}
-                key={alert.message}
-              >
-                {alert.severity}: {alert.message}
-              </span>
-            ))}
-            <small>
-              These alerts support, but do not replace, clinical judgement or
-              local emergency protocols.
-            </small>
-          </div>
-        )}
-        {patientClinicalGroup(active.patient).pregnancyQuestionsApply && (
-          <>
-            <label>
-              Pregnancy status
-              <select name="pregnancyStatus" defaultValue={active.ancAdmissionEvidence ? "PREGNANT" : "UNKNOWN"}>
-                <option value="UNKNOWN">Ask privately</option>
-                <option value="NOT_PREGNANT">Not pregnant</option>
-                <option value="PREGNANT">Pregnant</option>
-                <option value="POSSIBLY_PREGNANT">Possibly pregnant</option>
-              </select>
-            </label>
-            <label>
-              LNMP — first day of last normal menstrual period
-              <input name="lastMenstrualPeriod" type="date" max={facilityToday} value={lnmp} onChange={(event) => setLnmp(event.target.value)} />
-            </label>
-            {pregnancyDating && <>
-              <label>Estimated delivery date<input type="date" value={pregnancyDating.estimatedDeliveryDate} readOnly aria-readonly="true" /></label>
-              <label>Gestational age today<input value={gestationalAgeLabel(pregnancyDating)} readOnly aria-readonly="true" /></label>
-              <p className="wide listHint">Calculated automatically from LNMP using the 280-day rule. Confirm dating with ultrasound when indicated; the server stores the same facility-date calculation.</p>
-            </>}
-          </>
-        )}
-        {patientClinicalGroup(active.patient).ageGroup === "CHILD" && (
-          <div className="childNotice">
-            <strong>Paediatric patient</strong>
-            <span>
-              Use age-appropriate equipment and local paediatric observation
-              ranges. Confirm the accompanying caregiver.
-            </span>
-          </div>
-        )}
-        <label>
-          Triage category *
-          <select name="triageCategory" defaultValue="" required>
-            <option value="">Select after assessment</option>
-            <option value="ROUTINE">Green · Routine</option>
-            <option value="PRIORITY">Yellow · Priority</option>
-            <option value="URGENT">Orange · Urgent</option>
-            <option value="EMERGENCY">Red · Emergency</option>
-          </select>
-        </label>
-        <label className="wide">
-          Triage notes
-          <textarea name="notes" rows={3} />
-        </label>
-        <div className="wide submitBar">
-          <span>
-            Completing triage will route this patient to consultation.
-          </span>
-          <button className="primary">Complete triage</button>
-        </div>
-      </form>
-    </>
-  );
-}

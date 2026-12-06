@@ -1,8 +1,12 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { KEML_SOURCE, kenyaMedicineReferences, kenyaReferenceDraft } from "@/lib/kenya-medicines";
+import { SearchablePicker } from "./SearchablePicker";
 import { jsonRequest } from "@/lib/client-http";
 import { nairobiDateInputValue } from "@/lib/catalog-pricing";
+
+import type { PrescribingDefaults } from "@/lib/prescribing-defaults";
 
 type Category =
   | "LABORATORY_TEST"
@@ -29,6 +33,8 @@ type Item = {
   dosageForm?: string | null;
   unitOfMeasure?: string | null;
   reorderLevel?: string | null;
+  prescribingDefaults?: PrescribingDefaults | null;
+  updatedAt?: string;
   currentPriceEffectiveFrom?: string | null;
   upcomingPrice?: {
     id: string;
@@ -52,6 +58,10 @@ export default function CatalogManager() {
   const [items, setItems] = useState<Item[]>([]);
   const [category, setCategory] = useState<Category>("LABORATORY_TEST");
   const [editing, setEditing] = useState<Item | null>(null);
+  const [referenceId, setReferenceId] = useState("");
+  const reference = kenyaMedicineReferences.find(item => item.id === referenceId);
+  const referenceDraft = !editing && reference ? kenyaReferenceDraft(reference) : null;
+  const defaults = editing || referenceDraft;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
@@ -70,9 +80,24 @@ export default function CatalogManager() {
     event.preventDefault();
     setError("");
     setNotice("");
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const body = Object.fromEntries(form.entries()) as Record<string, unknown>;
     body.category = category;
+    if (editing) body.expectedUpdatedAt = editing.updatedAt;
+    if (category === "PHARMACEUTICAL") {
+      const fields = ["defaultRoute", "defaultFrequency", "defaultDuration", "doseUnit", "doseUnitsPerIssueUnit"];
+      const any = fields.some(key => String(form.get(key) || "").trim());
+      body.prescribingDefaults = any ? {
+        route: String(form.get("defaultRoute") || ""),
+        frequencyPerDay: Number(form.get("defaultFrequency")),
+        durationDays: Number(form.get("defaultDuration")),
+        doseUnit: String(form.get("doseUnit") || ""),
+        doseUnitsPerIssueUnit: Number(form.get("doseUnitsPerIssueUnit")),
+        wholeIssueUnits: form.get("wholeIssueUnits") === "on",
+      } : null;
+      for (const key of [...fields, "wholeIssueUnits"]) delete body[key];
+    }
     body.active = form.get("active") === "on";
     if (!body.reorderLevel) delete body.reorderLevel;
     if (!body.costPrice) delete body.costPrice;
@@ -86,7 +111,8 @@ export default function CatalogManager() {
       const scheduled = editing && String(body.priceEffectiveFrom) > nairobiDateInputValue();
       setNotice(scheduled ? "Future price scheduled. Today's billing price is unchanged." : editing ? "Catalogue item updated." : "Catalogue item added.");
       setEditing(null);
-      event.currentTarget.reset();
+      setReferenceId("");
+      formElement.reset();
       await load();
     } catch (error) {
       setError((error as Error).message);
@@ -99,6 +125,7 @@ export default function CatalogManager() {
         method: "PATCH",
         body: JSON.stringify({
           ...item,
+          expectedUpdatedAt: item.updatedAt,
           unitPrice: Number(item.unitPrice),
           costPrice: item.costPrice ? Number(item.costPrice) : undefined,
           packSize: item.packSize ? Number(item.packSize) : undefined,
@@ -133,6 +160,7 @@ export default function CatalogManager() {
             className={category === value ? "active" : ""}
             onClick={() => {
               setCategory(value);
+              setReferenceId("");
               setEditing(null);
             }}
           >
@@ -144,9 +172,9 @@ export default function CatalogManager() {
       {error && <div className="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
       <section className="catalogLayout">
-        <details className="card managementPanel" open={Boolean(editing)}><summary><span><strong>{editing ? "Edit catalogue item" : "Add catalogue item"}</strong><small>Open only when you need to maintain services or pricing</small></span><b>Open</b></summary><form
+        <details className="card managementPanel" open={Boolean(editing || referenceId)}><summary><span><strong>{editing ? "Edit catalogue item" : "Add catalogue item"}</strong><small>Open only when you need to maintain services or pricing</small></span><b>Open</b></summary><form
           className="dataForm catalogForm managementBody"
-          key={editing?.id || category}
+          key={editing?.id || referenceId || category}
           onSubmit={submit}
         >
           <div className="wide">
@@ -160,17 +188,25 @@ export default function CatalogManager() {
               item instead of reusing its code.
             </p>
           </div>
+          {category === "PHARMACEUTICAL" && !editing && <div className="wide kenyaMedicineReference">
+            <h3>Kenya medicine naming reference</h3>
+            <p>14 selected KEML 2023 formulations. Start an inactive catalogue entry, then verify the product and local formulary before activation.</p>
+            <SearchablePicker value={referenceId} onChange={setReferenceId} placeholder="Search Kenya medicine references…" options={kenyaMedicineReferences.map(item=>({value:item.id,label:[item.genericName,item.strength,item.dosageForm].join(" · "),detail:"KEML "+item.section+" · Level of use "+item.level}))}/>
+            {reference && <p>Printed page {reference.page}, section {reference.section}, level of use {reference.level}. {reference.note}</p>}
+            <p><a href={KEML_SOURCE} target="_blank" rel="noreferrer">Kenya Essential Medicines List</a> · <a href="https://products.pharmacyboardkenya.org/" target="_blank" rel="noreferrer">PPB product verification</a> · <a href="https://web.pharmacyboardkenya.org/rapid-alerts/" target="_blank" rel="noreferrer">Current PPB alerts</a></p>
+            <small>This reference does not authorize a brand, dose or therapeutic substitution. Confirm release type, product registration, dispensing unit, price and facility scope.</small>
+          </div>}
           <label>
             Code *
             <input
               name="code"
               required
-              defaultValue={editing?.code}
+              defaultValue={defaults?.code}
               placeholder="Unique code"
             />
           </label>
           <label>
-            Name *<input name="name" required defaultValue={editing?.name} />
+            Name *<input name="name" required defaultValue={defaults?.name} />
           </label>
           <label>
             Price (KES) *
@@ -222,7 +258,7 @@ export default function CatalogManager() {
                 <input
                   name="genericName"
                   required
-                  defaultValue={editing?.genericName || ""}
+                  defaultValue={defaults?.genericName || ""}
                 />
               </label>
               <label>
@@ -230,7 +266,7 @@ export default function CatalogManager() {
                 <input
                   name="strength"
                   required
-                  defaultValue={editing?.strength || ""}
+                  defaultValue={defaults?.strength || ""}
                   placeholder="500 mg"
                 />
               </label>
@@ -239,7 +275,7 @@ export default function CatalogManager() {
                 <input
                   name="dosageForm"
                   required
-                  defaultValue={editing?.dosageForm || ""}
+                  defaultValue={defaults?.dosageForm || ""}
                   placeholder="Tablet, suspension…"
                 />
               </label>
@@ -276,19 +312,29 @@ export default function CatalogManager() {
               </label>
             </>
           )}
+          {category === "PHARMACEUTICAL" && <fieldset className="wide rxEntryGroup">
+            <legend>Facility prescribing defaults</legend>
+            <p className="wide">Optional configuration. Complete all fields to enable automatic entry and supply calculation. Leave all blank to remove defaults.</p>
+            <label>Default route<input name="defaultRoute" maxLength={50} defaultValue={editing?.prescribingDefaults?.route || ""} /></label>
+            <label>Times daily<input name="defaultFrequency" type="number" min="1" max="24" defaultValue={editing?.prescribingDefaults?.frequencyPerDay || ""} /></label>
+            <label>Duration in days<input name="defaultDuration" type="number" min="1" max="3650" defaultValue={editing?.prescribingDefaults?.durationDays || ""} /></label>
+            <label>Dose unit<input name="doseUnit" maxLength={40} placeholder="tablet, mL…" defaultValue={editing?.prescribingDefaults?.doseUnit || ""} /></label>
+            <label>Dose units per issue unit<input name="doseUnitsPerIssueUnit" type="number" min="0.001" step="0.001" max="1000000" defaultValue={editing?.prescribingDefaults?.doseUnitsPerIssueUnit || ""} /><small>For example, the number of mL in one bottle. Use 1 when dose and issue units match.</small></label>
+            <label><input name="wholeIssueUnits" type="checkbox" defaultChecked={editing?.prescribingDefaults?.wholeIssueUnits || false} />Round supply up to whole issue units (bottles/packs)</label>
+          </fieldset>}
           <label className="wide">
             Description
             <textarea
               name="description"
               rows={3}
-              defaultValue={editing?.description || ""}
+              defaultValue={defaults?.description || ""}
             />
           </label>
           <label className="checkItem wide">
             <input
               type="checkbox"
               name="active"
-              defaultChecked={editing?.active ?? true}
+              defaultChecked={defaults?.active ?? true}
             />
             <span>Active and available for ordering</span>
           </label>
