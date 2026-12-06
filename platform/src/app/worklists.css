@@ -3,7 +3,7 @@
 .followUpCategories{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 24px}
 .followUpCategories button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border:1px solid var(--line);border-radius:8px;padding:12px;background:white;color:var(--ink);text-align:left}
 .followUpCategories button strong{font-size:22px;line-height:1;font-variant-numeric:tabular-nums}
-.followUpCategories button[aria-pressed=true]{background:#eef6f4;border-color:var(--blue);box-shadow:inset 0 3px var(--blue)}
+.followUpCategories button[aria-pressed=true]{background:#eff6ff;border-color:var(--blue);box-shadow:inset 0 3px var(--blue)}
 .appointmentRow .flowTaskState{display:inline-block;margin-top:6px;font-size:12px}
 .queueOperations .queueControlActions{margin:16px 0}
 .queueOperations .cardHead{flex-wrap:wrap}
@@ -17,19 +17,19 @@
 .workflowTable{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;text-align:left;color:var(--ink);background:#fff}
 .workflowTable caption{text-align:left;font-size:12px;color:var(--muted);padding:8px 0;overflow-wrap:anywhere}
 .workflowTable th,.workflowTable td{padding:10px 12px;vertical-align:top;border-bottom:1px solid var(--line);white-space:normal;overflow-wrap:anywhere;text-align:left}
-.workflowTable thead th{background:#eef6f4;color:#134a51;font-size:12px;font-weight:700;border-top:1px solid #c3dcd6}
+.workflowTable thead th{background:#eff6ff;color:#1e3a8a;font-size:12px;font-weight:700;border-top:1px solid #bfdbfe}
 .workflowTable tbody th{font-weight:400}
 .workflowTable tbody tr:nth-child(even){background:#f8fbfe}
 .workflowTable strong{font-weight:700}
 .workflowTable .workflowCellMeta{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--muted)}
-.workflowTable tbody tr:focus-within{background:#eef6f4;outline:2px solid #0b5a63;outline-offset:-2px}
+.workflowTable tbody tr:focus-within{background:#eff6ff;outline:2px solid #1d4ed8;outline-offset:-2px}
 .workflowTable button{min-height:40px;max-width:100%;white-space:normal;text-align:left;padding:8px 10px}
 .queueWorkTable thead th:nth-child(1){width:27%}.queueWorkTable thead th:nth-child(2){width:20%}.queueWorkTable thead th:nth-child(3){width:15%}.queueWorkTable thead th:nth-child(4){width:38%}
 .followUpTable thead th:nth-child(1){width:25%}.followUpTable thead th:nth-child(2){width:34%}.followUpTable thead th:nth-child(3){width:19%}.followUpTable thead th:nth-child(4){width:22%}
 .workflowOverdue>th{border-left:3px solid #b45309}
 .workflowRowActions{display:flex;flex-wrap:wrap;gap:6px}
-.workflowRowDetail{margin-top:8px}.workflowRowDetail summary{cursor:pointer;font-size:12px;padding:5px 0;color:#134a51}
-.workflowRowForm{display:grid;gap:8px;margin-top:10px;padding:10px;border:1px solid #c3dcd6;border-radius:6px;background:#fff}
+.workflowRowDetail{margin-top:8px}.workflowRowDetail summary{cursor:pointer;font-size:12px;padding:5px 0;color:#1e3a8a}
+.workflowRowForm{display:grid;gap:8px;margin-top:10px;padding:10px;border:1px solid #bfdbfe;border-radius:6px;background:#fff}
 .workflowRowForm label{display:grid;gap:4px;min-width:0;font-size:12px}
 .workflowRowForm input,.workflowRowForm select{width:100%;min-width:0;box-sizing:border-box}
 .queueHistory .managementBody{padding:12px}
@@ -39,7 +39,7 @@
   .workflowTable thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .workflowTable tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;margin-bottom:10px;overflow:hidden}
   .workflowTable th,.workflowTable td{display:block;min-width:0;padding:9px 12px;border:0}
-  .workflowTable tbody th{grid-column:1/-1;background:#eef6f4;border-bottom:1px solid #dbe7f1}
+  .workflowTable tbody th{grid-column:1/-1;background:#eff6ff;border-bottom:1px solid #dbe7f1}
   .workflowTable td:last-child{grid-column:1/-1;border-top:1px solid #e2e8f0}
   .workflowTable [data-label]::before{content:attr(data-label);display:block;margin-bottom:4px;color:#526b7a;font-size:11px;font-weight:600}
   .workflowTable tbody th[data-label]::before{display:none}

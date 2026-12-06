@@ -71,7 +71,7 @@
 
 /* Department tasks remain distinct when one patient has parallel work. */
 .flowDepartments { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1rem 0; }
-.flowDepartment { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex: 1 1 145px; border: 1px solid #cbd9d5; border-radius: 12px; background: #f5faf8; color: #23453d; padding: .85rem 1rem; text-align: left; }
+.flowDepartment { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex: 1 1 145px; border: 1px solid #cbd5e1; border-radius: 12px; background: #f5faf8; color: #23453d; padding: .85rem 1rem; text-align: left; }
 .flowDepartment[aria-pressed="true"] { background: #174e40; color: white; border-color: #174e40; }
 .flowDepartment strong { font-size: 1.4rem; }
 .flowDepartment:focus-visible { outline: 3px solid #d69a34; outline-offset: 3px; }

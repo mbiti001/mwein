@@ -101,3 +101,25 @@ export function departmentQueueCounts(visits: readonly FlowVisit[], permissions:
       if (queuePermissions(task.point, permissions)) counts[task.point] = (counts[task.point] || 0) + 1;
   return counts;
 }
+
+/**
+ * Home "My work" tiles: one large button per department queue the user works, in patient-flow
+ * order, each with its waiting count. Names stay short and plain so staff with little computer
+ * experience can find their queue without reading the menu.
+ */
+export type HomeWorkTile = { department: string; screen: ModuleScreen; label: string; hint: string; queue?: ServicePointCode; waiting?: number };
+
+const HOME_TILES: readonly (Omit<HomeWorkTile, "waiting"> & { allowed: (has: (permission: string) => boolean) => boolean })[] = [
+  { department: "triage", screen: "triage", label: "Triage", hint: "Vitals and triage", queue: "TRIAGE", allowed: has => has("triage.write") || has("vitals.write") },
+  { department: "consultation", screen: "consultation", label: "Consultation", hint: "See the doctor's patients", queue: "CONSULTATION", allowed: has => has("encounter.write") },
+  { department: "clinics", screen: "servicePoints", label: "Service points", hint: "Specialty clinics", allowed: has => has("encounter.write") },
+  { department: "laboratory", screen: "diagnostics", label: "Lab queue", hint: "Collect and report tests", queue: "LABORATORY", allowed: has => has("laboratory.write") },
+  { department: "radiology", screen: "imaging", label: "Imaging queue", hint: "X-ray and ultrasound", queue: "IMAGING", allowed: has => has("imaging.write") },
+  { department: "pharmacy", screen: "pharmacy", label: "Pharmacy queue", hint: "Dispense medicines", queue: "PHARMACY", allowed: has => has("pharmacy.dispense") && has("inventory.view") },
+  { department: "cashier", screen: "billing", label: "Cashier queue", hint: "Receive payments", queue: "BILLING", allowed: has => has("billing.read") },
+];
+
+export function homeWorkTiles(permissions: readonly string[], counts: Partial<Record<ServicePointCode, number>>): HomeWorkTile[] {
+  const has = (permission: string) => permissions.includes(permission);
+  return HOME_TILES.filter(tile => tile.allowed(has)).map(({ allowed: _allowed, ...tile }) => tile.queue ? { ...tile, waiting: counts[tile.queue] || 0 } : tile);
+}
