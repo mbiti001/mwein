@@ -1040,6 +1040,16 @@ try {
   assert((await requestWithCookie(recordHistoryPath, pharmacyStaff.cookie)).response.status === 403, "Pharmacy read refill history through the clinical record");
   assert((await requestWithCookie(recordHistoryPath, mmsReception.cookie)).response.status === 403, "Reception read refill history through the clinical record");
   steps.push("show the same refill history in the patient's clinical record to staff with longitudinal history access, audited, and refused to pharmacy and reception");
+  // The printed prescription reads only the refills behind one visit's medicines.
+  const printedRecord = await requestWithCookie(`${recordHistoryPath}?visitId=${visit.id}`, medicalDirector.cookie);
+  const visitOriginals = (await pg.query(`SELECT DISTINCT COALESCE(p."refillOfId", p."id") AS id FROM "Prescription" p JOIN "ClinicalOrder" o ON o."id" = p."orderId" WHERE o."visitId" = $1 AND (p."refillOfId" IS NOT NULL OR p."refillsAllowed" > 0)`, [visit.id])).rows.map(row => row.id).sort();
+  assert(printedRecord.response.ok && JSON.stringify(printedRecord.body.prescriptions.map(item => item.prescriptionId).sort()) === JSON.stringify(visitOriginals)
+    && JSON.stringify(printedRecord.body.prescriptions.find(item => item.prescriptionId === original)) === JSON.stringify(historyRow), `Printed prescription refill record was not scoped to the visit (${JSON.stringify(printedRecord.body)})`);
+  const unrelatedVisit = await requestWithCookie(`${recordHistoryPath}?visitId=${randomUUID()}`, medicalDirector.cookie);
+  assert(unrelatedVisit.response.status === 404, "A refill record was returned for a visit that is not this patient's");
+  const printedAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"REFILL_HISTORY"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(JSON.parse(printedAccess.reason).resources.some(item => item.type === "Visit" && item.id === visit.id), "Printed prescription refill record access did not name the visit");
+  steps.push("scope the printed prescription's refill record to the visit's medicines, refuse other visits and audit the visit");
   // The visit summary carries the refill history of the medicines on that visit, for both the prescribing and the refill visit.
   const summaryFor = async visitId => (await requestWithCookie(`/api/visit-summaries?visitId=${visitId}`, medicalDirector.cookie)).body.summaries?.[0];
   const prescribingSummary = await summaryFor(visit.id);

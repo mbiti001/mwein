@@ -106,11 +106,18 @@ refilled there. It shows their status today in the compact layout and prints wit
 medicine card also shows "N authorised" or "Refill N of an earlier prescription". The summary's existing
 `VISIT_SUMMARIES` clinical access record now also names the refill orders it disclosed.
 
+The **printed prescription** (consultation → Prescription, printed from the browser) has a "Refill record"
+under the medicines. For each sent medicine with refills it shows the refills authorised and used, the
+limits, and each supply so far, so the paper copy matches the record. It reads
+`/api/patients/{id}/refill-history?visitId=…`, which returns only the prescriptions behind that visit's
+medicines (404 for another patient's visit), and the `REFILL_HISTORY` access record also names the visit.
+Drafts and medicines without refills print no record. On-screen buttons are hidden in print.
+
 DHA mapping: this is a local view over the fields above. In the IG, each supply corresponds to a
 `MedicationDispense` against the `MedicationRequest`. Sending dispenses to the HIE is not done.
 
 Evidence: `refillHistory` tests in `src/lib/refills.test.ts`; the refill history step in
-`scripts/e2e-outpatient.mjs`; `e2e/refill-history.spec.ts`, `e2e/record-refill-history.spec.ts` and `e2e/summary-refill-history.spec.ts`.
+`scripts/e2e-outpatient.mjs`; `e2e/refill-history.spec.ts`, `e2e/record-refill-history.spec.ts`, `e2e/summary-refill-history.spec.ts` and `e2e/prescription-refill-record.spec.ts`.
 
 Not done here: sending prescriptions to the HIE, QR/reference to the patient, digital signature,
 controlled-substance schedule.
