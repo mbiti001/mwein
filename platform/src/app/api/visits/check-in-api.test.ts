@@ -101,9 +101,17 @@ describe("atomic check-in", () => {
     vi.mocked(db.visit.findUnique).mockResolvedValue({ ...visit, checkInFingerprint: fingerprint } as never);
     expect((await post()).status).toBe(200); expect(db.$transaction).toHaveBeenCalledTimes(2); expect(db.visit.create).not.toHaveBeenCalled();
   });
+  it("retries a raw SQL serialization abort and then succeeds", async () => {
+    const real = vi.mocked(db.$transaction).getMockImplementation();
+    let calls = 0;
+    vi.mocked(db.$transaction).mockImplementation(async (...args: unknown[]) => { calls++; if (calls === 1) throw { code: "P2010", meta: { code: "40001" } }; return (real as (...a: unknown[]) => unknown)(...args); });
+    const response = await post();
+    expect(calls).toBe(2);
+    expect(response.status).toBe(201);
+  });
   it("bounds retries under sustained contention", async () => {
     vi.mocked(db.$transaction).mockRejectedValue({ code: "P2034" });
-    expect((await post()).status).toBe(409); expect(db.$transaction).toHaveBeenCalledTimes(3);
+    expect((await post()).status).toBe(409); expect(db.$transaction).toHaveBeenCalledTimes(5);
   });
   it("does not return replay information when its audit fails", async () => {
     vi.mocked(db.visit.findUnique).mockResolvedValue({ ...visit, checkInFingerprint: fingerprint } as never);

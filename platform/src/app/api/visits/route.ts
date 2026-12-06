@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
 import { REFILL_CLINIC } from "@/lib/refills";
 import { checkInClinic } from "@/lib/clinic-registry";
 import { facilityClinics } from "@/lib/clinic-registry-db";
@@ -404,7 +405,11 @@ export async function POST(request: Request) {
         if (result.conflict) return privateJson({ error: "Patient already has an active visit", visit: result.visit, details: { activeVisit: result.visit } }, { status: 409 });
         return privateJson({ visit: result.visit }, { status: result.replayed ? 200 : 201, headers: { "Idempotency-Replayed": String(result.replayed) } });
       } catch (error) {
-        if (attempt >= 2 || !["P2034", "P2002"].includes((error as { code?: string }).code || "")) throw error;
+        // Known-aborted serialization conflicts (P2034 or SQLSTATE 40001/40P01) and concurrent
+        // unique inserts are safe to retry: the whole transaction rolled back. Busy worklist
+        // polling appends access audits, so allow a few attempts with a short jittered pause.
+        if (attempt >= 4 || !(isRetryableTransactionConflict(error) || (error as { code?: string }).code === "P2002")) throw error;
+        await new Promise(resolve => setTimeout(resolve, 15 + Math.floor(Math.random() * 40) * (attempt + 1)));
       }
     }
   } catch (error) {
