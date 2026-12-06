@@ -280,4 +280,38 @@ for (const [key, hash, reference] of [
   if (!rejected) throw new Error("Duplicate or malformed creation receipt was accepted");
 }
 console.log("verified immutable document references, receipt pairing and replay-key uniqueness");
+// Payer cover: SHA registered for existing facilities, one active cover per visit,
+// verified eligibility needs evidence, patient shares are bounded and lock once claimed.
+const facilityId = "11111111-1111-4111-8111-111111111111";
+const staffId = "22222222-2222-4222-8222-222222222222";
+await db.exec(`INSERT INTO "Payer" ("id", "facilityId", "code", "name", "type", "updatedAt") VALUES (gen_random_uuid(), '${facilityId}', 'SHA', 'Social Health Authority', 'SHA', CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING`);
+const sha = (await db.query(`SELECT id FROM "Payer" WHERE "facilityId" = $1 AND code = 'SHA'`, [facilityId])).rows[0];
+if (!sha) throw new Error("SHA payer missing");
+const payerVisit = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+const coverInsert = (id, extra = "") => `INSERT INTO "VisitCoverage" ("id", "facilityId", "visitId", "payerId", "memberNumber", "recordedById"${extra ? ", " + extra.split("|")[0] : ""}) VALUES ('${id}', '${facilityId}', '${payerVisit}', '${sha.id}', 'SHA-SYNTH-1', '${staffId}'${extra ? ", " + extra.split("|")[1] : ""})`;
+const expectRejected = async (statement, label) => {
+  let rejected = false;
+  try { await db.exec(statement); } catch { rejected = true; }
+  if (!rejected) throw new Error(`Payer constraint not enforced: ${label}`);
+};
+await db.exec(coverInsert("f0000000-0000-4000-8000-000000000001"));
+await expectRejected(coverInsert("f0000000-0000-4000-8000-000000000002"), "second active cover");
+await expectRejected(`UPDATE "VisitCoverage" SET "eligibilityStatus" = 'VERIFIED_BY_STAFF' WHERE id = 'f0000000-0000-4000-8000-000000000001'`, "verified without evidence");
+await expectRejected(`UPDATE "VisitCoverage" SET "active" = false WHERE id = 'f0000000-0000-4000-8000-000000000001'`, "ended without reason");
+await expectRejected(`INSERT INTO "PayerContributionRule" ("id", "facilityId", "payerId", "reason", "evidenceReference", "approvedById") VALUES (gen_random_uuid(), '${facilityId}', '${sha.id}', 'ANY_REASON', 'ref', '${staffId}')`, "unknown contribution reason");
+const invoiceId = "f0000000-0000-4000-8000-000000000010";
+const itemId = "f0000000-0000-4000-8000-000000000011";
+await db.exec(`INSERT INTO "Invoice" ("id", "patientId", "visitId", "invoiceNumber", "updatedAt") VALUES ('${invoiceId}', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', '${payerVisit}', 'PAYER-CHECK-INV', CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING`);
+const existingInvoice = (await db.query(`SELECT id FROM "Invoice" WHERE "visitId" = $1`, [payerVisit])).rows[0].id;
+await db.exec(`INSERT INTO "InvoiceItem" ("id", "invoiceId", "serviceCode", "description", "quantity", "unitPrice") VALUES ('${itemId}', '${existingInvoice}', 'SYN', 'Synthetic service', 1, 500)`);
+await expectRejected(`UPDATE "InvoiceItem" SET "patientShareAmount" = 600, "patientShareReason" = 'SCHEME_COPAY', "shareDecidedById" = '${staffId}', "shareDecidedAt" = CURRENT_TIMESTAMP WHERE id = '${itemId}'`, "share above line total");
+await expectRejected(`UPDATE "InvoiceItem" SET "patientShareAmount" = 100, "shareDecidedById" = '${staffId}', "shareDecidedAt" = CURRENT_TIMESTAMP WHERE id = '${itemId}'`, "share without reason");
+await db.exec(`UPDATE "InvoiceItem" SET "patientShareAmount" = 100, "patientShareReason" = 'SCHEME_COPAY', "shareDecidedById" = '${staffId}', "shareDecidedAt" = CURRENT_TIMESTAMP WHERE id = '${itemId}'`);
+await db.exec(`INSERT INTO "Claim" ("id", "invoiceId", "createdById", "payer", "memberNumber", "claimNumber", "amount", "updatedAt", "payerId", "coverageId") VALUES ('f0000000-0000-4000-8000-000000000012', '${existingInvoice}', '${staffId}', 'SHA', 'SHA-SYNTH-1', 'PAYER-CHECK-CLM', 400, CURRENT_TIMESTAMP, '${sha.id}', 'f0000000-0000-4000-8000-000000000001')`);
+await db.exec(`INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount", "patientShareAmount") VALUES (gen_random_uuid(), 'f0000000-0000-4000-8000-000000000012', '${itemId}', 400, 100)`);
+await expectRejected(`UPDATE "InvoiceItem" SET "patientShareAmount" = 0, "patientShareReason" = NULL WHERE id = '${itemId}'`, "share change while claimed");
+await expectRejected(`UPDATE "InvoiceItem" SET "unitPrice" = 900 WHERE id = '${itemId}'`, "price change while claimed");
+await db.exec(`UPDATE "Claim" SET "status" = 'CANCELLED' WHERE id = 'f0000000-0000-4000-8000-000000000012'`);
+await db.exec(`UPDATE "InvoiceItem" SET "patientShareAmount" = 0, "patientShareReason" = NULL WHERE id = '${itemId}'`);
+console.log("verified payer cover uniqueness, eligibility evidence, contribution reasons and claimed-share immutability");
 await db.close();

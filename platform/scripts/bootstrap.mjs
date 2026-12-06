@@ -48,6 +48,7 @@ const permissionDefinitions = [
   ["billing.approve_shift", "Approve independently reconciled cashier shifts"],
   ["accounting.view", "View inventory valuation, margin and accounting journals"],
   ["claims.write", "Prepare and submit payer claims"],
+  ["payers.manage", "Register payers and approve patient-contribution rules"],
   ["admin.users", "Manage users and roles"],
   ["admin.assign_governance", "Assign facility governance roles"],
   ["admin.catalog", "Manage services and commodity catalogue"],
@@ -79,7 +80,7 @@ const operationalRoles = {
   PHARMACY_MANAGER: { name: "Pharmacy & inventory manager", grants: ["patient.read", "visit.read", "pharmacy.dispense", "inventory.view", "inventory.receive", "inventory.count", "inventory.correct_metadata", "inventory.adjust", "inventory.reconcile", "inventory.transfer", "inventory.manage_stores", "procurement.manage_suppliers", "procurement.create", "procurement.approve", "accounting.view", "admin.dashboard", "audit.view"] },
   FACILITY_ADMIN: { name: "Facility administrator", grants: ["reports.prepare", "reports.clinical", "reports.operations", "patient.read", "visit.read", "visit.cancel", "billing.read", "accounting.view", "admin.dashboard", "admin.users", "admin.assign_governance", "admin.catalog", "admin.operations", "audit.view", "inventory.view"] },
   MEDICAL_DIRECTOR: { name: "Medical director", grants: ["vitals.write", "surveillance.read", "surveillance.record", "surveillance.review", "reports.prepare", "reports.review", "reports.clinical", "patient.read", "visit.read", "encounter.write", "clinical.history.read", "clinical.results.read", "clinical.summary.read", "referral.read", "order.write", "admin.dashboard", "admin.clinical_safety", "audit.view"] },
-  FINANCE_MANAGER: { name: "Finance manager", grants: ["reports.operations", "patient.read", "visit.read", "visit.cancel", "billing.read", "billing.write", "billing.reverse", "billing.approve_shift", "claims.write", "inventory.view", "accounting.view", "admin.dashboard", "audit.view"] },
+  FINANCE_MANAGER: { name: "Finance manager", grants: ["payers.manage", "reports.operations", "patient.read", "visit.read", "visit.cancel", "billing.read", "billing.write", "billing.reverse", "billing.approve_shift", "claims.write", "inventory.view", "accounting.view", "admin.dashboard", "audit.view"] },
   HR_ADMIN: { name: "HR administrator", grants: ["admin.dashboard", "admin.users", "audit.view"] },
   AUDITOR: { name: "Auditor", grants: ["reports.operations", "admin.dashboard", "audit.view", "billing.read", "inventory.view", "accounting.view"] },
   BILLING: { name: "Billing", grants: ["patient.read", "visit.read", "visit.cancel", "billing.read", "billing.write", "billing.reverse", "claims.write"] },
@@ -119,6 +120,12 @@ const facility = await db.facility.upsert({
   where: { code: process.env.FACILITY_CODE || "MMS" },
   update: {},
   create: { code: process.env.FACILITY_CODE || "MMS", name: process.env.FACILITY_NAME || "Mwein Medical Services", timezone: process.env.FACILITY_TIMEZONE || "Africa/Nairobi" },
+});
+// SHA is the statutory payer. Other insurers are registered by authorised staff.
+await db.payerRecord.upsert({
+  where: { facilityId_code: { facilityId: facility.id, code: "SHA" } },
+  update: {},
+  create: { facilityId: facility.id, code: "SHA", name: "Social Health Authority", type: "SHA" },
 });
 
 const salt = randomBytes(24);

@@ -14,6 +14,8 @@ import { visitAccessProfile, visitOrderTypes } from "@/lib/visit-access";
 import { orderCharge } from "@/lib/order-charges";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
 import { verifiedResultWhere } from "@/lib/verified-results";
+import { coverageInputSchema } from "@/lib/payer-coverage";
+import { recordVisitCoverage } from "@/lib/visit-coverage-store";
 
 const visitInput = z.object({
   idempotencyKey: z.uuid().optional(),
@@ -29,6 +31,8 @@ const visitInput = z.object({
     evidenceReference: z.string().trim().min(3).max(160),
     consentConfirmed: z.boolean(),
   }).optional(),
+  // Omit for cash / self-pay. SHA, private insurer or employer cover otherwise.
+  coverage: coverageInputSchema.optional(),
 });
 
 export async function GET() {
@@ -334,6 +338,9 @@ export async function POST(request: Request) {
           entityId: visit.id,
           afterHash: `${visit.visitNumber}:${visit.status}`,
         });
+        const coverage = input.coverage
+          ? await recordVisitCoverage(tx, user, { id: visit.id, patientId: patient.id }, input.coverage)
+          : null;
         if (ancDecision?.admitted)
           await appendAudit(tx, {
             userId: user.id,
@@ -354,7 +361,7 @@ export async function POST(request: Request) {
           });
         }
         const { checkInKey: _key, checkInFingerprint: _fingerprint, ...createdVisit } = visit;
-        return { visit: createdVisit, replayed: false, conflict: false };
+        return { visit: coverage ? { ...createdVisit, coverage } : createdVisit, replayed: false, conflict: false };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );

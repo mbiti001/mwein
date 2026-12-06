@@ -140,4 +140,21 @@ describe("payment replay protection", () => {
     mocks.invoice.mockResolvedValue(null);
     expect((await request()).status).toBe(404); expect(mocks.payment).not.toHaveBeenCalled();
   });
+  it("collects nothing from a covered patient until the payer/patient split is decided", async () => {
+    const invoice = await mocks.invoice();
+    mocks.invoice.mockResolvedValue({ ...invoice, visit: { ...invoice.visit, coverages: [{ id: "cover" }] } });
+    const response = await request();
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/payer\/patient split/);
+    expect(mocks.payment).not.toHaveBeenCalled();
+  });
+  it("limits a covered patient to the decided co-payment", async () => {
+    const invoice = await mocks.invoice();
+    mocks.invoice.mockResolvedValue({ ...invoice, items: [{ id: "line", quantity: 1, unitPrice: 100, patientShareAmount: 10, patientShareReason: "SCHEME_COPAY" }], visit: { ...invoice.visit, coverages: [{ id: "cover" }] } });
+    expect((await request({ ...input, amount: 11 })).status).toBe(422);
+    expect(mocks.payment).not.toHaveBeenCalled();
+    const response = await request({ ...input, amount: 10 });
+    expect(response.status).toBe(201);
+    expect((await response.json()).balance).toBe(0);
+  });
 });
