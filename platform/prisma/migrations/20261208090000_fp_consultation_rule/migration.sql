@@ -9,13 +9,6 @@ ALTER TABLE "ClinicService" ADD COLUMN "consultationRule" TEXT NOT NULL DEFAULT 
 ALTER TABLE "ClinicService" ADD CONSTRAINT "ClinicService_consultation_rule_check"
   CHECK ("consultationRule" IN ('AT_CHECK_IN', 'ON_CLINICIAN_REQUEST'));
 
--- Family Planning gets a check-in name, its tariff code and the clinician-request rule.
--- It stays switched off: a facility administrator opens it, with a reason, in the clinic registry.
-UPDATE "ClinicService"
-SET "checkInName" = 'Family Planning', "tariffCode" = 'CONSULT-FAMILY PLANNING',
-    "consultationRule" = 'ON_CLINICIAN_REQUEST', "updatedAt" = CURRENT_TIMESTAMP
-WHERE "code" = 'FP' AND "checkInName" IS NULL;
-
 -- The owner's Family Planning prices (KES). Existing catalogue codes are never overwritten.
 WITH tariff(code, name, price) AS (VALUES
   ('CONSULT-FAMILY PLANNING', 'Family Planning consultation (clinician-requested)', 500.00),
@@ -32,3 +25,18 @@ WITH tariff(code, name, price) AS (VALUES
 INSERT INTO "CatalogPriceVersion" ("id", "facilityId", "catalogItemId", "unitPrice", "currency", "effectiveFrom", "reason", "createdAt")
 SELECT gen_random_uuid(), i."facilityId", i."id", i."unitPrice", 'KES', CURRENT_TIMESTAMP, 'Owner Family Planning tariff (UX/UI brief, 2026-12-06)', CURRENT_TIMESTAMP
 FROM inserted i;
+
+-- Family Planning gets a check-in name, its tariff code and the clinician-request rule, and opens
+-- for check-in: the owner confirmed the prices and asked for the clinic to open (2026-12-06).
+-- It opens only where its consultation tariff is an active KES item, the same test an
+-- administrator's opening passes; elsewhere it is registered closed. Administrators can close it
+-- in the clinic registry like any other clinic.
+UPDATE "ClinicService" c
+SET "checkInName" = 'Family Planning', "tariffCode" = 'CONSULT-FAMILY PLANNING',
+    "consultationRule" = 'ON_CLINICIAN_REQUEST',
+    "active" = EXISTS (
+      SELECT 1 FROM "CatalogItem" t
+      WHERE t."facilityId" = c."facilityId" AND t."code" = 'CONSULT-FAMILY PLANNING' AND t."active" AND t."currency" = 'KES'
+    ),
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE c."code" = 'FP' AND c."checkInName" IS NULL;

@@ -7,16 +7,15 @@ export async function verifyFamilyPlanningConsultation({ pg, requestWithCookie, 
   const reception = await authenticate("MMS", "reception@example.test");
   const clinician = await authenticate("MMS", "clinician@example.test");
 
-  const closedCheckIn = async patientId => requestWithCookie("/api/visits", reception.cookie, { method: "POST", body: JSON.stringify({ idempotencyKey: randomUUID(), patientId, clinic: "Family Planning", priority: "ROUTINE", visitType: "WALK_IN" }) });
+  const checkIn = async patientId => requestWithCookie("/api/visits", reception.cookie, { method: "POST", body: JSON.stringify({ idempotencyKey: randomUUID(), patientId, clinic: "Family Planning", priority: "ROUTINE", visitType: "WALK_IN" }) });
   const patientId = randomUUID();
   await pg.query(`INSERT INTO "Patient" (id,"facilityId","patientNumber","fullName","normalizedName","sexAtBirth","estimatedAgeYears","updatedAt") VALUES ($1,$2,$3,$4,lower($4),'FEMALE',29,now())`, [patientId, facility.id, `E2E-FP-${patientId.slice(0, 8)}`, "Synthetic Family Planning Patient"]);
-  const shut = await closedCheckIn(patientId);
-  assert(shut.response.status === 409, `Family Planning accepted check-in before it was opened: ${shut.response.status}`);
-  const opened = await requestWithCookie("/api/clinics/FP", sessionCookie, { method: "PATCH", body: JSON.stringify({ active: true, reason: "Synthetic: open Family Planning for the exception check" }) });
-  assert(opened.response.ok, `Family Planning could not be opened: ${opened.response.status} ${JSON.stringify(opened.body)}`);
-  steps.push("keep Family Planning closed until a facility administrator opens it");
+  const listed = await requestWithCookie("/api/clinics", reception.cookie);
+  const fp = (listed.body.clinics || []).find(clinic => clinic.code === "FP");
+  assert(fp?.active && fp.checkInName === "Family Planning", `Family Planning is not open for check-in: ${JSON.stringify(fp)}`);
+  steps.push("open Family Planning for check-in with its clinician-request consultation rule");
 
-  const checkedIn = await closedCheckIn(patientId);
+  const checkedIn = await checkIn(patientId);
   assert(checkedIn.response.status === 201, `Family Planning check-in failed: ${checkedIn.response.status} ${JSON.stringify(checkedIn.body)}`);
   const visitId = checkedIn.body.visit.id;
   const lines = async () => (await pg.query(`SELECT it.id, it."serviceCode", it.quantity::numeric AS quantity, it."unitPrice"::numeric AS price FROM "InvoiceItem" it JOIN "Invoice" i ON i.id = it."invoiceId" WHERE i."visitId" = $1 AND it."serviceCode" LIKE 'CONSULT-%'`, [visitId])).rows;
@@ -49,9 +48,7 @@ export async function verifyFamilyPlanningConsultation({ pg, requestWithCookie, 
   assert(price["FP-IUCD-INSERTION"] === 1500 && price["FP-IUCD-REMOVAL"] === 500 && price["FP-IMPLANT-REMOVAL"] === 500, `Family Planning procedure prices differ from the owner's tariff: ${JSON.stringify(price)}`);
   steps.push("price IUCD insertion at KES 1,500 and IUCD and implant removal at KES 500 each");
 
-  // Leave the shared fixture as it was.
+  // Leave the shared fixture as it was; Family Planning stays open.
   const cancelled = await requestWithCookie(`/api/visits/${visitId}/cancel`, reception.cookie, { method: "POST", body: JSON.stringify({ reasonCode: "PATIENT_LEFT_BEFORE_CARE", details: "Synthetic Family Planning check closed." }) });
   assert(cancelled.response.ok, `Family Planning check visit could not be cancelled: ${cancelled.response.status} ${JSON.stringify(cancelled.body)}`);
-  const closed = await requestWithCookie("/api/clinics/FP", sessionCookie, { method: "PATCH", body: JSON.stringify({ active: false, reason: "Synthetic: close Family Planning after the check" }) });
-  assert(closed.response.ok, `Family Planning could not be closed again: ${closed.response.status}`);
 }

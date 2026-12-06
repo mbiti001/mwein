@@ -4,8 +4,8 @@ import { z } from "zod";
  * Clinic registry (MWEIN_HMIS §4). Each facility gets these rows. Only clinics with a working
  * clinical workflow have a check-in name and start active. CWC and NCD are registered but stay
  * inactive with no check-in name: their modules are later phases and need clinical approval
- * before they open. Family Planning has a check-in name and its consultation rule but starts
- * closed; a facility administrator opens it. Tariff codes are the existing consultation catalogue codes, so
+ * before they open. Family Planning opens with its consultation rule (owner's instruction,
+ * prices confirmed 2026-12-06). Tariff codes are the existing consultation catalogue codes, so
  * check-in charges exactly what it charged before the registry existed.
  */
 /**
@@ -26,8 +26,6 @@ export type ClinicSeed = {
   parentCode?: string;
   operatingHours?: string;
   population?: string;
-  /** Registered with a check-in name but closed until a facility administrator opens it. */
-  startsInactive?: boolean;
 };
 
 const OUTPATIENT = "Outpatient Services";
@@ -38,7 +36,7 @@ export const CLINIC_REGISTRY_SEED: readonly ClinicSeed[] = [
   { code: "ANC", name: "Antenatal Care", department: SPECIALIZED, checkInName: "ANC" },
   { code: "PNC", name: "Postnatal Care", department: SPECIALIZED, checkInName: "MCH / PNC" },
   { code: "CWC", name: "Child Welfare and Immunization", department: SPECIALIZED, checkInName: null },
-  { code: "FP", name: "Family Planning", department: SPECIALIZED, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST", startsInactive: true },
+  { code: "FP", name: "Family Planning", department: SPECIALIZED, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST" },
   { code: "NCD", name: "Non-Communicable Diseases", department: SPECIALIZED, checkInName: null },
   { code: "DM", name: "Diabetes Mellitus", department: SPECIALIZED, checkInName: "Diabetes", parentCode: "NCD" },
   { code: "HTN", name: "Hypertension", department: SPECIALIZED, checkInName: "HTN", parentCode: "NCD" },
@@ -70,7 +68,7 @@ export function clinicSeedRows(facilityId: string) {
     consultationRule: seed.consultationRule ?? "AT_CHECK_IN",
     operatingHours: seed.operatingHours ?? null,
     population: seed.population ?? null,
-    active: seed.checkInName !== null && !seed.startsInactive,
+    active: seed.checkInName !== null,
     sortOrder: (index + 1) * 10,
   }));
 }

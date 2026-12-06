@@ -8,7 +8,7 @@ export async function verifyClinicRegistry({ pg, requestWithCookie, sessionCooki
   const byCode = Object.fromEntries((listed.body.clinics || []).map(clinic => [clinic.code, clinic]));
   assert(listed.response.ok && byCode.OPD?.name === "General Outpatient Clinic" && byCode.OPD.active && byCode.OPD.operatingHours === "24 hours" && byCode.OPD.tariffCode === "CONSULT-OUTPATIENT", `Clinic registry did not list the General Outpatient Clinic: ${JSON.stringify(byCode.OPD)}`);
   assert(["CWC", "NCD"].every(code => byCode[code] && !byCode[code].active && byCode[code].checkInName === null), "Clinics without a built module were open");
-  assert(byCode.FP && !byCode.FP.active && byCode.FP.checkInName === "Family Planning" && byCode.FP.consultationRule === "ON_CLINICIAN_REQUEST", `Family Planning should be registered closed with its consultation rule: ${JSON.stringify(byCode.FP)}`);
+  assert(byCode.FP && byCode.FP.active && byCode.FP.checkInName === "Family Planning" && byCode.FP.consultationRule === "ON_CLINICIAN_REQUEST", `Family Planning should be open with its consultation rule: ${JSON.stringify(byCode.FP)}`);
   assert(Object.values(byCode).filter(clinic => clinic.code !== "FP").every(clinic => clinic.consultationRule === "AT_CHECK_IN"), "A clinic other than Family Planning stopped charging its consultation at check-in");
   const denied = await requestWithCookie("/api/clinics/PAEDS", reception.cookie, { method: "PATCH", body: JSON.stringify({ active: false, reason: "Reception may not close clinics" }) });
   assert(denied.response.status === 403, "Reception could change the clinic registry");

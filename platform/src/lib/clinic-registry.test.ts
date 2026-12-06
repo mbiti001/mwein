@@ -13,7 +13,7 @@ describe("clinic registry seed", () => {
     for (const code of ["OPD", "ANC", "PNC", "CWC", "FP", "NCD", "DM", "HTN"]) expect(byCode[code]).toBeDefined();
     expect(byCode.OPD).toMatchObject({ name: "General Outpatient Clinic", department: "Outpatient Services", operatingHours: "24 hours", population: "All ages", active: true, checkInName: "Outpatient" });
     for (const code of ["CWC", "NCD"]) expect(byCode[code]).toMatchObject({ active: false, checkInName: null, tariffCode: null });
-    expect(byCode.FP).toMatchObject({ active: false, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST" });
+    expect(byCode.FP).toMatchObject({ active: true, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST" });
     for (const row of rows.filter(item => item.code !== "FP")) expect(row.consultationRule, row.code).toBe("AT_CHECK_IN");
     expect(byCode.DM.parentCode).toBe("NCD");
     expect(byCode.HTN.parentCode).toBe("NCD");
@@ -37,6 +37,9 @@ describe("clinic registry seed", () => {
     // Family Planning was registered empty, then given its check-in name, tariff and rule.
     expect(migration).toContain("('FP', 'Family Planning', 'Specialized clinics', NULL, NULL, NULL");
     expect(fpMigration).toContain(`SET "checkInName" = 'Family Planning', "tariffCode" = 'CONSULT-FAMILY PLANNING',`);
+    // It opens only where its tariff is usable, and the prices are seeded before that check.
+    expect(fpMigration.indexOf("WITH tariff")).toBeLessThan(fpMigration.indexOf('UPDATE "ClinicService"'));
+    expect(fpMigration).toContain(`t."code" = 'CONSULT-FAMILY PLANNING' AND t."active" AND t."currency" = 'KES'`);
     expect(fpMigration).toContain(`"consultationRule" = 'ON_CLINICIAN_REQUEST'`);
   });
 

@@ -119,7 +119,7 @@ Legend:
 | A clinician-required consultation adds KES 500 with an audited reason | Functionality, Security | `encounter.write` only; reason 10–300 characters; `CONSULTATION_CHARGE_ADDED` audit with the reason; refused on closed, cancelled or void visits and on clinics that charge at check-in. | `api/visits/[id]/consultation-charge` | route tests (6); native E2E (reception 403, short reason 422) | Done |
 | One fee per visit, stable across retries and concurrency (§16 transactional integrity) | Integrity | Existing single-consultation-fee index; repeat and concurrent requests return the stored fee. | route; storage index | native E2E (3 concurrent + replay → one line, one audit) | Done |
 | Owner's FP prices, not invented | Functionality | IUCD insertion 1,500, IUCD removal 500, implant removal 500 and FP consultation 500 (KES), from the owner's brief; seeded once, never overwriting. | migration, bootstrap | unit; verify-migrations; native E2E | Done |
-| Clinic opens only by an administrator | Security | FP registered closed; opening is the audited registry change. | registry | E2E (check-in refused until opened) | Done |
+| Clinic opening is an owner decision | Governance | FP opens by migration only because the owner confirmed the prices and asked for it (2026-12-06), and only where its tariff is an active KES item; later open/close is the audited registry change. | migration, registry | verify-migrations (stays closed without a usable tariff); E2E | Done |
 | Data minimization | Security | Clinical users see only the consultation fee line of the invoice. | `api/visits` | — | Done |
 | FP clinical module and MOH FP reporting | Functionality, Reporting | Not built. Needs verified MOH guidance and clinical approval (§12, §20). | — | — | Gap |
 
