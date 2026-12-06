@@ -4,6 +4,19 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Simpler specialty clinics screen (branch `claude/specialty-clinics-layout`)
+
+**What:** the owner disliked the specialty clinic card format. Asked to choose, they wanted the layout redesigned (not removed) and picked "tabs across the top" from two mock-ups. BUILD_PLAN §18, DHA matrix I-10. PR #46 (delivery/PNC) was merged to main first, after green CI, at the owner's instruction.
+- The cards, icons and descriptions are replaced by one row of clinic tabs with open-visit counts, then a plain patient table with an Open button per row. On a phone the tabs wrap and the rows stack.
+- Layout only: the clinics, records, registers, APIs and permissions are unchanged.
+- Specs updated to the new selectors. `service-assessment-capture.spec.ts` now searches for its own patient, because the queue lists at most eight.
+
+**Tests:** vitest 1652 passed; tsc clean; Playwright full suite 229 passed against the rebuilt production app. The first full run on this branch had 25 failures, all from one spec selector (`/^Walk-in,/`, whereas the accessible name has a space before the comma). That selector was fixed, and then the full suite was re-run on a fresh database.
+
+**Next:** unchanged: the ANC/PNC schedules await the owner's clinically approved schedules.
+
+---
+
 ## 2026-12-06 — Claude — Delivery record, newborn linkage and postnatal register (branch `claude/delivery-pnc-linkage`)
 
 **What:** the second maternal slice (MWEIN_HMIS §5–6, Phase 2). BUILD_PLAN §17, DHA matrix I-9. Migration `20261210090000_delivery_pnc_linkage` (additive; rollback in `ROLLBACK.md`). PR #45 (ANC) was merged to main first, after green CI.
