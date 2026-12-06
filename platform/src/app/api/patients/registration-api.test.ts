@@ -92,6 +92,14 @@ it("keeps the authenticated facility and actor on registration and its audit eve
   expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
 });
 
+it("retries a known-aborted serialization conflict as a whole new registration", async () => {
+  const real = vi.mocked(db.$transaction).getMockImplementation()!;
+  vi.mocked(db.$transaction).mockRejectedValueOnce({ code: "P2010", meta: { code: "40001" } }).mockImplementation(real);
+  const response = await send({ ...base, estimatedAgeYears: 30 });
+  expect(response.status).toBe(201);
+  expect(db.$transaction).toHaveBeenCalledTimes(2);
+});
+
 it("withholds success when the registration audit fails inside the transaction", async () => {
   vi.mocked(appendAudit).mockRejectedValue(new Error("Synthetic audit unavailable"));
   const response = await send({ ...base, estimatedAgeYears: 30 });

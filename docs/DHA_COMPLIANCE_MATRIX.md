@@ -83,6 +83,24 @@ Legend:
 | Permissions | Security | Give: `billing.write`. Reverse: `billing.reverse`. No new permission. | routes | route tests; E2E nurse 403 | Done |
 | Discount reporting line in finance reports | Reporting | Not yet; discounts are visible per invoice and in the audit trail. | — | — | Gap (with the reporting phase) |
 
+### I-4 Today & Queues / OPD dashboard (MWEIN_HMIS §3; UX/UI brief "Queue list"; BUILD_PLAN item 10b; branch `claude/today-queues`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Waiting, in-progress and completed visits by department; waiting times, pending investigations, referrals, outstanding tasks (§3) | Functionality | `GET /api/today` lists the Nairobi day's visits plus any still open, with stage, wait, next action, clinician, pending lab/imaging orders and referral outcome. Department counts, longest wait, overdue and emergencies. | `src/lib/today-queues.ts`, `api/today` | unit (6); route (4); native E2E | Done |
+| Queue list columns, search, clinic and status filters, priority then wait ordering, visible refresh state (brief) | Functionality | Screen "Today & Queues" under Home: patient and clinic ID, clinic and purpose, acuity, arrival and wait, stage, clinician, next action, Open. Auto-refresh every 30 s; a failed refresh keeps the last data and says how old it is. | `TodayQueues.tsx` | Playwright (5) incl. 390 px | Done |
+| Public displays use anonymized tokens; sensitive details out of shared rows (brief) | Security | Waiting-room display shows only clinic tokens (OPD-001…) numbered by arrival, unrelated to patient or visit numbers. Rows carry identity and workflow state only; the API returns no notes, results, diagnoses or contact fields. | lib, route | unit; E2E field allowlist and unique tokens; Playwright (no names on display) | Done |
+| Access control, facility scope, access audit (§16) | Security | `visit.read`; facility-scoped query; `SENSITIVE_DATA_ACCESSED` (TODAY_QUEUES) recorded before data is returned, fails closed. Capped at 300 rows. | route | route tests; E2E cross-facility and audit count | Done |
+| Hand-off to the next queue from this view | Functionality | Open takes the user to the department screen they work in (existing permissions); transfers stay in the existing queue operations panel. | `openTarget` | Playwright | Done |
+| Per-department wait-time averages over time | Reporting | Not yet (live view only). With the reporting phase. | — | — | Gap |
+
+### I-5 One consultation charge per visit (UX/UI brief owner rule; BUILD_PLAN item 10c; branch `claude/today-queues`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| One KES 500 consultation per eligible visit, stable across retries, transfers and payer changes | Functionality, Integrity | Storage refuses a second consultation line per visit (single-charge migration). Check-in replays return the same visit and charge; transfers and coverage changes do not add or reprice it. | migration `20261206130000_single_charge_per_service`, `api/visits`, coverage route | native E2E `e2e-consultation-charge.mjs` (concurrent replay, repeated check-in 409, transfer loop, cash→SHA→cash, raw second insert refused) | Done |
+| Concurrent registrations do not fail with a conflict (§16 transactional integrity) | Integrity | Patient registration now runs in `workflowTransaction`, so a known-aborted serialization conflict is retried as a whole new transaction instead of returning 409. | `api/patients/route.ts` | route test (retry); Playwright `payment-replay.spec.ts` | Done |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |
