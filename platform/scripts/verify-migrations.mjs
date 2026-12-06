@@ -280,4 +280,41 @@ for (const [key, hash, reference] of [
   if (!rejected) throw new Error("Duplicate or malformed creation receipt was accepted");
 }
 console.log("verified immutable document references, receipt pairing and replay-key uniqueness");
+// One visit, one charge per service: order and consultation charges, outstanding test requests and claim lines cannot repeat.
+const expectRejected = async (statement, message) => {
+  let rejected = false;
+  try { await db.exec(statement); } catch { rejected = true; }
+  if (!rejected) throw new Error(message);
+};
+await db.exec(`
+  INSERT INTO "Invoice" ("id", "patientId", "visitId", "invoiceNumber", "updatedAt")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'SINGLE-CHARGE-INV', CURRENT_TIMESTAMP);
+  INSERT INTO "InvoiceItem" ("id", "invoiceId", "serviceCode", "description", "quantity", "unitPrice")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c102', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'CONSULT-GENERAL', 'General consultation', 1, 500);
+  INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'LABORATORY', 'Synthetic haemoglobin'),
+         ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c104', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'LABORATORY', 'Synthetic haemoglobin again'),
+         ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c105', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic medicine');
+  INSERT INTO "LaboratoryOrder" ("id", "orderId", "testCode", "specimenType") VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c106', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'HB', 'BLOOD');
+  INSERT INTO "InvoiceItem" ("id", "invoiceId", "orderId", "serviceCode", "description", "quantity", "unitPrice")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'LAB-HB', 'Haemoglobin', 1, 300),
+         (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c105', 'MED-PCM', 'Paracetamol first supply', 10, 2),
+         (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c105', 'MED-PCM', 'Paracetamol second supply', 5, 2);
+`);
+await expectRejected(`INSERT INTO "InvoiceItem" ("id", "invoiceId", "serviceCode", "description", "quantity", "unitPrice") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'CONSULT-GENERAL', 'Second consultation fee', 1, 500)`, "A visit accepted a second consultation fee");
+await expectRejected(`INSERT INTO "InvoiceItem" ("id", "invoiceId", "orderId", "serviceCode", "description", "quantity", "unitPrice") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103', 'LAB-HB', 'Haemoglobin again', 1, 300)`, "A laboratory order was charged twice");
+await expectRejected(`INSERT INTO "LaboratoryOrder" ("id", "orderId", "testCode", "specimenType") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c104', 'hb', 'BLOOD')`, "The same test was requested twice while the first was outstanding");
+await db.exec(`UPDATE "ClinicalOrder" SET "status" = 'COMPLETED', "completedAt" = CURRENT_TIMESTAMP WHERE "id" = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c103'`);
+await db.exec(`INSERT INTO "LaboratoryOrder" ("id", "orderId", "testCode", "specimenType") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c104', 'HB', 'BLOOD')`);
+await db.exec(`
+  INSERT INTO "Claim" ("id", "invoiceId", "createdById", "payer", "memberNumber", "claimNumber", "amount", "status", "updatedAt")
+  VALUES ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', '22222222-2222-4222-8222-222222222222', 'SHA', 'SYN-1', 'SINGLE-CLAIM-1', 300, 'DRAFT', CURRENT_TIMESTAMP),
+         ('c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c111', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101', '22222222-2222-4222-8222-222222222222', 'PRIVATE', 'SYN-2', 'SINGLE-CLAIM-2', 300, 'DRAFT', CURRENT_TIMESTAMP);
+  INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 300);
+`);
+await expectRejected(`INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c111', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 300)`, "One charge was placed on two active claims");
+await db.exec(`UPDATE "Claim" SET "status" = 'REJECTED' WHERE "id" = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110'`);
+await db.exec(`INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c111', 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c107', 300)`);
+await expectRejected(`UPDATE "Claim" SET "status" = 'DRAFT' WHERE "id" = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c110'`, "A rejected claim was reactivated while its charge sat on another active claim");
+console.log("verified single charge per order and consultation, no duplicate outstanding test request, and one active claim per charge");
 await db.close();

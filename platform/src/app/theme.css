@@ -37,10 +37,17 @@
   .sidebar nav button:hover:not(.active) { color: var(--blue-dark); background: var(--accent-soft); }
   .sidebar nav button.active { background: var(--blue); color: #fff; box-shadow: 0 3px 8px rgb(11 90 99 / 15%); }
   /* Modules grouped by department: small labels, compact rows, the whole menu fits a laptop screen. */
-  .sidebar nav { gap: 14px; }
+  .sidebar nav { gap: 10px; }
   .sidebar .navGroup { display: grid; gap: 2px; }
   .sidebar .navGroupLabel { padding: 0 12px 3px; color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
-  .sidebar .navGroup button { min-height: 38px; padding: 8px 12px; font-size: 14.5px; text-align: left; }
+  .sidebar .navGroup button { min-height: 36px; padding: 7px 12px; font-size: 14.5px; text-align: left; }
+  /* Department modules: a live count of patients waiting in each department's queue. */
+  .sidebar .navGroupLabel { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sidebar .currentDepartment .navGroupLabel { color: var(--blue-dark); }
+  .navCount { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 11px; letter-spacing: 0; text-align: center; }
+  .navCount.empty { background: var(--accent-soft); color: var(--muted); }
+  .moduleTrail { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; color: var(--muted); font-size: 12px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+  .moduleTrailCount { padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--blue-dark); letter-spacing: 0; text-transform: none; }
   .facility { background: #f4f9f8; border-color: var(--line); border-radius: 10px; }
   .facility small, .facility span { opacity: 1; color: var(--muted); }
   .facility button { background: white; color: var(--blue-dark); border-color: var(--accent-border); }
@@ -107,3 +114,4 @@
     }
   }
 }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
