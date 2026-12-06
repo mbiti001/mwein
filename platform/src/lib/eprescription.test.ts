@@ -57,3 +57,15 @@ describe("pharmacy substitution block", () => {
     expect(substitutionRefusal({ substitutionAllowed: false, substitutionReason: "Narrow therapeutic index" }, "a", "b")).toContain("did not allow a generic for this medicine (Narrow therapeutic index)");
   });
 });
+
+describe("refill expiry and gap validation", () => {
+  it("needs refills, and an expiry on or after the start and the earliest refill date", () => {
+    expect(prescriptionSchema.safeParse(list({ refillIntervalDays: 28 })).success).toBe(false);
+    expect(prescriptionSchema.safeParse(list({ refillValidUntil: "2027-06-30" })).success).toBe(false);
+    expect(prescriptionSchema.safeParse(list({ refillsAllowed: 2, refillIntervalDays: 0 })).success).toBe(false);
+    expect(prescriptionSchema.safeParse(list({ refillsAllowed: 2, refillIntervalDays: 366 })).success).toBe(false);
+    expect(prescriptionSchema.safeParse(list({ refillsAllowed: 2, refillValidUntil: "2026-12-01" })).success).toBe(false);
+    expect(prescriptionSchema.safeParse(list({ refillsAllowed: 2, earliestRefillDate: "2027-02-01", refillValidUntil: "2027-01-01" })).success).toBe(false);
+    expect(prescriptionSchema.safeParse(list({ refillsAllowed: 2, earliestRefillDate: "2027-01-01", refillValidUntil: "2027-06-30", refillIntervalDays: 28 })).success).toBe(true);
+  });
+});

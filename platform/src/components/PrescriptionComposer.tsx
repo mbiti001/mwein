@@ -19,9 +19,14 @@ function PrescriptionCell({ label, children }: {
   </td>;
 }
 
-export function DispensingNotes({ prescription }: { prescription: { refillsAllowed?: number; earliestRefillDate?: string | null; substitutionAllowed?: boolean; substitutionReason?: string | null } }) {
+export function DispensingNotes({ prescription }: { prescription: { refillsAllowed?: number; earliestRefillDate?: string | null; refillValidUntil?: string | null; refillIntervalDays?: number | null; substitutionAllowed?: boolean; substitutionReason?: string | null } }) {
+  const refillLimits = [
+    prescription.earliestRefillDate ? `not before ${prescription.earliestRefillDate.slice(0, 10)}` : "",
+    prescription.refillIntervalDays ? `at least ${prescription.refillIntervalDays} days apart` : "",
+    prescription.refillValidUntil ? `expire ${prescription.refillValidUntil.slice(0, 10)}` : "",
+  ].filter(Boolean).join(", ");
   const notes = [
-    prescription.refillsAllowed ? `Refills: ${prescription.refillsAllowed}${prescription.earliestRefillDate ? ` (not before ${prescription.earliestRefillDate.slice(0, 10)})` : ""}` : "",
+    prescription.refillsAllowed ? `Refills: ${prescription.refillsAllowed}${refillLimits ? ` (${refillLimits})` : ""}` : "",
     prescription.substitutionAllowed === false ? `No generic substitution: ${prescription.substitutionReason || "reason not recorded"}` : "",
   ].filter(Boolean);
   return notes.length ? <small className="rxDispensingNotes">{notes.join(" · ")}</small> : null;
@@ -43,6 +48,8 @@ type Line = {
   needsRefill: boolean;
   refillsAllowed: string;
   earliestRefillDate: string;
+  refillValidUntil: string;
+  refillIntervalDays: string;
   substitutionAllowed: boolean;
   substitutionReason: string;
   additionalInstructionCodes: string[];
@@ -84,6 +91,7 @@ export type PrescriptionOrder = {
     needsRefill?: boolean; isPrn?: boolean; prnIndication?: string | null;
     refillsAllowed?: number; earliestRefillDate?: string | null; substitutionAllowed?: boolean;
     substitutionReason?: string | null; additionalInstructionCodes?: string[];
+    refillValidUntil?: string | null; refillIntervalDays?: number | null;
     genericName?: string | null;
     strength?: string | null;
     dosageForm?: string | null;
@@ -115,7 +123,7 @@ const today = () =>
   }).format(new Date());
 const blank = (indication: string): Line => ({
   medicineCode: "", needsRefill: false, isPrn: false, prnIndication: "",
-  refillsAllowed: "0", earliestRefillDate: "", substitutionAllowed: true, substitutionReason: "", additionalInstructionCodes: [],
+  refillsAllowed: "0", earliestRefillDate: "", refillValidUntil: "", refillIntervalDays: "", substitutionAllowed: true, substitutionReason: "", additionalInstructionCodes: [],
   indication,
   dose: "",
   doseQuantity: "",
@@ -148,6 +156,8 @@ function payload(line: Line) {
     correctionReason: line.correctionReason || undefined,
     refillsAllowed: Number(line.refillsAllowed || 0),
     earliestRefillDate: Number(line.refillsAllowed || 0) > 0 && line.earliestRefillDate ? line.earliestRefillDate : undefined,
+    refillValidUntil: Number(line.refillsAllowed || 0) > 0 && line.refillValidUntil ? line.refillValidUntil : undefined,
+    refillIntervalDays: Number(line.refillsAllowed || 0) > 0 && line.refillIntervalDays ? Number(line.refillIntervalDays) : undefined,
     substitutionReason: line.substitutionAllowed ? undefined : line.substitutionReason.trim(),
   };
 }
@@ -156,6 +166,7 @@ function fromOrder(order: PrescriptionOrder): Line {
   const line: Line = {
     medicineCode: p.medicineCode, needsRefill: !!p.needsRefill, isPrn: !!p.isPrn, prnIndication: p.prnIndication || "",
     refillsAllowed: String(p.refillsAllowed ?? 0), earliestRefillDate: p.earliestRefillDate?.slice(0, 10) || "",
+    refillValidUntil: p.refillValidUntil?.slice(0, 10) || "", refillIntervalDays: p.refillIntervalDays ? String(p.refillIntervalDays) : "",
     substitutionAllowed: p.substitutionAllowed !== false, substitutionReason: p.substitutionReason || "",
     additionalInstructionCodes: p.additionalInstructionCodes || [],
     indication: order.clinicalIndication || "",
@@ -502,10 +513,16 @@ export default function PrescriptionComposer({
             <label className="wide">Other instructions (optional)<textarea name="medicineInstructions" maxLength={500} value={editor.instructions} onChange={e => change({ instructions: e.target.value })} /></label>
             <p className="wide rxStepTitle">Dispensing</p>
             <label>Refills allowed
-              <input name="refillsAllowed" type="number" min="0" max={MAX_REFILLS} step="1" required value={editor.refillsAllowed} onChange={e => change({ refillsAllowed: e.target.value, earliestRefillDate: Number(e.target.value) > 0 ? editor.earliestRefillDate : "" })} />
+              <input name="refillsAllowed" type="number" min="0" max={MAX_REFILLS} step="1" required value={editor.refillsAllowed} onChange={e => { const some = Number(e.target.value) > 0; change({ refillsAllowed: e.target.value, earliestRefillDate: some ? editor.earliestRefillDate : "", refillValidUntil: some ? editor.refillValidUntil : "", refillIntervalDays: some ? editor.refillIntervalDays : "" }); }} />
             </label>
             {Number(editor.refillsAllowed) > 0 && <label>Earliest refill date (optional)
-              <input name="earliestRefillDate" type="date" min={editor.startDate} value={editor.earliestRefillDate} onChange={e => change({ earliestRefillDate: e.target.value })} />
+              <input name="earliestRefillDate" type="date" min={editor.startDate} max={editor.refillValidUntil || undefined} value={editor.earliestRefillDate} onChange={e => change({ earliestRefillDate: e.target.value })} />
+            </label>}
+            {Number(editor.refillsAllowed) > 0 && <label>Days between supplies (optional)
+              <input name="refillIntervalDays" type="number" min="1" max="365" step="1" value={editor.refillIntervalDays} placeholder={editor.durationDays ? `Course is ${editor.durationDays} days` : "Days"} onChange={e => change({ refillIntervalDays: e.target.value })} />
+            </label>}
+            {Number(editor.refillsAllowed) > 0 && <label>Refills expire on (optional)
+              <input name="refillValidUntil" type="date" min={editor.earliestRefillDate || editor.startDate} value={editor.refillValidUntil} onChange={e => change({ refillValidUntil: e.target.value })} />
             </label>}
             <label className="rxCheck wide"><input type="checkbox" name="substitutionAllowed" checked={editor.substitutionAllowed} onChange={e => change({ substitutionAllowed: e.target.checked, substitutionReason: e.target.checked ? "" : editor.substitutionReason })} />Pharmacy may give a generic (substitution allowed)</label>
             {!editor.substitutionAllowed && <label className="wide">Why no generic? *

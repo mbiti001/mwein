@@ -344,4 +344,23 @@ await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refill
 await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refillOfId", "refillNumber", "refillsAllowed"', `, '${original}', 2, 1`), "A refill granted further refills");
 await expectRejected(`DELETE FROM "Prescription" WHERE "id" = '${original}'`, "An original prescription with refills was deleted");
 console.log("verified refill numbering, shape and original-prescription protection");
+// Refill expiry and minimum gap: only with refills, sane interval, expiry not before start or earliest refill.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic limited refills'),
+         ('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c402', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic bad limits')`);
+await db.exec(rxInsert('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401', ', "refillsAllowed", "earliestRefillDate", "refillValidUntil", "refillIntervalDays"', ', 2, CURRENT_DATE + 20, CURRENT_DATE + 90, 28'));
+const limitsCase = 'c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c402';
+await expectRejected(rxInsert(limitsCase, ', "refillValidUntil"', ', CURRENT_DATE + 30'), "Refill expiry was stored without refills");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "refillIntervalDays"', ', 1, 0'), "A zero-day refill gap was accepted");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "refillValidUntil"', ', 1, CURRENT_DATE - 1'), "Refills expired before the prescription started");
+await expectRejected(rxInsert(limitsCase, ', "refillsAllowed", "earliestRefillDate", "refillValidUntil"', ', 1, CURRENT_DATE + 40, CURRENT_DATE + 30'), "The earliest refill date fell after refill expiry");
+console.log("verified refill expiry and minimum-gap limits");
+// Refill appointments: refill clinic only, one open appointment per prescription, history kept.
+const refillRx = (await db.query(`SELECT "id" FROM "Prescription" WHERE "orderId" = 'c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c401'`)).rows[0].id;
+const refillAppointment = (minutes, status = 'SCHEDULED', clinic = 'Medicine refill') => `INSERT INTO "Appointment" ("id", "facilityId", "patientId", "scheduledAt", "clinic", "status", "refillPrescriptionId", "updatedAt") VALUES (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', CURRENT_TIMESTAMP + interval '${minutes} minutes', '${clinic}', '${status}', '${refillRx}', CURRENT_TIMESTAMP)`;
+await db.exec(refillAppointment(60 * 24 * 30));
+await expectRejected(refillAppointment(60 * 24 * 31), "Two open refill appointments were booked for one prescription");
+await expectRejected(refillAppointment(60 * 24 * 32, 'CANCELLED', 'Outpatient'), "A refill appointment was booked outside the refill clinic");
+await db.exec(refillAppointment(60 * 24 * 33, 'CANCELLED'));
+console.log("verified refill appointment clinic and single open appointment per prescription");
 await db.close();

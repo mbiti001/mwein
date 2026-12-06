@@ -519,3 +519,33 @@ test("correcting a saved medicine restores refills, the generic rule and coded i
   expect(resent.instructions.match(/Swallow whole/g)).toHaveLength(1);
   expect(resent).toMatchObject({ refillsAllowed: 1, substitutionAllowed: false, substitutionReason: "Synthetic brand reason", additionalInstructionCodes: ["SWALLOW-WHOLE"] });
 });
+
+test("refill expiry and minimum gap appear only with refills and are sent with the prescription", async ({ page }) => {
+  const posts: any[] = [];
+  await page.route("**/api/visits/*/consultation", route => {
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    return route.fulfill({ json: { orders: saved(body.data) } });
+  });
+  await fixture(page);
+  await fill(page);
+  await expect(page.locator('[name="refillIntervalDays"]')).toHaveCount(0);
+  await expect(page.locator('[name="refillValidUntil"]')).toHaveCount(0);
+  await page.getByLabel("Refills allowed").fill("2");
+  await expect(page.getByLabel("Days between supplies (optional)")).toHaveAttribute("placeholder", "Course is 2 days");
+  await page.getByLabel("Days between supplies (optional)").fill("28");
+  await page.getByLabel("Refills expire on (optional)").fill("2099-06-30");
+  await page.getByRole("button", { name: "Save prescription", exact: true }).click();
+  await expect(page.locator(".rxSaved tbody tr")).toHaveCount(1);
+  expect(posts[0].data.prescriptions[0]).toMatchObject({ refillsAllowed: 2, refillIntervalDays: 28, refillValidUntil: "2099-06-30" });
+  await expect(page.locator(".rxSaved tbody tr").first()).toContainText("Refills: 2 (at least 28 days apart, expire 2099-06-30)");
+  // Setting refills back to none clears the limits so nothing stale is sent.
+  await fill(page, "B");
+  await page.getByLabel("Refills allowed").fill("1");
+  await page.getByLabel("Days between supplies (optional)").fill("10");
+  await page.getByLabel("Refills allowed").fill("0");
+  await page.getByRole("button", { name: "Save prescription", exact: true }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].data.prescriptions[0].refillIntervalDays).toBeUndefined();
+  expect(posts[1].data.prescriptions[0].refillValidUntil).toBeUndefined();
+});
