@@ -4,6 +4,28 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Stack merged; old PRs reviewed; cancellation guards (branch `claude/cancellation-guards`)
+
+**Merged to main (owner asked):** #38, #39, #40. main CI after merge: platform and legacy both green.
+
+**Older PRs reviewed against main (owner chose the outcome for each):**
+- #1 closed as superseded (main removed those root files on purpose).
+- #4 closed as superseded. Follow-up: claims dashboard and extra claim statuses on main's payer design, with deadlines from the SHA contract profile, not constants.
+- #8: privacy/DPIA documents ported in #41 (hosting-ID evidence folder left out); close #8 when #41 merges.
+- #12: website part ported in #42 (the `legacy/` move is held until the owner confirms how the root app is hosted); close #12 when #42 merges.
+- #11: guards ported here; close #11 when this merges. Frontline clinical roles were NOT given `visit.cancel` (owner decision).
+
+**What (this branch):** DHA matrix I-6.
+- More cancellation blockers: clinical closure, signed clinical documents, pending payments, claims in any non-draft state. Blocker text no longer names clinical services. The emergency safeguard also covers "Other cover unavailable".
+- Found by the native E2E: a discount-only invoice reads PART_PAID, so PART_PAID alone no longer blocks; a CONFIRMED payment or PAID status does.
+- Cancelled visits refuse specimen, laboratory and imaging writes, claim progression (now read inside a retried transaction) and saving/signing an unsigned clinic document.
+- Cancel voids only DRAFT/REQUESTED orders and only the facility's own appointment.
+- No migration.
+
+**Tests:** vitest 1584 passed; tsc clean; native E2E exit 0; Playwright full suite 217 of 217.
+
+---
+
 ## 2026-12-06 — Claude — Item 10c consultation charge; registration retry (branch `claude/today-queues`)
 
 **What:**
