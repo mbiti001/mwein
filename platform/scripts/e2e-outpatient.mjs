@@ -183,7 +183,7 @@ try {
   await run(process.execPath, ["scripts/bootstrap.mjs"], commonEnvironment);
   steps.push("bootstrap facility, roles, administrator and catalogue");
 
-  const facility = (await pg.query(`SELECT "id" FROM "Facility" WHERE "code" = 'MMS'`)).rows[0];
+  const facility = (await pg.query(`SELECT "id", "code" FROM "Facility" WHERE "code" = 'MMS'`)).rows[0];
   const admin = (await pg.query(`SELECT "id", "passwordHash" FROM "User" WHERE "facilityId" = $1 AND "email" = 'admin@mwein.local'`, [facility.id])).rows[0];
   const otherFacilityId = randomUUID();
   const receptionUserId = randomUUID();
