@@ -4,6 +4,28 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Item 10c consultation charge; registration retry (branch `claude/today-queues`)
+
+**What:**
+- New native E2E step `scripts/e2e-consultation-charge.mjs` (run from `e2e-outpatient.mjs` with synthetic data only). It proves the visit keeps exactly one KES 500 consultation line across:
+  - concurrent replayed check-ins, and a repeated independent check-in (409 with the existing visit);
+  - queue transfers to consultation, back to triage and to consultation again;
+  - a payer change from cash to SHA and back (the synthetic patient has a synthetic SHA number, as the coverage route requires);
+  - a direct second consultation insert, which storage refuses.
+- BUILD_PLAN: the consultation-charge rule is now Done. DHA matrix I-5.
+- Fix: patient registration (`POST /api/patients`) now runs in `workflowTransaction`, so a known-aborted serialization conflict retries as a new transaction instead of returning 409. Found when the full Playwright suite failed once on `payment-replay.spec.ts` (registration 409 under load).
+
+**Tests (this commit):**
+- vitest 1545 passed (new registration retry test); tsc clean.
+- Native E2E passed, including steps 184–186 (item 10c).
+- Playwright full suite against the production build: 217 of 217 passed (the previous run on the same branch before the fix had 216 passed, 1 failed in `payment-replay.spec.ts`).
+
+**Next:**
+1. Phase 4 Family Planning consultation exception, once the owner confirms prices.
+2. PR #38 still needs the owner's call on the lab-verification retry budget (see PR comment).
+
+---
+
 ## 2026-12-06 — Claude — Today & Queues (branch `claude/today-queues`), item 10b
 
 **What:** a facility-wide view of today's visits (MWEIN_HMIS §3, the UX brief's queue list). BUILD_PLAN §14, DHA matrix I-4. No schema change.

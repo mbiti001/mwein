@@ -8,6 +8,8 @@ export async function verifyConsultationChargeReplay({ pg, requestWithCookie, se
   const billing = await authenticate("MMS", "billing@example.test");
   const patientId = randomUUID();
   await pg.query(`INSERT INTO "Patient" (id,"facilityId","patientNumber","fullName","normalizedName","sexAtBirth","estimatedAgeYears","updatedAt") VALUES ($1,$2,$3,$4,lower($4),'MALE',41,now())`, [patientId, facility.id, `E2E-CONSULT-${patientId.slice(0, 8)}`, "Synthetic Consultation Charge Patient"]);
+  const shaNumber = `SYNTH-SHA-${patientId.slice(0, 8)}`;
+  await pg.query(`INSERT INTO "PatientIdentifier" (id,"patientId",type,value) VALUES ($1,$2,'SHA',$3)`, [randomUUID(), patientId, shaNumber]);
   const consultLines = async visitId => (await pg.query(`SELECT it."serviceCode", it.quantity::numeric AS quantity, it."unitPrice"::numeric AS price FROM "InvoiceItem" it JOIN "Invoice" i ON i.id = it."invoiceId" WHERE i."visitId" = $1 AND it."serviceCode" LIKE 'CONSULT-%'`, [visitId])).rows;
   const expectOne = async (visitId, when) => {
     const lines = await consultLines(visitId);
@@ -36,9 +38,9 @@ export async function verifyConsultationChargeReplay({ pg, requestWithCookie, se
   }
   steps.push("keep the same consultation charge across queue transfers to consultation, back to triage and again");
 
-  const sha = (await pg.query(`SELECT id FROM "PayerRecord" WHERE "facilityId" = $1 AND code = 'SHA'`, [facility.id])).rows[0];
+  const sha = (await pg.query(`SELECT id FROM "Payer" WHERE "facilityId" = $1 AND code = 'SHA'`, [facility.id])).rows[0];
   assert(sha, "The facility has no SHA payer record");
-  const toSha = await requestWithCookie(`/api/visits/${visitId}/coverage`, billing.cookie, { method: "PUT", body: JSON.stringify({ coverage: { payerId: sha.id, memberNumber: "SYNTH-SHA-0001", shaFund: "PHF" }, reason: "Synthetic: patient presented SHA details" }) });
+  const toSha = await requestWithCookie(`/api/visits/${visitId}/coverage`, billing.cookie, { method: "PUT", body: JSON.stringify({ coverage: { payerId: sha.id, memberNumber: shaNumber, shaFund: "PHF" }, reason: "Synthetic: patient presented SHA details" }) });
   assert(toSha.response.ok && toSha.body.mode === "SHA", `Payer change to SHA failed: ${toSha.response.status} ${JSON.stringify(toSha.body)}`);
   await expectOne(visitId, "after changing the payer to SHA (same tariff)");
   const toCash = await requestWithCookie(`/api/visits/${visitId}/coverage`, billing.cookie, { method: "PUT", body: JSON.stringify({ coverage: null, reason: "Synthetic: patient chose to pay cash" }) });

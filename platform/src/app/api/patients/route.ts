@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
@@ -72,7 +72,9 @@ export async function POST(request: Request) {
     ];
     const duplicate = duplicateSignals.length ? await db.patient.findFirst({ where: { facilityId: user.facilityId, active: true, OR: duplicateSignals }, select: { id: true, patientNumber: true, fullName: true } }) : null;
     if (duplicate) return NextResponse.json({ error: "A strong identity match requires duplicate review", duplicate }, { status: 409 });
-    const created = await db.$transaction(async tx => {
+    // A known-aborted serialization conflict rolled the whole registration back (patient
+    // number, record and audit), so it is retried as a complete new transaction.
+    const created = await workflowTransaction(async tx => {
       const facility = await tx.facility.findUniqueOrThrow({ where: { id: user.facilityId } });
       const year = new Date().getFullYear();
       const sequence = await tx.referenceSequence.upsert({ where: { facilityId_kind_year: { facilityId: user.facilityId, kind: "PATIENT", year } }, update: { nextValue: { increment: 1 } }, create: { facilityId: user.facilityId, kind: "PATIENT", year, nextValue: 2 } });
@@ -99,7 +101,7 @@ export async function POST(request: Request) {
       }, include: { identifiers: true, contacts: true, addresses: true } });
       await appendAudit(tx, { userId: user.id, action: "PATIENT_REGISTERED", entityType: "Patient", entityId: patient.id, afterHash: patient.patientNumber, reason: JSON.stringify({ registrationMode: input.registrationMode, identityStatus: patient.identityStatus }) });
       return patient;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return NextResponse.json({ patient: created }, { status: 201 });
   } catch (error) { return apiError(error); }
 }

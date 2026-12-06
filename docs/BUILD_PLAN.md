@@ -347,7 +347,7 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 
 | Brief requirement | Repository position | Backlog |
 |---|---|---|
-| One KES 500 consultation per eligible visit, unique in storage, stable across retries, transfers and payer changes | Partly done: the single-charge migration (`20261206130000_single_charge_per_service`) refuses a second consultation line per visit. The bootstrap tariff is KES 500. | Verify transfer and payer-change replays in E2E (item 10c) |
+| One KES 500 consultation per eligible visit, unique in storage, stable across retries, transfers and payer changes | Done: the single-charge migration (`20261206130000_single_charge_per_service`) refuses a second consultation line per visit; the bootstrap tariff is KES 500. Native E2E `scripts/e2e-consultation-charge.mjs` (item 10c) proves one line across concurrent replayed and repeated check-ins, queue transfers (consultation → triage → consultation), and cash → SHA → cash, and that a direct second insert is refused in storage. | — |
 | Family Planning walk-ins: no consultation by default; a clinician may add one KES 500 charge with an audited reason; IUCD insertion KES 1,500, IUCD removal KES 500, implant removal KES 500 | FP is registered (item 3) but has no module | Phase 4: FP module and a per-clinic consultation rule (`ON_CLINICIAN_REQUEST`), with the owner's prices as distinct catalogue entries |
 | Discounts optional, capped at 10% cumulative, server-side, audited, visible before posting | **Done** (item 10d, §13) | — |
 | Today & Queues: department queues with acuity, wait, stage, next action; anonymized public display | **Done** (item 10b, §14) | — |

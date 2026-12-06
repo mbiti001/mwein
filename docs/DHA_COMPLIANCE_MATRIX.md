@@ -94,6 +94,13 @@ Legend:
 | Hand-off to the next queue from this view | Functionality | Open takes the user to the department screen they work in (existing permissions); transfers stay in the existing queue operations panel. | `openTarget` | Playwright | Done |
 | Per-department wait-time averages over time | Reporting | Not yet (live view only). With the reporting phase. | — | — | Gap |
 
+### I-5 One consultation charge per visit (UX/UI brief owner rule; BUILD_PLAN item 10c; branch `claude/today-queues`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| One KES 500 consultation per eligible visit, stable across retries, transfers and payer changes | Functionality, Integrity | Storage refuses a second consultation line per visit (single-charge migration). Check-in replays return the same visit and charge; transfers and coverage changes do not add or reprice it. | migration `20261206130000_single_charge_per_service`, `api/visits`, coverage route | native E2E `e2e-consultation-charge.mjs` (concurrent replay, repeated check-in 409, transfer loop, cash→SHA→cash, raw second insert refused) | Done |
+| Concurrent registrations do not fail with a conflict (§16 transactional integrity) | Integrity | Patient registration now runs in `workflowTransaction`, so a known-aborted serialization conflict is retried as a whole new transaction instead of returning 409. | `api/patients/route.ts` | route test (retry); Playwright `payment-replay.spec.ts` | Done |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |
