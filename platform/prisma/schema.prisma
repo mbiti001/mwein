@@ -1167,6 +1167,10 @@ model Prescription {
   substitutionAllowed        Boolean                      @default(true)
   substitutionReason         String?
   additionalInstructionCodes String[]                     @default([])
+  refillOfId                 String?                      @db.Uuid
+  refillNumber               Int?
+  refillOf                   Prescription?                @relation("PrescriptionRefills", fields: [refillOfId], references: [id], onDelete: Restrict)
+  refills                    Prescription[]               @relation("PrescriptionRefills")
   isPrn                      Boolean                      @default(false)
   prnIndication              String?
   doseTiming                 String                       @default("SCHEDULED")
@@ -1195,6 +1199,7 @@ model Prescription {
   duplicateOverrides         MedicationSafetyOverride[]   @relation("ExistingPrescription")
   safetyAssessments          MedicationSafetyAssessment[]
 
+  @@unique([refillOfId, refillNumber])
   @@index([medicationConceptId, strength, dosageForm, startDate, stopDate])
 }
 

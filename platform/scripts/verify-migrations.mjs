@@ -332,4 +332,16 @@ await db.exec(rxInsert('c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202'));
 const defaultRx = await db.query(`SELECT "refillsAllowed", "substitutionAllowed", "additionalInstructionCodes" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c202'`);
 if (defaultRx.rows[0].refillsAllowed !== 0 || defaultRx.rows[0].substitutionAllowed !== true || defaultRx.rows[0].additionalInstructionCodes.length !== 0) throw new Error("ePrescription defaults are wrong");
 console.log("verified ePrescription refill, substitution and coded-instruction columns");
+// Refills: each refill number once per original, refills grant no further refills, shape is all-or-nothing.
+await db.exec(`INSERT INTO "ClinicalOrder" ("id", "visitId", "orderedById", "type", "displayName")
+  VALUES ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c301', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill one'),
+         ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c302', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill duplicate'),
+         ('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', '22222222-2222-4222-8222-222222222222', 'MEDICATION', 'Synthetic refill bad shape')`);
+const original = (await db.query(`SELECT "id" FROM "Prescription" WHERE "orderId" = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c201'`)).rows[0].id;
+await db.exec(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c301', ', "refillOfId", "refillNumber"', `, '${original}', 1`));
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c302', ', "refillOfId", "refillNumber"', `, '${original}', 1`), "The same refill number was issued twice");
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refillOfId"', `, '${original}'`), "A refill was stored without its number");
+await expectRejected(rxInsert('c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c303', ', "refillOfId", "refillNumber", "refillsAllowed"', `, '${original}', 2, 1`), "A refill granted further refills");
+await expectRejected(`DELETE FROM "Prescription" WHERE "id" = '${original}'`, "An original prescription with refills was deleted");
+console.log("verified refill numbering, shape and original-prescription protection");
 await db.close();

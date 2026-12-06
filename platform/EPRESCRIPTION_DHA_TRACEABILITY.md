@@ -23,8 +23,30 @@ Pharmacy enforces "no generic": when `substitutionAllowed` is false, the dispens
 the prescribed product, the product choice is locked with the prescriber's reason shown, and the
 dispense API refuses any other product (409) before stock moves.
 
+## Refill dispensing
+
+Reception checks the patient in under **Medicine refill**. The visit goes straight to the pharmacy queue,
+with no triage or consultation. Pharmacy sees the refills the prescriber authorised and issues the next one.
+The refill becomes a normal pharmacy order (`Prescription.refillOfId`, `refillNumber`) and is supplied
+through the usual stock, label, counselling and billing steps. After supply the visit goes to billing.
+
+A refill is refused, and the patient is sent to a clinician, when:
+- the prescriber authorised no refills, or all of them are used;
+- the original supply is not complete, or a refill is still waiting to be supplied;
+- it is before `earliestRefillDate` (Kenya date);
+- an active allergy now recorded matches the medicine;
+- the medicine is no longer active in the formulary.
+
+A cancelled refill, or one recorded as not supplied, does not use up the authorisation. Refill numbers are
+never reused (unique per original). Each issue is audited as `PRESCRIPTION_REFILL_ISSUED`. The authorising
+prescriber stays on the order.
+
+Not mapped yet: `remainingRefills` is derived rather than stored. `dispenseRequest.validityPeriod` and
+`dispenseInterval` are not captured, so refills do not expire and there is no minimum gap after the first.
+Both need a clinical decision before use.
+
 Not done here: sending prescriptions to the HIE, QR/reference to the patient, digital signature,
-controlled-substance schedule, refill dispensing workflow.
+controlled-substance schedule.
 
 Evidence: migration `20261206150000_eprescription_portal_fields` (with `ROLLBACK.md`) checked by
 `npm run test:migrations`; schema rules in `src/lib/eprescription.test.ts`; browser checks in
