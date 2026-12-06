@@ -49,6 +49,10 @@ test("diagnostic ownership, handover and acknowledgement serialize and survive c
   const imagePath = `/api/orders/${image.id}/diagnostic-review`;
   const competing = await Promise.all([clinician, cover].map(headers => request.post(imagePath, { headers, data: { ...claim, requestKey: randomUUID() } })));
   expect(competing.map(r => r.status()).sort()).toEqual([201, 409]);
+  // Cash visit: the owner's pay-before-lab rule applies, so the cashier settles first.
+  { const current = (await get("/api/visits", admin)).visits.find((v: any) => v.id === visit.id);
+    expect(current.prepayment.dueBeforeService).toBeGreaterThan(0);
+    await post(`/api/invoices/${current.invoice.id}/payments`, { method: "MPESA", amount: current.prepayment.dueBeforeService, externalReference: `SYNTHETIC-${randomUUID()}`, idempotencyKey: randomUUID() }, admin); }
   await post(`/api/orders/${laboratory.id}/specimen`, { action: "COLLECT", collectedAt: new Date().toISOString() }, lab);
   await post(`/api/orders/${laboratory.id}/specimen`, { action: "RECEIVE", receivedAt: new Date().toISOString(), specimenCondition: "ACCEPTABLE" }, lab);
   await post(`/api/orders/${laboratory.id}/laboratory-result`, { action: "VERIFY", reportText: "Synthetic released review report", items: [{ analyte: "Synthetic analyte", value: "42", unit: "test units" }] }, lab);

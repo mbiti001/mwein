@@ -32,6 +32,10 @@ test("draft diagnostics stay in their workbenches until verification releases th
   const requested = (await get(`/api/visits/${visit.id}/investigations`)).visit.orders;
   const labOrder = requested.find((order: any) => order.type === "LABORATORY");
   const imagingOrder = requested.find((order: any) => order.type === "IMAGING");
+  // Cash visit: the owner's pay-before-lab rule applies, so the cashier settles first.
+  { const current = (await (await request.get("/api/visits", { headers: admin })).json()).visits.find((v: any) => v.id === visit.id);
+    expect(current.prepayment.dueBeforeService).toBeGreaterThan(0);
+    await post(`/api/invoices/${current.invoice.id}/payments`, { method: "MPESA", amount: current.prepayment.dueBeforeService, externalReference: `SYNTHETIC-${randomUUID()}`, idempotencyKey: randomUUID() }); }
   await post(`/api/orders/${labOrder.id}/specimen`, { action: "COLLECT", collectedAt: new Date().toISOString() }, laboratory);
   await post(`/api/orders/${labOrder.id}/specimen`, { action: "RECEIVE", receivedAt: new Date().toISOString(), specimenCondition: "ACCEPTABLE" }, laboratory);
   const labData = { reportText: "Unreleased laboratory narrative", items: [{ analyte: "Synthetic analyte", value: "draft-lab-value", unit: "synthetic" }] };
