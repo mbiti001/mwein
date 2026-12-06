@@ -113,6 +113,13 @@ limits, and each supply so far, so the paper copy matches the record. It reads
 medicines (404 for another patient's visit), and the `REFILL_HISTORY` access record also names the visit.
 Drafts and medicines without refills print no record. On-screen buttons are hidden in print.
 
+The **dispensing label** prints one refill line after a supply of a medicine with refills, for example
+"Refill 1 of 2 · 1 left · Next from 2027-01-03 · Until 2027-03-31", or "No refills left. See a clinician
+for a new prescription." The server works it out after the supply commits, using the same rule that issues
+refills, and returns it as `refill` in the dispense response. The dates are the prescriber's limits, never
+estimates. If that read fails the supply still stands and the label simply has no refill line. Medicines
+without refills print no line.
+
 DHA mapping: this is a local view over the fields above. In the IG, each supply corresponds to a
 `MedicationDispense` against the `MedicationRequest`. Sending dispenses to the HIE is not done.
 
@@ -125,3 +132,22 @@ controlled-substance schedule.
 Evidence: migration `20261206150000_eprescription_portal_fields` (with `ROLLBACK.md`) checked by
 `npm run test:migrations`; schema rules in `src/lib/eprescription.test.ts`; browser checks in
 `e2e/prescription-list.spec.ts`.
+
+## App-wide review fixes
+
+A role-by-role review of every section (13 staff roles, synthetic data only) found three working faults.
+None changes a prescription field, so the DHA mapping above is unchanged.
+
+- **Sign-in at shift start.** When many staff sign in together, the sign-in transaction now retries up to
+  six times. If it is still busy, staff see "Sign-in is busy. Please try again in a moment." (HTTP 503 with
+  `Retry-After`), not a message about a record changing. No session or cookie is created when it fails.
+  Each retry reruns the whole transaction, so the sign-in audit is written once.
+- **Billing for staff without claim rights.** The billing screen asks for SHA claim readiness only when the
+  user may prepare claims (`claims.write`). Before this, it showed a permission error to facility
+  administrators. Server-side checks are unchanged. No SHA eligibility or tariff is inferred.
+- **Test data.** The end-to-end script now reads the facility code with the facility id, so document
+  references in test data read `MMS-DELIVERY-…`, not `undefined-DELIVERY-…`.
+
+Evidence: `src/app/api/auth/login/login-transaction.test.ts` (busy path: six attempts, 503, no session);
+the full `scripts/e2e-outpatient.mjs` journey (224 steps); the 13-role section crawl with no errors
+apart from the expected 401 before sign-in.

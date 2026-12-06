@@ -149,7 +149,9 @@ export default function BillingWorkstation({
     contract: { phase: string; activationReady: boolean; draftVersion: string };
   } | null>(null);
   const shaReady = Boolean(shaReadiness?.ready);
-  useEffect(() => { void jsonRequest<{ ready: boolean; contract: { phase: string; activationReady: boolean; draftVersion: string } }>("/api/integrations/sha/readiness", undefined, "SHA readiness could not be checked").then(setShaReadiness).catch(() => setShaReadiness(null)); }, []);
+  // Only staff who may prepare claims can read SHA readiness; others would only get a refused request.
+  const canPrepareClaims = permissions.includes("claims.write");
+  useEffect(() => { if (!canPrepareClaims) return; void jsonRequest<{ ready: boolean; contract: { phase: string; activationReady: boolean; draftVersion: string } }>("/api/integrations/sha/readiness", undefined, "SHA readiness could not be checked").then(setShaReadiness).catch(() => setShaReadiness(null)); }, [canPrepareClaims]);
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
   const emergencyNotifications = useMemo(() => {

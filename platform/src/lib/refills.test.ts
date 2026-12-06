@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nairobiToday, refillDecision, refillHistory, type IssuedRefill, type RefillSource } from "./refills";
+import { nairobiToday, refillDecision, refillHistory, refillLabelLine, type IssuedRefill, type RefillSource } from "./refills";
 
 const original: RefillSource = { refillsAllowed: 2, dispenseStatus: "DISPENSED", medicationConceptId: "amlodipine", genericName: "Amlodipine", order: { status: "COMPLETED" } };
 const refill = (refillNumber: number, dispenseStatus = "DISPENSED", status = "COMPLETED"): IssuedRefill => ({ refillNumber, dispenseStatus, order: { status } });
@@ -129,5 +129,21 @@ describe("patient refill history", () => {
   it("shows a refill waiting for supply and partial supplies", () => {
     const history = refillHistory(first, [refill(1, { dispenseStatus: "PARTIALLY_DISPENSED", dispensedQuantity: "10" }), refill(2, { dispenseStatus: "PENDING", dispensedAt: null, dispensedQuantity: null, dispensedBy: null })], "2026-12-06");
     expect(history.supplies.slice(1).map(item => [item.status, item.dispensedQuantity, item.dispensedBy])).toEqual([["PART SUPPLIED", 10, "Synthetic pharmacist"], ["WAITING", 0, null]]);
+  });
+});
+
+describe("refill line on the dispensing label", () => {
+  it("prints nothing for medicines without refills", () => {
+    expect(refillLabelLine(null)).toBeNull();
+    expect(refillLabelLine({ refillNumber: null, refillsAllowed: 0, remaining: 0 })).toBeNull();
+  });
+  it("tells the patient how many refills are left and the prescriber's dates", () => {
+    expect(refillLabelLine({ refillNumber: null, refillsAllowed: 2, remaining: 2, nextRefillFrom: "2027-01-03", validUntil: "2027-03-31" }))
+      .toBe("Refills: 2 · 2 left · Next from 2027-01-03 · Until 2027-03-31");
+    expect(refillLabelLine({ refillNumber: 1, refillsAllowed: 2, remaining: 1 })).toBe("Refill 1 of 2 · 1 left");
+  });
+  it("says to see a clinician when the last refill is supplied", () => {
+    expect(refillLabelLine({ refillNumber: 2, refillsAllowed: 2, remaining: 0, validUntil: "2027-03-31" }))
+      .toBe("Refill 2 of 2 · No refills left. See a clinician for a new prescription.");
   });
 });

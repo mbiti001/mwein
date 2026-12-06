@@ -173,3 +173,16 @@ export function refillHistory(original: RefillSource & HistoryItem, refills: (Is
     supplies: [supply(original, "Original supply"), ...ordered.map(refill => supply(refill, `Refill ${refill.refillNumber}`))],
   };
 }
+
+export type LabelRefillState = { refillNumber: number | null; refillsAllowed: number; remaining: number; nextRefillFrom?: string; validUntil?: string };
+
+/**
+ * One short line for the dispensing label, so the patient knows where they stand with refills.
+ * Returns null when the prescription has no refills. Dates are the prescriber's limits, not estimates.
+ */
+export function refillLabelLine(state: LabelRefillState | null) {
+  if (!state || state.refillsAllowed <= 0) return null;
+  const prefix = state.refillNumber ? `Refill ${state.refillNumber} of ${state.refillsAllowed}` : `Refills: ${state.refillsAllowed}`;
+  if (state.remaining <= 0) return `${prefix} · No refills left. See a clinician for a new prescription.`;
+  return [prefix, `${state.remaining} left`, state.nextRefillFrom ? `Next from ${state.nextRefillFrom}` : "", state.validUntil ? `Until ${state.validUntil}` : ""].filter(Boolean).join(" · ");
+}
