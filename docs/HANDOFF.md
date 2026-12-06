@@ -4,6 +4,55 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Payer slice implemented (SHA main cover, co-pay, cash, other insurers)
+
+**Assignment:** owner instruction to implement payer handling, plus a DHA compliance step for every increment. The owner's master requirements (`MWEIN_HMIS.docx`) were received and reconciled in BUILD_PLAN §10.
+
+**Branch:** `claude/payer-coverage`, from `claude/opd-phase1-plan` (805bea9), which is from `codex/encounter-workspace` @ 8280430. **Not pushed** (B1 still stands).
+
+**Commits:**
+- `f16b3f9`: schema, migration `20261206090000_payer_coverage` (with `ROLLBACK.md`), domain library, APIs and route tests.
+- `d5e17ad`: Next.js 16.4.3 to 16.4.6 (closes the Next advisories; D7).
+- `4974554`: check-in payer fields, billing split panel, payer register UI, E2E module `scripts/e2e-payer-coverage.mjs`.
+- This docs commit adds `docs/DHA_COMPLIANCE_MATRIX.md` and updates BUILD_PLAN §0, §8, §9 and §10.
+
+**Commands run on `4974554` (from `platform/`, Node 22.23.5, PGlite, synthetic data):**
+
+| Command | Result |
+|---|---|
+| `npm run lint` | pass |
+| `npm test` | 139 files / 1413 tests passed |
+| `npm run test:migrations` | pass. 61 migrations, including the payer constraint and trigger checks. |
+| `npm run vercel-build` | pass |
+| `E2E_PRODUCTION=1 npm run test:e2e` | pass, 219 checks, including payer scenarios A–D |
+| `npm run test:browser` (Playwright) | 173 passed |
+| `npm audit --omit=dev` | 6 moderate, all in the exceljs/archiver/glob/rimraf/zip-stream chain. Next advisories are cleared. |
+
+**Not done:**
+- Independent review. The new and changed routes are `requires-classification` in `certification/audit-route-review.json`; Claude deliberately did not pin its own work.
+- Manual UI walkthrough.
+- GitHub CI (branch not pushed).
+- Clause-level DHA mapping (framework PDF unreachable: DNS failure).
+
+**Known limitations:**
+- No live SHA eligibility or claim submission (preparation only, unchanged).
+- No WAIVER payer type.
+- No per-scheme tariffs or benefit limits.
+- Contribution rules hold only what finance managers enter, with an evidence reference.
+
+**Blockers:**
+- B1 (push access) still stands.
+- B2: D1–D3, D5, D6 and D8 are still open.
+- B4: the DHA framework PDF is needed for clause references.
+- B5: owner to confirm "SHA PHC" = `PHF` and "SHA POMF" = `POMSF`, and current SHA co-pay policy for each fund.
+
+**Next steps:**
+1. Owner pushes `claude/payer-coverage`, or grants access.
+2. An independent reviewer (Codex or a human) reviews the diff and pins the route hashes.
+3. Owner answers D3, D5 and D8, then backlog item 2 (allergy lifecycle, P0) starts.
+
+---
+
 ## 2026-12-06 — Claude — Phase 1 OPD audit and plan (docs only)
 
 **Branch:** `claude/opd-phase1-plan`, created from `origin/codex/encounter-workspace` @ `8280430`. Commit SHA: see `git log -1 claude/opd-phase1-plan`. The commit is local to the audit container and **not pushed** (see Blockers).

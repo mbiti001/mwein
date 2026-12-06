@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **DRAFT — for human review. No implementation has started.** |
+| Status | **DRAFT for human review.** Implemented so far: the payer slice (D4) and the Next.js upgrade (D7) on `claude/payer-coverage`; see §9 and `docs/HANDOFF.md`. |
 | Author | Claude (requirements, architecture and review role, per AGENTS.md) |
 | Date | 2026-12-06 |
 | Audited baseline | `origin/codex/encounter-workspace` @ `8280430` (platform v1.8.0) |
@@ -20,10 +20,10 @@ Evidence: findings cite `platform/`-relative paths at the audited commit. Line n
 | D1 | **Baseline branch.** `main` (`ffe292f`, 28 Sep) is 180 commits behind `codex/encounter-workspace` (v1.8.0, recorded as the pilot deployment). Should that branch be promoted to `main` first? | Yes. Merge `codex/encounter-workspace` into `main` by PR after CI passes. Branch Phase 1 from the result. |
 | D2 | **Stray branches.** (a) `codex/visit-cancellation-access` is 1 commit off `main` with its own migration (`20261020120000_frontline_visit_cancellation`) and is not in encounter-workspace. (b) `feat/sha-benefit-engine` is 66 commits behind and changes `schema.prisma`. | (a) Owner decides: rebase onto the new baseline, or close. (b) Close as superseded unless its owner says otherwise. Delete the 9 fully-merged branches (list in HANDOFF). |
 | D3 | **Multiple clinic encounters per visit, delivered in Phase 1?** Today one visit has one clinic and one signable encounter (§2.3). | Yes, schema and API contract only (§4.1). Only OPD is activated. A one-time change to `Encounter` semantics is cheaper now than after ANC/NCD data exists. |
-| D4 | **Payer capture at check-in.** Which payer types are offered, and who may change the payer after check-in? | Types: CASH, SHA, PRIVATE_INSURER, EMPLOYER, WAIVER. Reception sets the payer. Billing changes it, with a reason, until the first payment or claim. Eligibility is **recorded as staff entered/verified it, never inferred** (§4.2). |
+| D4 | **[IMPLEMENTED on `claude/payer-coverage`; see §9]** **Payer capture at check-in.** Which payer types are offered, and who may change the payer after check-in? | Types: CASH, SHA, PRIVATE_INSURER, EMPLOYER, WAIVER. Reception sets the payer. Billing changes it, with a reason, until the first payment or claim. Eligibility is **recorded as staff entered/verified it, never inferred** (§4.2). |
 | D5 | **OPD register definition.** Which register must the facility produce: MOH 204A (Outpatient Register), MOH 705A/B (summary), or a facility line list? What does "new" vs "revisit" mean? | Supply the current MOH forms in use at Mwein. Until a clinical/HRIO owner signs off the column mapping, Codex builds a **facility OPD line list** with no MOH labels (§4.6). |
 | D6 | **Diagnosis coding.** The system writes ICD-11 only (`Diagnosis.icd10Code` is never written). Does any current Kenyan reporting or SHA workflow Mwein uses require ICD-10? | Keep ICD-11 as the coding system. Do not add an ICD-10 crosswalk without a verified source and an approval. |
-| D7 | **Next.js security upgrade.** `npm audit` lists 7 moderate Next.js advisories affecting `>=16.0.0 <=16.4.4`. The repo pins 16.4.3. | Upgrade to the latest 16.4.x patch (≥16.4.5) as the first Phase 1 commit, as a separate PR. |
+| D7 | **[DONE: 16.4.6, commit d5e17ad]** **Next.js security upgrade.** `npm audit` lists 7 moderate Next.js advisories affecting `>=16.0.0 <=16.4.4`. The repo pins 16.4.3. | Upgrade to the latest 16.4.x patch (≥16.4.5) as the first Phase 1 commit, as a separate PR. |
 | D8 | **Clinical sign-off owner** for the OPD history/ROS/exam/allergy content and for the follow-up rules. | Name one clinician. AGENTS.md requires human approval of clinical rules. |
 
 ---
@@ -146,6 +146,8 @@ model ClinicService {                 // configuration, per facility
 - Tariff lookup uses `ClinicService.tariffCode`. Existing `CONSULT-*` catalogue items are mapped, not renamed. The consultation fee stays **one per visit** (current behaviour). A second clinic encounter in the same visit adds no consultation fee unless a tariff rule says so, and no such rule is created in Phase 1.
 
 ### 4.2 Visit payer (D4)
+
+> **Superseded by the implementation (§9).** The sketch below is kept for history only. As built, the payer is a `Payer` register row (SHA, PRIVATE_INSURER or EMPLOYER). Cash means no active cover. WAIVER is not built.
 
 ```prisma
 model VisitCoverage {
@@ -272,16 +274,17 @@ Not in Gate 1 (record as known limitations): inpatient/ward, ANC/PNC/CWC/FP/NCD 
 | # | Item | Depends on | Size |
 |---|---|---|---|
 | 0 | Human: D1–D8. Promote the baseline. Branch `codex/opd-phase1` from it. | — | — |
-| 1 | Next.js patch upgrade (D7). Full CI. | 0 | S |
+| 1 | Next.js patch upgrade (D7). Full CI. **Done (d5e17ad)** | 0 | S |
 | 2 | **Allergy lifecycle** (schema, API, UI panel in triage and consultation, NKA assertion, medication-safety integration test) | 0 | M |
 | 3 | `ClinicService` table + backfill + explicit tariff mapping. Check-in uses `clinicCode`. No behaviour change for users. | 0 | M |
-| 4 | `VisitCoverage` at check-in + change endpoint + claim reads coverage | 3 | M |
+| 4 | `VisitCoverage` at check-in + change endpoint + claim reads coverage. **Done (§9), built ahead of item 3 at the owner's request** | — | M |
 | 5 | Encounter `clinicCode`/`kind` + per-encounter signing lock + partial unique index + negative tests | 3 | M |
 | 6 | Structured history/ROS/exam sections (after D8 approves the wording); read-only legacy rendering | 5 | L |
 | 7 | Sign → Appointment (idempotent); follow-ups read Appointments | 5 | S |
 | 8 | Internal referral action (test-only clinic in fixture) | 5 | M |
 | 9 | Enforce `order.write`; release-role script | 2–8 | S |
 | 10 | OPD register API + CSV + Reporting UI (neutral labels) | 4, 5 | M |
+| 10b | OPD dashboard: queues, waiting times, pending investigations, referrals, outstanding tasks (MWEIN_HMIS §3) | 5, 8 | M |
 | 11 | Extend `e2e-outpatient.mjs` + new Playwright spec covering §7; update HANDOFF with exact commands and results | all | M |
 | 12 | Claude independent review → defects by severity → Codex fixes → human Gate 1 approval | 11 | — |
 
@@ -293,3 +296,45 @@ Items 2 and 3 are independent and may run in parallel worktrees. Items 4–8 tou
 - **Minor:** usability or accessibility defects with a workaround, or naming/consistency issues.
 - **Nit:** style.
 Approval requires zero Blocker/Major items and CI green on the PR head SHA.
+
+---
+
+## 9. Implemented: payer slice (SHA main cover, co-pay, cash, other insurers)
+
+Branch `claude/payer-coverage`. Commits: f16b3f9 (schema and API), d5e17ad (Next 16.4.6), 4974554 (UI and E2E). The DHA compliance step for this slice is recorded in `docs/DHA_COMPLIANCE_MATRIX.md` I-1.
+
+**Payment arrangements**
+- **Cash:** the visit has no active cover, and the patient owes the full invoice.
+- **SHA:** the main cover, using a seeded payer for each facility. The fund is PHF, SHIF, ECCIF or POMSF, from the draft SHA contract. The member number must match the patient's SHA identifier.
+- **Private insurers and employer schemes:** registered by a finance manager.
+
+**Billing rules**
+- Before payment or claim, each invoice line on a covered visit gets a payer/patient split.
+- A patient contribution of type SCHEME_COPAY or ABOVE_BENEFIT_LIMIT is allowed only when an approved contract rule with an evidence reference exists.
+- NOT_COVERED and PATIENT_ELECTED apply to a whole line and need a note.
+- Payments are capped at the patient's share.
+- The claim payer amount is line total minus patient share.
+- A claimed line is locked by a DB trigger.
+- The payer can be changed (or the visit set to cash) only with a reason, and only before any payment or claim.
+
+**Not built:** live SHA eligibility or claim submission, which remains preparation only; WAIVER; tariffs or benefit limits per scheme.
+
+## 10. Reconciliation with MWEIN_HMIS.docx (owner's master requirements, received 2026-12-06)
+
+The owner's document defines 8 phases: audit, OPD, ANC, PNC+CWC, FP, NCD, reporting and appointments, billing and interoperability, then security and readiness. This plan covers Phase 0 and Phase 1. Its Phase 1 backlog (§8) matches the document's OPD scope with the following additions and differences:
+
+| MWEIN_HMIS requirement | Position in this plan | Action |
+|---|---|---|
+| Payment categories "Cash, SHA PHC, SHA POMF, other contracted insurers" (§3, §13) | Done (§9). "PHC" is mapped to SHA fund `PHF` (Primary Healthcare Fund) and "POMF" to `POMSF`. | Owner to confirm the fund-name mapping |
+| Clinic registry with code, department, schedule, workers, templates, appointment types, registers, permissions, billing config and reporting categories (§4) | §4.1 covers code, parent, tariff and active. Schedule, assigned workers, templates and appointment types are not yet in the contract. | Extend §4.1 when item 3 starts. Keep it additive. |
+| OPD: "24 hours, all ages, new and follow-up" (§3) | New/revisit definition awaits D5 | Owner to confirm the "new vs follow-up" definition |
+| Triage: pain score, urgency classification, emergency alerts (§3) | The existing triage workstation has vitals and urgency. Pain score and the full list are to be verified against the baseline. | Audit item for backlog 6 |
+| Differential diagnoses; definitive diagnosis (§3) | The baseline has provisional/final ICD-11 | Verify during backlog 6 |
+| Disposition: admission, emergency transfer, external referral (§3) | The baseline has disposition; internal referral is backlog 8 | Verify the remaining dispositions in backlog 8 |
+| OPD dashboard: waiting times, pending investigations, referrals, outstanding tasks (§3) | Not a separate backlog item | **Add backlog 10b: OPD dashboard** |
+| MFA support, encryption, backup and recovery (§16) | Tracked in `platform/DHA_CERTIFICATION_READINESS.md`. MFA was paused by owner instruction (register, 22 Sep). | Owner to say whether MFA resumes in Phase 1 or Phase 8 |
+| Branding "Mwein Medical Services, Exceptional care close to you" (§14) | Existing website and app branding | Verify only |
+| Documentation set (§19) | `docs/BUILD_PLAN.md` = MASTER_BUILD_PLAN; `docs/HANDOFF.md` = DEVELOPMENT_PROGRESS and TEST_RESULTS; `docs/DHA_COMPLIANCE_MATRIX.md` = certification readiness for each increment. CLINICAL_WORKFLOWS, DATABASE_ARCHITECTURE, KNOWN_ISSUES, CHANGELOG and PRODUCTION_READINESS will be created as their phases produce content, rather than as empty files. | — |
+| "Work independently; escalate clinical safety, destructive DB changes, significant architecture, uncertain regulation, production" (§20) | Consistent with AGENTS.md | D3 (multi-clinic encounters) is the one significant architecture change awaiting the owner |
+
+Phases 2–8 (ANC, PNC/CWC, FP, NCD, reporting, interoperability, readiness) start only after Gate 1 acceptance (§7). They follow the same rule: no schedules, reporting definitions or benefit rules are activated without a verified current source and clinical approval.
