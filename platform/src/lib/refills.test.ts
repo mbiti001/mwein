@@ -64,3 +64,36 @@ describe("refill expiry and minimum gap", () => {
     expect(refillDecision(both, [], "2026-11-10")).toMatchObject({ eligible: false, nextRefillFrom: "2026-11-20" });
   });
 });
+
+describe("refill appointment booking window", () => {
+  const supplied = { ...original, durationDays: 30, dispensedAt: new Date("2026-12-06T08:00:00Z") };
+  it("suggests the day the current supply runs out", async () => {
+    const { refillBookingWindow } = await import("./refills");
+    expect(refillBookingWindow(supplied, [], "2026-12-06")).toEqual({ bookable: true, from: "2026-12-07", to: "2027-03-06", suggested: "2027-01-05" });
+  });
+  it("keeps the suggestion inside the prescriber's gap and expiry", async () => {
+    const { refillBookingWindow } = await import("./refills");
+    expect(refillBookingWindow({ ...supplied, refillIntervalDays: 40 }, [], "2026-12-06")).toMatchObject({ from: "2027-01-15", suggested: "2027-01-15" });
+    expect(refillBookingWindow({ ...supplied, refillValidUntil: "2026-12-31" }, [], "2026-12-06")).toMatchObject({ to: "2026-12-31", suggested: "2026-12-31" });
+    expect(refillBookingWindow({ ...supplied, refillIntervalDays: 40, refillValidUntil: "2026-12-31" }, [], "2026-12-06")).toEqual({ bookable: false, reason: "Refills expire on 2026-12-31, before the next refill is allowed." });
+    expect(refillBookingWindow({ ...supplied, refillIntervalDays: 120 }, [], "2026-12-06")).toMatchObject({ bookable: false, reason: expect.stringContaining("more than 90 days away") });
+  });
+  it("refuses when nothing is left to book", async () => {
+    const { refillBookingWindow } = await import("./refills");
+    expect(refillBookingWindow({ ...supplied, refillsAllowed: 1 }, [{ ...refill(1), dispensedAt: new Date("2026-12-06T09:00:00Z") }], "2026-12-06")).toMatchObject({ bookable: false, reason: expect.stringContaining("No refills left") });
+    expect(refillBookingWindow({ ...supplied, dispenseStatus: "PARTIALLY_DISPENSED" }, [], "2026-12-06")).toMatchObject({ bookable: false });
+    expect(refillBookingWindow(supplied, [refill(1, "PENDING", "REQUESTED")], "2026-12-06")).toMatchObject({ bookable: false, reason: expect.stringContaining("waiting refill") });
+  });
+});
+
+describe("refill reminder message", () => {
+  it("names the facility and date but never the medicine", async () => {
+    const { refillReminder, maskContact } = await import("./reminders");
+    const message = refillReminder({ patientName: "Synthetic Patient", facilityName: "Synthetic Clinic", scheduledAt: new Date("2027-01-05T06:00:00Z") });
+    expect(message).toContain("Hello Synthetic");
+    expect(message).toContain("medicine refill is due at Synthetic Clinic");
+    expect(message).toContain("9:00");
+    expect(message.toLowerCase()).not.toMatch(/amlodipine|tablet|mg/);
+    expect(maskContact("+254 711 000 099")).toBe("+25***099");
+  });
+});

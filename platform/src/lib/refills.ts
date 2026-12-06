@@ -84,3 +84,30 @@ export function refillDecision(original: RefillSource, refills: IssuedRefill[], 
 export function nairobiToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
+
+export type RefillBookingWindow =
+  | { bookable: true; from: string; to: string; suggested: string }
+  | { bookable: false; reason: string };
+
+/**
+ * The dates pharmacy may book the next refill appointment for: after the earliest refill date and
+ * the prescriber's minimum gap, before refill expiry, and within the 90-day booking horizon.
+ * The suggestion is when the current supply runs out (last supply + course days), kept in the window.
+ */
+export function refillBookingWindow(original: RefillSource & { durationDays?: number | null }, refills: IssuedRefill[], today: string): RefillBookingWindow {
+  const decision = refillDecision(original, refills, today);
+  if (original.refillOfId || original.refillsAllowed <= 0) return { bookable: false, reason: "The prescriber did not authorise refills." };
+  if (original.order.status === "CANCELLED") return { bookable: false, reason: "The original prescription was cancelled." };
+  if (original.dispenseStatus !== "DISPENSED") return { bookable: false, reason: "Finish this supply before booking the next refill." };
+  if (refills.some(refill => counts(refill) && refill.dispenseStatus !== "DISPENSED")) return { bookable: false, reason: "Supply the waiting refill before booking the next one." };
+  if (decision.remaining === 0) return { bookable: false, reason: "No refills left. The patient needs a new prescription." };
+  const tomorrow = addDays(today, 1);
+  const from = [tomorrow, decision.nextRefillFrom].filter((day): day is string => Boolean(day)).sort().at(-1)!;
+  const to = [addDays(today, 90), decision.validUntil].filter((day): day is string => Boolean(day)).sort()[0];
+  if (decision.validUntil && decision.validUntil < from) return { bookable: false, reason: `Refills expire on ${decision.validUntil}, before the next refill is allowed.` };
+  if (to < from) return { bookable: false, reason: `The next refill is allowed from ${from}, more than 90 days away. Book it later.` };
+  const supplies = [original, ...refills.filter(counts)].filter(item => item.dispenseStatus === "DISPENSED" && item.dispensedAt).map(item => kenyaDate(item.dispensedAt!)).sort();
+  const runsOut = supplies.length && original.durationDays ? addDays(supplies.at(-1)!, original.durationDays) : from;
+  const suggested = runsOut < from ? from : runsOut > to ? to : runsOut;
+  return { bookable: true, from, to, suggested };
+}

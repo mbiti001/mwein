@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { apiError, privateJson } from "@/lib/http";
 import { appointmentCanBeBooked, appointmentClinics } from "@/lib/appointments";
+import { nairobiToday, REFILL_CLINIC, refillBookingWindow } from "@/lib/refills";
 
 const schema = z.union([
   z.object({ action: z.literal("STATUS").optional(), status: z.enum(["CANCELLED", "NO_SHOW"]) }),
@@ -24,6 +25,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       if (input.action === "RESCHEDULE") {
         const scheduledAt = new Date(input.scheduledAt);
         if (!appointmentCanBeBooked(scheduledAt)) throw Object.assign(new Error("Choose a future time within the next 90 days"), { status: 422 });
+        if (existing.refillPrescriptionId) {
+          // A refill appointment stays in the refill clinic and inside the prescriber's refill limits.
+          if (input.clinic && input.clinic !== REFILL_CLINIC) throw Object.assign(new Error("A refill appointment stays in the Medicine refill clinic. Book a new appointment for another clinic."), { status: 422 });
+          const original = await tx.prescription.findUnique({ where: { id: existing.refillPrescriptionId }, include: { order: { select: { status: true } }, refills: { select: { refillNumber: true, dispenseStatus: true, dispensedAt: true, order: { select: { status: true } } } } } });
+          const window = original ? refillBookingWindow(original, original.refills, nairobiToday()) : null;
+          if (!window?.bookable) throw Object.assign(new Error(window ? window.reason : "The prescription for this refill was not found"), { status: 409 });
+          const day = nairobiToday(scheduledAt);
+          if (day < window.from || day > window.to) throw Object.assign(new Error(`Choose a date from ${window.from} to ${window.to} for this refill.`), { status: 422 });
+        }
         const updated = await tx.appointment.update({ where: { id }, data: { scheduledAt, clinic: input.clinic || existing.clinic, status: "SCHEDULED", reminderPreparedAt: null } });
         await appendAudit(tx, { userId: user.id, action: "APPOINTMENT_RESCHEDULED", entityType: "Appointment", entityId: id, reason: input.reason, beforeHash: `${existing.scheduledAt.toISOString()}:${existing.clinic}:${existing.status}`, afterHash: `${scheduledAt.toISOString()}:${input.clinic || existing.clinic}:SCHEDULED` });
         return updated;

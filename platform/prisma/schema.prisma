@@ -700,20 +700,22 @@ model AncAdmissionEvidence {
 }
 
 model Appointment {
-  id                 String             @id @default(uuid()) @db.Uuid
-  facilityId         String             @db.Uuid
-  patientId          String             @db.Uuid
-  scheduledAt        DateTime
-  clinic             String
-  status             AppointmentStatus  @default(SCHEDULED)
-  notes              String?
-  reminderPreparedAt DateTime?
-  facility           Facility           @relation(fields: [facilityId], references: [id])
-  patient            Patient            @relation(fields: [patientId], references: [id])
-  visit              Visit?
-  reminderDeliveries ReminderDelivery[]
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  id                   String             @id @default(uuid()) @db.Uuid
+  facilityId           String             @db.Uuid
+  patientId            String             @db.Uuid
+  scheduledAt          DateTime
+  clinic               String
+  status               AppointmentStatus  @default(SCHEDULED)
+  notes                String?
+  reminderPreparedAt   DateTime?
+  refillPrescriptionId String?            @db.Uuid
+  refillPrescription   Prescription?      @relation("RefillAppointments", fields: [refillPrescriptionId], references: [id], onDelete: Restrict)
+  facility             Facility           @relation(fields: [facilityId], references: [id])
+  patient              Patient            @relation(fields: [patientId], references: [id])
+  visit                Visit?
+  reminderDeliveries   ReminderDelivery[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   @@unique([facilityId, patientId, scheduledAt])
   @@index([facilityId, status, scheduledAt])
@@ -1173,6 +1175,7 @@ model Prescription {
   refillNumber               Int?
   refillOf                   Prescription?                @relation("PrescriptionRefills", fields: [refillOfId], references: [id], onDelete: Restrict)
   refills                    Prescription[]               @relation("PrescriptionRefills")
+  refillAppointments         Appointment[]                @relation("RefillAppointments")
   isPrn                      Boolean                      @default(false)
   prnIndication              String?
   doseTiming                 String                       @default("SCHEDULED")

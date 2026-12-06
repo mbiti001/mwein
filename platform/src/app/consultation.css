@@ -387,3 +387,8 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .rxUrgentTag { width:max-content; padding:1px 8px; border-radius:999px; background:#fee2e2; color:#991b1b; font-size:.78rem; font-weight:700; }
 @media (max-width: 720px) { .rxHeader { grid-template-columns: 1fr; } }
 .rxNoGeneric { display:block; margin-top:4px; padding:6px 10px; border-left:4px solid #b45309; background:#fffbeb; color:#78350f; border-radius:6px; }
+.refillAppointmentList { list-style:none; padding:0; margin:0; display:grid; gap:12px; }
+.refillAppointmentList li { display:grid; gap:6px; padding:12px; border:1px solid #e5e7eb; border-radius:8px; }
+.refillBookRow { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:end; }
+.refillBookRow small { flex-basis:100%; color:#475569; }
+.refillRefused { color:#92400e; }
