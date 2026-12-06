@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { REFILL_CLINIC } from "@/lib/refills";
+import { checkInClinic } from "@/lib/clinic-registry";
+import { facilityClinics } from "@/lib/clinic-registry-db";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -226,12 +228,17 @@ export async function POST(request: Request) {
         if (input.appointmentId && !appointment)
           throw Object.assign(new Error("Scheduled appointment is no longer available"), { status: 409 });
         const clinic = appointment?.clinic || input.clinic;
-        const consultationCode = `CONSULT-${clinic.toUpperCase()}`;
+        // The registry gives the clinic its code and tariff; a switched-off clinic takes no
+        // new check-ins, except emergencies, which are never turned away.
+        const registered = checkInClinic(await facilityClinics(tx, user.facilityId), clinic);
+        const consultationCode = registered.tariffCode;
         const consultationTariff = await tx.catalogItem.findUnique({
           where: { facilityId_code: { facilityId: user.facilityId, code: consultationCode } },
           include: { priceVersions: true },
         });
         const emergency = clinic === "Emergency" || input.visitType === "EMERGENCY" || ["URGENT", "EMERGENCY"].includes(input.priority);
+        if (!registered.open && !emergency)
+          throw Object.assign(new Error(`${clinic} is not open for check-in. Choose another clinic or ask the facility administrator.`), { status: 409 });
         if ((!consultationTariff?.active || consultationTariff.currency !== "KES") && !emergency)
           throw Object.assign(new Error(`Configure an active KES consultation tariff for ${clinic} in Services & pricing before check-in`), { status: 409 });
         const consultationPrice = consultationTariff?.active && consultationTariff.currency === "KES" ? effectiveCatalogPrice(consultationTariff) : null;
@@ -297,6 +304,7 @@ export async function POST(request: Request) {
               visitSequence.nextValue - 1n,
             ),
             clinic,
+            clinicCode: registered.code,
             visitType: appointment ? "APPOINTMENT" : input.visitType,
             priority: input.priority,
             status: refillOnly ? "AWAITING_PHARMACY" : directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",

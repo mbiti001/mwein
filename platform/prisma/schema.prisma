@@ -125,6 +125,7 @@ enum CatalogCategory {
 }
 
 model Facility {
+  clinicServices          ClinicService[]
   paymentRequests         PaymentRequest[]
   clinicDocuments         ClinicDocument[]
   surveillanceRecords     SurveillanceRecord[]
@@ -283,6 +284,7 @@ model ReferenceSequence {
 }
 
 model User {
+  clinicServicesUpdated         ClinicService[]                 @relation("ClinicServiceUpdatedBy")
   draftedClinicDocuments        ClinicDocument[]                @relation("ClinicDocumentAuthor")
   signedClinicDocuments         ClinicDocument[]                @relation("ClinicDocumentSigner")
   measuredVitals                MeasuredVitals[]
@@ -651,6 +653,8 @@ model Visit {
   checkInFingerprint    String?
   visitNumber           String
   clinic                String
+  /// Registry code of the clinic at check-in (ClinicService.code). Null on visits from before the registry or for unregistered names.
+  clinicCode            String?
   visitType             String
   priority              Priority               @default(ROUTINE)
   status                VisitStatus            @default(REGISTERED)
@@ -2226,4 +2230,33 @@ model VisitCoverage {
 
   @@index([visitId, active])
   @@index([facilityId, payerId, recordedAt])
+}
+
+/// Facility clinic registry (MWEIN_HMIS §4). Configuration only: it names each clinic, its
+/// department and hours, the check-in name staff pick, and the consultation tariff code.
+/// It never decides SHA reimbursability. A clinic can be active only when it has a check-in
+/// name and a tariff code; clinics whose clinical module is not built have no check-in name.
+model ClinicService {
+  id             String   @id @default(uuid()) @db.Uuid
+  facilityId     String   @db.Uuid
+  code           String
+  name           String
+  department     String
+  description    String?
+  parentCode     String?
+  checkInName    String?
+  tariffCode     String?
+  operatingHours String?
+  population     String?
+  active         Boolean  @default(false)
+  sortOrder      Int      @default(0)
+  updatedById    String?  @db.Uuid
+  facility       Facility @relation(fields: [facilityId], references: [id])
+  updatedBy      User?    @relation("ClinicServiceUpdatedBy", fields: [updatedById], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([facilityId, code])
+  @@unique([facilityId, checkInName])
+  @@index([facilityId, active])
 }

@@ -276,7 +276,7 @@ Not in Gate 1 (record as known limitations): inpatient/ward, ANC/PNC/CWC/FP/NCD 
 | 0 | Human: D1–D8. Promote the baseline. Branch `codex/opd-phase1` from it. | — | — |
 | 1 | Next.js patch upgrade (D7). Full CI. **Done (d5e17ad)** | 0 | S |
 | 2 | **Allergy lifecycle** (schema, API, UI panel in triage and consultation, NKA assertion, medication-safety integration test) | 0 | M |
-| 3 | `ClinicService` table + backfill + explicit tariff mapping. Check-in uses `clinicCode`. No behaviour change for users. | 0 | M |
+| 3 | `ClinicService` table + backfill + explicit tariff mapping. Check-in uses `clinicCode`. No behaviour change for users. **Done (§12, branch `claude/clinic-registry`)** | 0 | M |
 | 4 | `VisitCoverage` at check-in + change endpoint + claim reads coverage. **Done (§9), built ahead of item 3 at the owner's request** | — | M |
 | 5 | Encounter `clinicCode`/`kind` + per-encounter signing lock + partial unique index + negative tests | 3 | M |
 | 6 | Structured history/ROS/exam sections (after D8 approves the wording); read-only legacy rendering | 5 | L |
@@ -338,3 +338,27 @@ The owner's document defines 8 phases: audit, OPD, ANC, PNC+CWC, FP, NCD, report
 | "Work independently; escalate clinical safety, destructive DB changes, significant architecture, uncertain regulation, production" (§20) | Consistent with AGENTS.md | D3 (multi-clinic encounters) is the one significant architecture change awaiting the owner |
 
 Phases 2–8 (ANC, PNC/CWC, FP, NCD, reporting, interoperability, readiness) start only after Gate 1 acceptance (§7). They follow the same rule: no schedules, reporting definitions or benefit rules are activated without a verified current source and clinical approval.
+
+---
+
+## 11. Reconciliation with the UX/UI brief (`Mwein_HMIS_Claude_UX_UI_Prompt.md`, received 2026-12-06)
+
+The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow reference only: Mwein keeps its own interface, and nothing from Slade360 is copied or integrated.
+
+| Brief requirement | Repository position | Backlog |
+|---|---|---|
+| One KES 500 consultation per eligible visit, unique in storage, stable across retries, transfers and payer changes | Partly done: the single-charge migration (`20261206130000_single_charge_per_service`) refuses a second consultation line per visit. The bootstrap tariff is KES 500. | Verify transfer and payer-change replays in E2E (item 10c) |
+| Family Planning walk-ins: no consultation by default; a clinician may add one KES 500 charge with an audited reason; IUCD insertion KES 1,500, IUCD removal KES 500, implant removal KES 500 | FP is registered (item 3) but has no module | Phase 4: FP module and a per-clinic consultation rule (`ON_CLINICIAN_REQUEST`), with the owner's prices as distinct catalogue entries |
+| Discounts optional, capped at 10% cumulative, server-side, audited, visible before posting | Not present | **Item 10d: invoice discounts** (next after the registry) |
+| Today & Queues: department queues with acuity, wait, stage, next action; anonymized public display | Department worklists exist; no single facility view | Item 10b (OPD dashboard) becomes "Today & Queues" |
+| Visit workspace with a pinned patient header and fixed sections | `encounter-workspace` exists for consultation | Review against the brief during item 6 |
+| Cash and SHA share the facility tariff; SHA live calls gated until activation | Done: payer cover (§9) keeps tariff, cover and patient share separate; SHA submission is preparation-only | — |
+| Catalogue: SKU/service records, KNC identifiers, pack vs unit pricing, import preview | Catalogue manager and data imports exist | Gap review in Phase 7 |
+| WCAG 2.2 AA, 390 px and 1440 px | Calm-blue UI work; Playwright phone-width checks on new screens | Every increment |
+
+## 12. Implemented: clinic registry (item 3)
+
+- `ClinicService` table per facility (migration `20261207090000_clinic_registry`, rollback in its `ROLLBACK.md`). The seed covers OPD, ANC, PNC, CWC, FP, NCD, DM and HTN (DM and HTN under NCD), plus the clinics check-in already offered. CWC, FP and NCD are inactive with no check-in name.
+- Check-in reads the registry: it uses the clinic's tariff code (the same code as before), records `Visit.clinicCode`, and refuses a closed clinic except for emergencies.
+- `GET /api/clinics` (`visit.read`) and `PATCH /api/clinics/{code}` (`admin.catalog`, audited, reason required). Emergency cannot be closed. A clinic without a built module cannot be opened.
+- Administration → Clinics tab. The check-in clinic list hides closed clinics.

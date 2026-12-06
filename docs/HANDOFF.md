@@ -4,6 +4,31 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Stack merged; clinic registry (branch `claude/clinic-registry`)
+
+**Merge (owner asked: "merge all the PRs into main").** PRs #14–#36 were merged into their bases. The side branches (#14/#20, #15, #17, #18) conflicted with the main chain. The conflicts were resolved on those branches by keeping both sides, then tested together:
+- vitest 1500 passed; `test:migrations` 68 migrations; native E2E 242 steps; Playwright 206 passed (one worker).
+- Two semantic fixes: cash refills now open a cashier task, and the E2E data was corrected (commit `db71d60`).
+- PR #37 takes `codex/encounter-workspace` into `main`. It merges when CI is green.
+- Not merged: #1, #4, #8, #11 and #12. They are the owner's or Codex's PRs, stale against `main`, and #12 is a draft. They need the owner's decision.
+
+**Clinic registry** (BUILD_PLAN §12, DHA matrix I-2). Tests on the branch:
+- vitest: new `clinic-registry.test.ts` (8) and `api/clinics/[code]/route.test.ts` (9), plus 3 new check-in tests.
+- `test:migrations` registry block passes.
+- Native E2E has 3 new steps (245 total).
+- `e2e/clinic-registry.spec.ts` passes 2 tests, including a 390 px check.
+
+**Next:**
+1. Item 10d: invoice discounts with the 10% cumulative cap.
+2. Item 10b: Today & Queues dashboard.
+3. Item 10c: consultation-charge replay across transfer and payer change.
+
+**Owner decisions still open:**
+- D1–D8 (§0).
+- Fund-name mapping (PHC→PHF, POMF→POMSF).
+- New vs follow-up definition for the OPD register.
+- Whether the stale PRs #1, #4, #8, #11 and #12 should be closed or rebased.
+
 ## 2026-12-06 — Claude — Payer slice implemented (SHA main cover, co-pay, cash, other insurers)
 
 **Assignment:** owner instruction to implement payer handling, plus a DHA compliance step for every increment. The owner's master requirements (`MWEIN_HMIS.docx`) were received and reconciled in BUILD_PLAN §10.
