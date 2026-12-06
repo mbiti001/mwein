@@ -61,7 +61,7 @@ test("standard registration rejects blank age and durably saves a deliberately e
   expect(saved.status(), await saved.text()).toBe(201);
   expect(saved.request().postDataJSON().estimatedAgeYears).toBe("0");
   const { patient } = await saved.json();
-  await expect(page.getByRole("heading", { name: "Clinic check-in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Patient check-in" })).toBeVisible();
   await expect(page.locator(".patientBanner")).toContainText("Child · 0 years");
   const reread = await read<{ patients: Patient[] }>(page, `/api/patients?q=${encodeURIComponent(patient.patientNumber)}`);
   expect(reread.patients).toHaveLength(1);
@@ -93,7 +93,7 @@ test("emergency registration saves genuinely missing identity and location with 
   const { patient } = await saved.json();
   expect(patient).toMatchObject({ facilityId: actor.facilityId, estimatedAgeYears: null, dateOfBirth: null, givenName: null, familyName: null, sexAtBirth: "UNKNOWN", identityStatus: "UNIDENTIFIED", restricted: true, contacts: [], addresses: [] });
   expect(patient.fullName).toBe(`Unidentified patient ${patient.patientNumber}`);
-  await expect(page.getByRole("heading", { name: "Clinic check-in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Patient check-in" })).toBeVisible();
   await expect(page.locator(".patientBanner")).toContainText(patient.patientNumber);
   await expect(page.locator(".patientBanner")).toContainText("age unknown");
   const reread = await read<{ patients: Patient[] }>(page, `/api/patients?q=${encodeURIComponent(patient.patientNumber)}`);

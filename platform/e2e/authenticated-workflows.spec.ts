@@ -60,13 +60,25 @@ test("starts triage with blank measured observations and an explicit concern", a
 
   await expect(page.getByLabel("Temperature °C")).toHaveValue("");
   await expect(page.getByLabel("Consciousness")).toHaveValue("");
-  await expect(page.getByLabel("Triage category *")).toHaveValue("");
+  await expect(page.getByRole("group", { name: "Triage category *" }).getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(page.getByLabel("Presenting concern / immediate red flag *")).toBeVisible();
   await expect(page.getByText("No normal observations are prefilled.")).toBeVisible();
   await page.getByLabel("Pregnancy status").selectOption("PREGNANT");
   await page.getByLabel("LNMP — first day of last normal menstrual period").fill("2026-01-01");
   await expect(page.getByLabel("Estimated delivery date")).toHaveValue("2026-10-08");
   await expect(page.getByLabel("Gestational age today")).toHaveValue(/\d+ weeks [0-6] days/);
+  // The category is four large colour-coded choices; one tap selects, and the choice is what is sent.
+  const categories = page.getByRole("group", { name: "Triage category *" });
+  await expect(categories.getByRole("radio")).toHaveCount(4);
+  for (const choice of await categories.locator("label").all()) expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await categories.getByText("Red · Emergency").click();
+  await expect(categories.getByRole("radio", { name: "Red · Emergency" })).toBeChecked();
+  await page.getByLabel("Presenting concern / immediate red flag *").fill("Synthetic difficulty breathing");
+  for (const [label, value] of [["Temperature °C", "37"], ["Pulse /min", "90"], ["Respirations /min", "20"], ["BP systolic", "120"], ["BP diastolic", "80"], ["SpO₂ %", "97"], ["Weight kg", "60"], ["Pain /10", "3"]]) await page.getByLabel(label).fill(value);
+  await page.getByLabel("Consciousness").selectOption("ALERT");
+  const saved = page.waitForRequest(request => /\/api\/visits\/[^/]+\/triage$/.test(request.url()) && request.method() === "POST");
+  await page.getByRole("button", { name: "Complete triage" }).click();
+  expect((await saved).postDataJSON().triageCategory).toBe("EMERGENCY");
 });
 
 test("cancels an undelivered visit with a documented SHA benefit outcome", async ({ page }) => {
@@ -212,7 +224,7 @@ test("a pending triage save prevents navigation until its result is confirmed", 
   await page.getByLabel("Weight kg").fill("70");
   await page.getByLabel("Pain /10").fill("2");
   await page.getByLabel("Consciousness").selectOption("ALERT");
-  await page.getByLabel("Triage category *").selectOption("ROUTINE");
+  await page.getByRole("radio", { name: "Green · Routine" }).check();
   let releaseResponse!: () => void;
   const responseGate = new Promise<void>(resolve => { releaseResponse = resolve; });
   let requestStarted!: () => void;
