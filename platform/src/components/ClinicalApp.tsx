@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { rolesSummary } from "@/lib/role-labels";
+import { departmentForScreen, departmentQueueCounts, FORMS_PERMISSION, visibleDepartments } from "@/lib/department-modules";
 import dynamic from "next/dynamic";
 import { flushSync } from "react-dom";
 import { confirmWorkspaceNavigation } from "@/components/useUnsavedConsultation";
@@ -325,28 +327,11 @@ export default function ClinicalApp() {
     }
   }
 
-  const allNav: [Screen, string, string?][] = [
-    ["dashboard", "Home"],
-    ["registration", "Registration", "patient.create"],
-    ["appointments", "Appointments", "visit.create"],
-    ["followUps", "Follow-up work", "visit.read"],
-    ["triage", "Triage", user.permissions.includes("triage.write") ? "triage.write" : "vitals.write"],
-    ["servicePoints", "Service points", "encounter.write"],
-    ["consultation", "Consultation", "encounter.write"],
-    ["diagnostics", "Laboratory", "laboratory.write"],
-    ["diagnosticReviews", "Diagnostic review work", "clinical.results.read"],
-    ["imaging", "Imaging", "imaging.write"],
-    ["pharmacy", "Pharmacy & stock", "inventory.view"],
-    ["billing", "Billing", "billing.read"],
-    ["summaries", "Patient records", "clinical.summary.read"],
-    ["surveillance", "Local IDSR", "surveillance.read"],
-  ];
-  const nav: [Screen, string][] = allNav.filter(([, , permission]) => !permission || user.permissions.includes(permission)).map(([key, label]) => [key, label]);
-  if (user.permissions.some(permission => ["reports.clinical", "reports.operations"].includes(permission)))
-    nav.push(["reports", "Reports"]);
-  if ((user.permissions || []).includes("admin.dashboard"))
-    nav.push(["admin", "Administration"]);
-  if (documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission))) nav.push(["forms", "Clinic forms"]);
+  // Modules are grouped by department, following the MWEIN_HMIS navigation (§14).
+  // Triage, consultation and service points open from patient queues, not the menu.
+  const departments = visibleDepartments(user.permissions, documentKinds.some(kind => user.permissions.includes(documentDefinitions[kind].permission)) ? [FORMS_PERMISSION] : []);
+  const queueCounts = departmentQueueCounts(visits, user.permissions);
+  const currentDepartment = departmentForScreen(screen);
   return (
     <main className={`shell ${encounterFocused ? "encounterFocused" : ""}`}>
       {!encounterFocused && <button className="mobileNavToggle noPrint" aria-label={mobileNavOpen ? "Close menu" : "☰ Menu"} aria-expanded={mobileNavOpen} aria-controls="main-navigation" onClick={() => setMobileNavOpen(value => !value)}><span>{mobileNavOpen ? "Close menu" : "☰ Menu"}</span><span aria-hidden="true"><BrandWordmark className="mobileWordmark" /></span></button>}
@@ -359,16 +344,28 @@ export default function ClinicalApp() {
             <small>Exceptional care close to you.</small>
           </div>
         </div>
-        <nav>
-          {nav.filter(([key]) => !["triage", "consultation", "servicePoints"].includes(key)).map(([key, label]) => (
-            <button
-              className={screen === key ? "active" : ""}
-              onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
-              key={key}
-            >
-              {label}
-            </button>
-          ))}
+        <nav aria-label="Department modules">
+          {departments.map(department => {
+            const waiting = department.queue ? queueCounts[department.queue] || 0 : 0;
+            const countId = `nav-count-${department.key}`;
+            return (
+              <div className={`navGroup ${currentDepartment?.key === department.key ? "currentDepartment" : ""}`} key={department.key} role="group" aria-label={department.label}>
+                {department.key !== "home" && <span className="navGroupLabel" aria-hidden="true">{department.label}{department.queue && <span className={`navCount ${waiting ? "" : "empty"}`}>{waiting}</span>}</span>}
+                {department.queue && <span id={countId} className="visuallyHidden">{waiting} waiting</span>}
+                {department.entries.map(({ screen: key, label }, index) => (
+                  <button
+                    className={screen === key ? "active" : ""}
+                    aria-current={screen === key ? "page" : undefined}
+                    aria-describedby={department.queue && index === 0 ? countId : undefined}
+                    onClick={() => { if (!confirmWorkspaceNavigation()) return; setReturnToConsultation(false); if (key === "visit") { setSelected(null); setAppointment(null); } setScreen(key); setFocusedVisitId(null); setContextVisitId(null); setStockFocus(null); setMobileNavOpen(false); setAppointmentFocus(null); setReferralFocus(null); setRecordFocus(null); setAppointment(null); setNotice(""); }}
+                    key={key}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="facility">
           <small>Signed in as</small>
@@ -378,6 +375,7 @@ export default function ClinicalApp() {
         </div>
       </aside>}
       <section className="workspace">
+        {!encounterFocused && currentDepartment && currentDepartment.key !== "home" && <p className="moduleTrail noPrint"><span>{currentDepartment.label}</span>{currentDepartment.queue && <span className="moduleTrailCount">{queueCounts[currentDepartment.queue] || 0} waiting</span>}</p>}
         {navigationError && <p className="alert" role="alert">{navigationError}</p>}
         {visitsRefreshFailed && user.permissions.includes("visit.read") && (
           <div className="alert syncWarning" role="status">
@@ -648,7 +646,7 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <a className="heroPrimary" href="#sign-in">Open clinical workspace</a>
             <span>Secure · Role-based · Audit-ready</span>
           </div>
-          <img className="loginImage" src="/images/mwein-care-hero.jpg" width={1672} height={941} alt="Clinician reviewing care information with a patient" />
+          <img className="loginImage" src="/images/mwein-care-hero.webp" width={1672} height={941} fetchPriority="high" alt="Clinician reviewing care information with a patient" />
         </div>
         <aside className="loginVisual" id="sign-in">
           <form className="formCard landingLogin" onSubmit={submit}>
@@ -749,7 +747,7 @@ function Dashboard({
         <div>
           <p className="eyebrow">Mwein · care workspace</p>
           <h1>My work now</h1>
-          <p>{user.roles?.join(" · ") || "Clinical operations"} · tasks are ordered by urgency and waiting time.</p>
+          <p>{rolesSummary(user.roles)} · tasks are ordered by urgency and waiting time.</p>
         </div>
       </header>
       {user.permissions.some(permission => ["patient.create", "visit.create"].includes(permission)) && <section className="card" aria-label="Reception">

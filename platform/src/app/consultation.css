@@ -5,9 +5,9 @@
   justify-content: space-between;
   gap: 16px;
   padding: 13px 16px;
-  border: 1px solid #bfdbfe;
+  border: 1px solid #b5d6cf;
   border-radius: 10px;
-  background: #eff6ff;
+  background: #eef6f4;
 }
 .stepAction strong,
 .stepAction span { display: block; }
@@ -38,9 +38,9 @@
 .consultationContext > div {
   min-width: 0;
   padding: 10px 12px;
-  border: 1px solid #bfdbfe;
+  border: 1px solid #b5d6cf;
   border-radius: 9px;
-  background: #f8fbff;
+  background: #f6faf9;
 }
 .consultationContext small,
 .consultationContext strong { display: block; }
@@ -274,17 +274,17 @@
 .diagnosticReviewToolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .diagnosticReviewToolbar > div { flex: 1 1 250px; min-width: 0; }
 .diagnosticReviewToolbar button { white-space: normal; }
-.diagnosticReviewTableScroll { max-width: 100%; min-width: 0; overflow: auto; max-height: 460px; margin: 14px 0; border: 1px solid #bfdbfe; border-radius: 8px; }
-.diagnosticReviewTableScroll:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.diagnosticReviewTableScroll { max-width: 100%; min-width: 0; overflow: auto; max-height: 460px; margin: 14px 0; border: 1px solid #b5d6cf; border-radius: 8px; }
+.diagnosticReviewTableScroll:focus-visible { outline: 3px solid #0b5a63; outline-offset: 2px; }
 .diagnosticReviewTable { width: 100%; min-width: 920px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-.diagnosticReviewTable caption { text-align: left; padding: 10px 12px; color: #17365d; font-weight: 650; background: #eff6ff; }
-.diagnosticReviewTable :is(th, td) { padding: 10px 12px; text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; border-bottom: 1px solid #dbeafe; }
+.diagnosticReviewTable caption { text-align: left; padding: 10px 12px; color: #17365d; font-weight: 650; background: #eef6f4; }
+.diagnosticReviewTable :is(th, td) { padding: 10px 12px; text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; border-bottom: 1px solid #d9ece8; }
 .diagnosticReviewTable thead th { position: sticky; top: 0; z-index: 1; background: #1e40af; color: white; font-weight: 650; }
 .diagnosticReviewTable tbody th { font-weight: 400; }
 .diagnosticReviewTable :is(strong, span) { display: block; }
-.diagnosticReviewTable span { margin-top: 4px; color: #526784; font-weight: 400; }
-.diagnosticReviewTable tbody tr:nth-child(even) { background: #f8fbff; }
-.diagnosticReviewTable tbody tr.diagnosticSelectedRow { background: #eff6ff; box-shadow: inset 3px 0 #2563eb; }
+.diagnosticReviewTable span { margin-top: 4px; color: #566d6d; font-weight: 400; }
+.diagnosticReviewTable tbody tr:nth-child(even) { background: #f6faf9; }
+.diagnosticReviewTable tbody tr.diagnosticSelectedRow { background: #eef6f4; box-shadow: inset 3px 0 #0b5a63; }
 .diagnosticPatientColumn { width: 22%; } .diagnosticTestColumn { width: 23%; } .diagnosticStateColumn { width: 21%; } .diagnosticOwnerColumn { width: 21%; } .diagnosticActionColumn { width: 13%; }
 body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-space: nowrap; }
 .diagnosticTableHint { font-size: 12px; color: var(--muted); }
@@ -292,7 +292,7 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .diagnosticReviewGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
 .diagnosticReviewGrid p { margin: 6px 0; }
 .diagnosticReviewGrid strong, .diagnosticReviewGrid span { display: block; white-space: pre-wrap; }
-.diagnosticReviewForm { margin: 14px 0; padding: 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; }
+.diagnosticReviewForm { margin: 14px 0; padding: 12px; background: #eef6f4; border: 1px solid #b5d6cf; border-radius: 8px; }
 .diagnosticReviewForm fieldset { margin: 0 0 12px; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .diagnosticReviewAttestation { display: flex; align-items: flex-start; gap: 8px; }
 .diagnosticReviewAttestation input { width: auto; flex: 0 0 auto; }
@@ -305,20 +305,20 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .investigationReview h3, .investigationReview h4 { margin: 0 0 8px; }
 .investigationMeta { color: var(--muted); font-size: .86rem; }
 .investigationItem { padding: 16px 0; border-top: 1px solid var(--line); }
-.investigationItem summary { color: var(--blue, #1d4ed8); cursor: pointer; padding: 10px 0; font-weight: 650; }
+.investigationItem summary { color: var(--blue, #0b5a63); cursor: pointer; padding: 10px 0; font-weight: 650; }
 .investigationNarrative { white-space: pre-wrap; overflow-wrap: anywhere; }
 .investigationTable { overflow-x: auto; max-width: 100%; }
 .investigationTable table { min-width: 480px; }
 @media (max-width: 640px) { .investigationReviewHeading { flex-direction: column; } .investigationReview { padding: 12px; } }
 
 /* Accessible actions and compact prescription review. */
-.consultationSaveBar { position: sticky; top: 0; z-index: 12; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; background: #fff; border: 1px solid #bfdbfe; border-radius: 9px; box-shadow: 0 2px 7px #17313f14; }
+.consultationSaveBar { position: sticky; top: 0; z-index: 12; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; background: #fff; border: 1px solid #b5d6cf; border-radius: 9px; box-shadow: 0 2px 7px #17313f14; }
 .consultationSaveBar small { color: var(--muted); }
 .prescriptionComposer { min-width: 0; display: grid; gap: 16px; }
 .rxHeading { display: flex; justify-content: space-between; gap: 12px; align-items: start; flex-wrap: wrap; }
 .rxHeading h3,.rxLine h4 { margin: 0 0 8px; }
 .rxHeading p { margin: 0; color: var(--muted); }
-.rxActions { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9px; flex-wrap: wrap; }
+.rxActions { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 12px; background: #eef6f4; border: 1px solid #b5d6cf; border-radius: 9px; flex-wrap: wrap; }
 .rxActions > div,.rxLineActions,.rxEditorActions { display: flex; gap: 8px; flex-wrap: wrap; }
 .rxEditor { min-width: 0; margin: 0; padding: 16px; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; border: 1px solid var(--line); border-radius: 9px; scroll-margin-top: 150px; }
 .rxEditor legend { padding: 0 8px; font-weight: 700; }
@@ -327,7 +327,7 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 .rxEditor .rxCheck { display: flex; align-items: start; gap: 10px; }
 .rxEditor .rxCheck input { flex: 0 0 18px; width: 18px; height: 18px; margin: 3px 0 0; }
 .rxSelected { margin: 0; color: var(--blue); font-weight: 650; }
-.rxEntryGroup { min-width: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; padding: 12px; background: #f8fbff; border: 1px solid #dbeafe; border-radius: 8px; }
+.rxEntryGroup { min-width: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; padding: 12px; background: #f6faf9; border: 1px solid #d9ece8; border-radius: 8px; }
 .rxEntryGroup h4 { grid-column: 1 / -1; margin: 0; color: var(--blue); }
 .rxSupplyGroup { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .rxCourseDetails { min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
@@ -345,7 +345,7 @@ body .diagnosticReviewWorkspace .diagnosticReviewTable button.secondary { white-
 
 .consultForm .consultNavigator { position: static; }
 @media(max-width:1050px) { .consultationSaveBar small { display: none; } }
-.kenyaMedicineReference { padding: 14px; border: 1px solid #bfdbfe; border-radius: 9px; background: #eff6ff; overflow-wrap: anywhere; }
+.kenyaMedicineReference { padding: 14px; border: 1px solid #b5d6cf; border-radius: 9px; background: #eef6f4; overflow-wrap: anywhere; }
 
 .consultForm { --consultation-top: 0px; }
 .consultationSaveBar { top: var(--consultation-top); flex-wrap: nowrap; }

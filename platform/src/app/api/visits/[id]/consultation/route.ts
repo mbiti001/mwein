@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { workflowTransaction } from "@/lib/workflow-transaction";
+import { duplicateChargeMessage } from "@/lib/single-charge";
 import { requirePermission } from "@/lib/auth";
 import { apiError, privateJson } from "@/lib/http";
 import { consultationRevision, consultationConflict, nextEncounterTime } from "@/lib/consultation-revision";
@@ -724,6 +725,8 @@ export async function POST(
       if (target.includes("visitMedicationKey"))
         return NextResponse.json({ error: "This medicine is already prescribed in this visit. Edit the existing prescription instead." }, { status: 409 });
     }
+    const duplicateCharge = duplicateChargeMessage(error);
+    if (duplicateCharge) return privateJson({ error: duplicateCharge }, { status: 409 });
     return apiError(error);
   }
 }
