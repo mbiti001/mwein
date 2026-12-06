@@ -134,7 +134,22 @@ Legend:
 | Least privilege and audited reads | Security | The register needs `clinical.summary.read` (clinician and medical director), so reception gets 403. Every register read is a `SENSITIVE_DATA_ACCESSED` disclosure (`ANC_REGISTER`), and data is withheld if that audit fails. Rows show only name, number, G/P, dates and flags. | route | route tests; native E2E | Done |
 | Configurable ANC contact schedule | Functionality, Clinical safety | Not configured. No schedule is invented; it needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
 | MOH ANC register (MOH 405) and KHIS indicators | Reporting | Not built. Needs verified current forms and approved KHIS mapping (D5). | — | — | Gap |
-| Delivery and PNC linkage; ultrasound re-dating | Functionality | Not built. | — | — | Gap |
+| Delivery and PNC linkage | Functionality | Built in I-9. | — | — | Done (I-9) |
+| Ultrasound re-dating | Functionality | Not built. | — | — | Gap |
+
+### I-9 Delivery record, newborn linkage and postnatal register (MWEIN_HMIS §5–6, Phase 2; BUILD_PLAN §17; branch `claude/delivery-pnc-linkage`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Delivery outcome details | Functionality, Integrity | A delivered pregnancy must have a mode, place, live births and stillbirths, each from a fixed set or range; other outcomes cannot carry them. Validated in the API and by a database CHECK. | migration `20261210090000_delivery_pnc_linkage`, `lib/anc-episodes.ts`, `api/anc/episodes/[id]` | unit; route tests; verify-migrations; native E2E (422 without details) | Done |
+| Separate mother and baby records, linked (§6) | Functionality, Integrity | A baby's own patient record is linked to the delivery and a `MOTHER_OF` relationship is recorded. The database refuses: links before delivery, the mother as her own baby, other facilities, more babies than live births, and changing or deleting a link. Dates of birth must match the delivery date to within one day. | `api/anc/episodes/[id]/newborns`, migration trigger | route tests; verify-migrations; native E2E; Playwright (twins) | Done |
+| Integrated PNC with separate documentation and billing (§6) | Functionality, Billing | Postnatal reviews are linked per person and numbered per person. Each visit keeps its own record and invoice, and no combined charge is created. Child-welfare reviews are not counted. A contact can only belong to the mother or a linked baby (trigger). | `lib/pnc-db.ts`, `api/service-points` | unit; verify-migrations (forged contact refused); native E2E | Done |
+| Dedicated postnatal register (§6) | Functionality | Deliveries (babies to link, contacts, next contact) and all postnatal attendances. The next contact comes only from clinicians' follow-up dates. | `api/pnc/register`, `PncRegister.tsx` | route tests; native E2E; Playwright `pnc-register.spec.ts` (including 390 px) | Done |
+| Least privilege, audit and data minimization | Security | Linking needs `encounter.write` (so reception gets 403). The register needs `clinical.summary.read` and every read is a `SENSITIVE_DATA_ACCESSED` disclosure (`PNC_REGISTER`). Audit events: `NEWBORN_LINKED_TO_DELIVERY` and `PNC_CONTACT_LINKED`. Register rows show only names, numbers, dates and counts. | routes | route tests; native E2E | Done |
+| PNC contact schedule | Functionality, Clinical safety | Not configured and not invented. Needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
+| Delivery for mothers with no ANC record here | Functionality | Not built. Such mothers appear under attendances, using the delivery date recorded at the visit. | — | — | Gap |
+| MOH postnatal register export and KHIS indicators | Reporting | Not built. Needs verified forms and approved mapping (D5). | — | — | Gap |
+| Immunization / CWC (KEPI schedule); labour and delivery documentation | Functionality | Not built. The schedule needs validation before activation. | — | — | Gap |
 
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 

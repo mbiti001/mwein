@@ -22,6 +22,8 @@ for (const migration of migrations) {
 }
 
 const requiredTables = [
+  "PregnancyNewborn",
+  "PncContact",
   "PregnancyEpisode",
   "AncContact",
   "ClinicService",
@@ -582,10 +584,51 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   await refused(`UPDATE "AncContact" SET "visitId" = 'abababab-abab-4bab-8bab-ababababab03'`, "An ANC contact was moved");
   await refused(`DELETE FROM "AncContact"`, "An ANC contact was deleted");
   await db.exec(`UPDATE "PregnancyEpisode" SET "gravida" = 3 WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`);
-  await db.exec(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'DELIVERED', "outcomeDate" = DATE '2027-03-01' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`);
+  await db.exec(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'DELIVERED', "outcomeDate" = DATE '2027-03-01', "deliveryMode" = 'CAESAREAN', "deliveryPlace" = 'OTHER_HEALTH_FACILITY', "liveBirths" = 1, "stillbirths" = 0 WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`);
   await refused(`UPDATE "PregnancyEpisode" SET "outcome" = 'PREGNANCY_LOSS' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A closed pregnancy outcome was edited");
   await refused(`DELETE FROM "PregnancyEpisode" WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A pregnancy episode was deleted");
   await db.exec(episode("abababab-abab-4bab-8bab-ababababab12", "abababab-abab-4bab-8bab-ababababab03"));
   console.log("verified ANC pregnancy episodes: one open per patient, final closure with a known outcome, fixed contacts");
+}
+// Delivery details, newborn links and postnatal contacts stay consistent with the delivery.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
+  const mother = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01";
+  await db.exec(`
+    INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt") VALUES
+      ('${mother}', '${f}', 'PNC-SMOKE-M', 'Synthetic PNC Mother', 'synthetic pnc mother', 'FEMALE', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02', '${f}', 'PNC-SMOKE-B1', 'Synthetic Baby One', 'synthetic baby one', 'MALE', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03', '${f}', 'PNC-SMOKE-B2', 'Synthetic Baby Two', 'synthetic baby two', 'FEMALE', CURRENT_TIMESTAMP);
+    INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "status", "updatedAt") VALUES
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd11', '${f}', '${mother}', 'PNC-SMOKE-ANC', 'ANC', 'OUTPATIENT', 'Synthetic ANC', 'COMPLETED', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd12', '${f}', '${mother}', 'PNC-SMOKE-PNC', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'REGISTERED', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13', '${f}', 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03', 'PNC-SMOKE-B2', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'REGISTERED', CURRENT_TIMESTAMP);
+    INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "estimatedDeliveryDate", "gravida", "para", "updatedAt")
+    VALUES ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd21', '${f}', '${mother}', 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd11', '${u}', DATE '2026-12-01', 1, 0, CURRENT_TIMESTAMP);
+  `);
+  const episode = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd21";
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(label);
+  };
+  const link = baby => `INSERT INTO "PregnancyNewborn" ("id", "episodeId", "newbornPatientId", "linkedById") VALUES (gen_random_uuid(), '${episode}', '${baby}', '${u}')`;
+  await refused(link("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02"), "A baby was linked to a pregnancy that was not delivered");
+  const close = extra => `UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'DELIVERED', "outcomeDate" = DATE '2026-12-01'${extra} WHERE "id" = '${episode}'`;
+  await refused(close(""), "A delivery was closed without its delivery details");
+  await refused(close(`, "deliveryMode" = 'SPONTANEOUS_VAGINAL', "deliveryPlace" = 'THIS_FACILITY', "liveBirths" = 0, "stillbirths" = 0`), "A delivery with no births was accepted");
+  await refused(close(`, "deliveryMode" = 'BREECH', "deliveryPlace" = 'THIS_FACILITY', "liveBirths" = 1, "stillbirths" = 0`), "An unknown delivery mode was accepted");
+  await db.exec(close(`, "deliveryMode" = 'SPONTANEOUS_VAGINAL', "deliveryPlace" = 'THIS_FACILITY', "liveBirths" = 1, "stillbirths" = 0`));
+  await refused(link(mother), "A mother was linked as her own baby");
+  await db.exec(link("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02"));
+  await refused(link("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03"), "More babies than live births were linked");
+  await refused(`DELETE FROM "PregnancyNewborn"`, "A newborn link was deleted");
+  const contact = (visit, patient) => `INSERT INTO "PncContact" ("id", "episodeId", "visitId", "patientId") VALUES (gen_random_uuid(), '${episode}', '${visit}', '${patient}')`;
+  await refused(contact("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13", "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03"), "An unlinked baby's visit became a postnatal contact");
+  await refused(contact("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13", mother), "Another patient's visit became the mother's postnatal contact");
+  await db.exec(contact("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd12", mother));
+  await refused(`DELETE FROM "PncContact"`, "A postnatal contact was deleted");
+  await refused(`UPDATE "PregnancyEpisode" SET "liveBirths" = 3 WHERE "id" = '${episode}'`, "Closed delivery details were edited");
+  console.log("verified delivery details, newborn links within live births, and postnatal contacts of the mother or her linked babies only");
 }
 await db.close();

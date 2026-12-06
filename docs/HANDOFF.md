@@ -4,6 +4,41 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — Delivery record, newborn linkage and postnatal register (branch `claude/delivery-pnc-linkage`)
+
+**What:** the second maternal slice (MWEIN_HMIS §5–6, Phase 2). BUILD_PLAN §17, DHA matrix I-9. Migration `20261210090000_delivery_pnc_linkage` (additive; rollback in `ROLLBACK.md`). PR #45 (ANC) was merged to main first, after green CI.
+- Closing a pregnancy as delivered now records the mode and place of delivery, live births and stillbirths (API and database CHECK).
+- Each baby keeps their own patient record. A clinician links it to the delivery from the new "Postnatal register" screen, which also records the `MOTHER_OF` relationship. The baby's date of birth must match the delivery; no more babies than live births; links are final.
+- Mother, newborn, and mother-and-newborn postnatal reviews on MCH/PNC are linked to the delivery as postnatal contacts, numbered per person. Each visit keeps its own record and bill. The MCH/PNC screen shows a delivery banner and pre-fills the delivery date.
+- Postnatal register: deliveries (babies to link, contacts, next contact) and all postnatal attendances; clinicians and medical director only; reads audited.
+- Not built: the PNC contact schedule (needs verified Kenyan guidance and clinical approval), recording a delivery for a mother with no ANC record here, the MOH postnatal register export / KHIS, immunization/CWC, labour and delivery documentation.
+
+**Tests:**
+- vitest full suite 1652 passed (new: `pnc.test.ts`, `pnc-db.test.ts`, newborn-link and PNC register route tests, delivery-detail cases). Two fixes made afterwards (repeat-link order, per-person next contact) were checked by re-running their own test files, which passed; tsc clean.
+- `verify-migrations.mjs` passed with a new delivery/PNC block, which refuses:
+  - linking before delivery;
+  - closing as delivered without details, with zero births, or with an unknown mode;
+  - the mother linked as her own baby;
+  - more babies than live births;
+  - deleting a link;
+  - a contact for an unlinked baby or on another patient's visit;
+  - deleting a contact;
+  - editing a closed delivery.
+- Native E2E exit 0, with new steps 197–200:
+  - delivery details are kept;
+  - baby linking: reception 403, mismatched date of birth 422, link 201, repeat 200, an extra baby 409, relationship recorded;
+  - mother and baby PNC contacts, with a forged contact refused by the database;
+  - register views; reception 403.
+- Playwright: `pnc-register.spec.ts` 5 of 5 (register, twin linking, attendances at 390 px, PNC banner with pre-fill, ANC delivery form) and `anc-register.spec.ts` 4 of 4.
+- Playwright full suite: 229 passed (rebuilt production app, after a CSS fix that keeps the delivery fields inside the narrow register column).
+
+**Next:**
+- The ANC and PNC contact schedules, once the owner supplies clinically approved schedules.
+- Recording a delivery for a mother first seen at PNC.
+- MOH 405 and postnatal register exports, after the forms and KHIS mapping are verified.
+
+---
+
 ## 2026-12-06 — Claude — ANC pregnancy episodes and register (branch `claude/anc-pregnancy-episode`)
 
 **What:** the first ANC slice (MWEIN_HMIS §5, Phase 2). BUILD_PLAN §16, DHA matrix I-8. Migration `20261209090000_anc_pregnancy_episodes` (additive; rollback in `ROLLBACK.md`). PR #44 (Family Planning) was merged to main first, after green CI.

@@ -11,3 +11,13 @@
 .ancFlag.danger { background: #fee2e2; color: #991b1b; }
 .ancFlag.warning { background: #fef3c7; color: #92400e; }
 .ancOutcomeForm textarea { width: 100%; min-height: 64px; }
+.ancDeliveryFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); min-width: 0; gap: 8px 12px; margin: 0; padding: 10px 12px; border: 1px solid #bfdbfe; border-radius: 8px; }
+.ancDeliveryFields legend { padding: 0 4px; font-weight: 700; }
+.ancDeliveryFields small { grid-column: 1 / -1; color: var(--muted); }
+.ancDeliveryFields select, .ancDeliveryFields input { width: 100%; min-width: 0; }
+.pncBanner { border-color: #fbcfe8; background: #fdf2f8; }
+.pncLinkForm { display: grid; gap: 8px; margin-top: 8px; }
+.pncLinkResults { display: grid; gap: 4px; }
+.pncLinkResults button { justify-content: flex-start; text-align: left; }
+.pncSummaryNote { display: grid; align-content: start; gap: 4px; padding: 12px 14px; border: 1px dashed #cbd5e1; border-radius: 10px; color: var(--muted); }
+.pncSummaryNote strong { font-size: 20px; color: var(--ink); }

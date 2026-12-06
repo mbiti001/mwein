@@ -76,9 +76,11 @@ export async function verifyAncEpisodes({ pg, requestWithCookie, authenticate, f
   const close = body => requestWithCookie(`/api/anc/episodes/${episode.id}`, clinician.cookie, { method: "POST", body: JSON.stringify(body) });
   const unexplained = await close({ outcome: "ENTERED_IN_ERROR" });
   assert(unexplained.response.status === 422, `A pregnancy was closed as an error without explanation: ${unexplained.response.status}`);
-  const delivered = await close({ outcome: "DELIVERED", outcomeDate: isoDay(0) });
+  const undetailed = await close({ outcome: "DELIVERED", outcomeDate: isoDay(0) });
+  assert(undetailed.response.status === 422, `A delivery was recorded without mode, place and births: ${undetailed.response.status}`);
+  const delivered = await close({ outcome: "DELIVERED", outcomeDate: isoDay(0), delivery: { mode: "SPONTANEOUS_VAGINAL", place: "OTHER_HEALTH_FACILITY", liveBirths: 1, stillbirths: 0 } });
   assert(delivered.response.status === 200, `Pregnancy could not be closed: ${delivered.response.status} ${JSON.stringify(delivered.body)}`);
-  const again = await close({ outcome: "PREGNANCY_LOSS", outcomeDate: isoDay(0) });
+  const again = await close({ outcome: "TRANSFERRED_OUT", outcomeDate: isoDay(0) });
   assert(again.response.status === 409, `A closed pregnancy was closed again: ${again.response.status}`);
   let edited = false;
   try { await pg.query(`UPDATE "PregnancyEpisode" SET outcome = 'PREGNANCY_LOSS' WHERE id = $1`, [episode.id]); edited = true; } catch { /* refused by the database */ }

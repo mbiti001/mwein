@@ -22,11 +22,11 @@ beforeEach(() => {
 
 describe("closing a pregnancy with its outcome", () => {
   it("needs encounter.write, closes only an active facility episode and audits the outcome", async () => {
-    const response = await close({ outcome: "DELIVERED", outcomeDate: "2026-12-01" });
+    const response = await close({ outcome: "DELIVERED", outcomeDate: "2026-12-01", delivery: { mode: "SPONTANEOUS_VAGINAL", place: "THIS_FACILITY", liveBirths: 2, stillbirths: 0 } });
     expect(response.status).toBe(200);
     expect(mocks.permission).toHaveBeenCalledWith("encounter.write");
     expect(mocks.find).toHaveBeenCalledWith(expect.objectContaining({ where: { id, facilityId: "facility-a" } }));
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id, status: "ACTIVE" }, data: expect.objectContaining({ status: "CLOSED", closedById: "clinician", outcome: "DELIVERED", outcomeDate: new Date("2026-12-01") }) }));
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id, status: "ACTIVE" }, data: expect.objectContaining({ status: "CLOSED", closedById: "clinician", outcome: "DELIVERED", outcomeDate: new Date("2026-12-01"), deliveryMode: "SPONTANEOUS_VAGINAL", deliveryPlace: "THIS_FACILITY", liveBirths: 2, stillbirths: 0 }) }));
     expect(mocks.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "ANC_PREGNANCY_CLOSED", entityId: id, facilityId: "facility-a", reason: "DELIVERED" }));
   });
   it("does not write the free-text note into the audit trail", async () => {
@@ -51,7 +51,7 @@ describe("closing a pregnancy with its outcome", () => {
   });
   it.each([401, 403])("stops before any read when access is denied (%s)", async status => {
     mocks.permission.mockRejectedValue(Object.assign(new Error("Denied"), { status }));
-    expect((await close({ outcome: "DELIVERED", outcomeDate: "2026-12-01" })).status).toBe(status);
+    expect((await close({ outcome: "DELIVERED", outcomeDate: "2026-12-01", delivery: { mode: "SPONTANEOUS_VAGINAL", place: "THIS_FACILITY", liveBirths: 1, stillbirths: 0 } })).status).toBe(status);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 });

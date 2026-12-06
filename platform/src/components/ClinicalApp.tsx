@@ -46,6 +46,7 @@ const AppointmentWorkstation = dynamic(() => import("@/components/AppointmentWor
 const AdminCenter = dynamic(() => import("@/components/AdminCenter"), { loading: workspaceLoading });
 const ServicePointsWorkstation = dynamic(() => import("@/components/ServicePointsWorkstation"), { loading: workspaceLoading });
 const QueueOperationsPanel = dynamic(() => import("@/components/QueueOperationsPanel"), { loading: workspaceLoading });
+const PncRegister = dynamic(() => import("@/components/PncRegister"), { loading: workspaceLoading });
 const AncRegister = dynamic(() => import("@/components/AncRegister"), { loading: workspaceLoading });
 const FollowUpWorkstation = dynamic(() => import("@/components/FollowUpWorkstation"), { loading: workspaceLoading });
 const DiagnosticReviewWorkstation = dynamic(() => import("@/components/DiagnosticReviewWorkstation"), { loading: workspaceLoading });
@@ -162,6 +163,7 @@ type Screen =
   | "triage"
   | "servicePoints"
   | "ancRegister"
+  | "pncRegister"
   | "consultation"
   | "diagnostics"
   | "diagnosticReviews"
@@ -271,6 +273,7 @@ export default function ClinicalApp() {
       triage: "Triage",
       servicePoints: "Service points",
       ancRegister: "ANC register",
+      pncRegister: "Postnatal register",
       consultation: "Consultation",
       diagnostics: "Laboratory",
       diagnosticReviews: "Diagnostic review work",
@@ -599,6 +602,7 @@ export default function ClinicalApp() {
           onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }}
         />}
         {screen === "ancRegister" && <AncRegister permissions={user.permissions} onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
+        {screen === "pncRegister" && <PncRegister permissions={user.permissions} onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
         {screen === "surveillance" && <SurveillanceWorkstation permissions={user.permissions} />}
         {screen === "reports" && <ReportingWorkstation permissions={user.permissions} />}
         {screen === "security" && <MfaWorkstation enrolled={user.mfaEnrolled} required={false} onCompleted={async () => {

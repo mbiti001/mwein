@@ -377,6 +377,7 @@ model User {
   pregnancyEpisodesClosed       PregnancyEpisode[]              @relation("PregnancyEpisodeClosedBy")
 
   @@unique([facilityId, email])
+  pregnancyNewbornsLinked PregnancyNewborn[] @relation("PregnancyNewbornLinkedBy")
 }
 
 model Role {
@@ -493,6 +494,8 @@ model Patient {
   relationshipsTo           PatientRelationship[]           @relation("PatientRelationshipTarget")
   problems                  PatientProblem[]
   pregnancyEpisodes         PregnancyEpisode[]
+  birthRecord               PregnancyNewborn?               @relation("PregnancyNewbornPatient")
+  pncContacts               PncContact[]
   rightsRequests            PatientRightsRequest[]
   exchangeSubmissions       ExchangeSubmission[]
   identityReconciliations   PatientIdentityReconciliation[] @relation("IdentityReconciliationPatient")
@@ -681,6 +684,7 @@ model Visit {
   aiGenerations         AiGeneration[]
   ancAdmissionEvidence  AncAdmissionEvidence?
   ancContact            AncContact?
+  pncContact            PncContact?
   openedPregnancy       PregnancyEpisode?      @relation("PregnancyEpisodeOpenedVisit")
   cancellation          VisitCancellation?
   dispositionRecord     VisitDisposition?
@@ -2321,12 +2325,19 @@ model PregnancyEpisode {
   outcome               String?
   outcomeDate           DateTime?    @db.Date
   outcomeNote           String?
+  /// Delivery details, required when the outcome is DELIVERED and absent otherwise.
+  deliveryMode          String?
+  deliveryPlace         String?
+  liveBirths            Int?
+  stillbirths           Int?
   facility              Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
   patient               Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
   openedVisit           Visit        @relation("PregnancyEpisodeOpenedVisit", fields: [openedVisitId], references: [id], onDelete: Restrict)
   openedBy              User         @relation("PregnancyEpisodeOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
   closedBy              User?        @relation("PregnancyEpisodeClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
   contacts              AncContact[]
+  newborns              PregnancyNewborn[]
+  pncContacts           PncContact[]
   updatedAt             DateTime     @updatedAt
 
   @@index([facilityId, status, estimatedDeliveryDate])
@@ -2342,6 +2353,35 @@ model AncContact {
   createdAt DateTime         @default(now())
   episode   PregnancyEpisode @relation(fields: [episodeId], references: [id], onDelete: Restrict)
   visit     Visit            @relation(fields: [visitId], references: [id], onDelete: Restrict)
+
+  @@index([episodeId])
+}
+
+/// A live-born baby's own patient record linked to the delivery that produced it. At most
+/// one delivery per baby; the number of links never exceeds the delivery's live births.
+model PregnancyNewborn {
+  id               String           @id @default(uuid()) @db.Uuid
+  episodeId        String           @db.Uuid
+  newbornPatientId String           @unique @db.Uuid
+  linkedById       String           @db.Uuid
+  createdAt        DateTime         @default(now())
+  episode          PregnancyEpisode @relation(fields: [episodeId], references: [id], onDelete: Restrict)
+  newborn          Patient          @relation("PregnancyNewbornPatient", fields: [newbornPatientId], references: [id], onDelete: Restrict)
+  linkedBy         User             @relation("PregnancyNewbornLinkedBy", fields: [linkedById], references: [id], onDelete: Restrict)
+
+  @@index([episodeId])
+}
+
+/// A postnatal (MCH / PNC) visit of the mother or of a linked baby, tied to the delivery.
+model PncContact {
+  id        String           @id @default(uuid()) @db.Uuid
+  episodeId String           @db.Uuid
+  visitId   String           @unique @db.Uuid
+  patientId String           @db.Uuid
+  createdAt DateTime         @default(now())
+  episode   PregnancyEpisode @relation(fields: [episodeId], references: [id], onDelete: Restrict)
+  visit     Visit            @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient   Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
 
   @@index([episodeId])
 }

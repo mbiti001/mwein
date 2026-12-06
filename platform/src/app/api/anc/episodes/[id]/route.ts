@@ -35,6 +35,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         data: {
           status: "CLOSED", closedAt: new Date(), closedById: user.id, outcome: input.outcome,
           outcomeDate: input.outcomeDate ? new Date(input.outcomeDate) : null, outcomeNote: input.note || null,
+          ...(input.delivery ? { deliveryMode: input.delivery.mode, deliveryPlace: input.delivery.place, liveBirths: input.delivery.liveBirths, stillbirths: input.delivery.stillbirths } : {}),
         },
         select: { id: true, status: true, outcome: true, outcomeDate: true, closedAt: true },
       });

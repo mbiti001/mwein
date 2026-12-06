@@ -8,7 +8,7 @@ import { activeServiceTasks, type FlowVisit, type ServicePointCode } from "./ser
 export type ModuleScreen =
   | "dashboard" | "today" | "registration" | "visit" | "appointments" | "followUps"
   | "triage" | "consultation" | "diagnosticReviews" | "summaries"
-  | "servicePoints" | "ancRegister" | "forms" | "diagnostics" | "imaging" | "pharmacy" | "billing"
+  | "servicePoints" | "ancRegister" | "pncRegister" | "forms" | "diagnostics" | "imaging" | "pharmacy" | "billing"
   | "reports" | "surveillance" | "admin";
 
 /** A screen is shown when the user holds any one of the listed permissions. */
@@ -46,6 +46,7 @@ export const departmentModules: readonly DepartmentModule[] = [
   { key: "clinics", label: "Specialty clinics", entries: [
     { screen: "servicePoints", label: "Specialty service points", anyOf: ["encounter.write"] },
     { screen: "ancRegister", label: "ANC register", anyOf: ["clinical.summary.read"] },
+    { screen: "pncRegister", label: "Postnatal register", anyOf: ["clinical.summary.read"] },
     { screen: "forms", label: "Clinic forms", anyOf: [FORMS_PERMISSION] },
   ] },
   { key: "laboratory", label: "Laboratory", queue: "LABORATORY", entries: [
