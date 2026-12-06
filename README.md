@@ -12,6 +12,10 @@ For Vercel, set the project **Root Directory to `platform`** and use `npm run ve
 
 The GitHub check **Platform verification** covers the supported application. Repository administrators must make that check required in branch protection/rulesets before treating it as a merge gate.
 
+## Public website
+
+The public patient website (PHP and SQLite, hosted on cPanel) lives in [`website/`](website/README.md) (formerly `website-rewrite/`). Only the contents of `website/site/` are published; see the website README for build, test and deployment steps. The GitHub check **Website verification** covers it.
+
 ## Facility branding
 
 The existing `platform/src/app/icon.png` is the canonical Mwein “M + QRS wave” mark. The same mark is used by the application shell, receipts, invoices, visit summaries, referral letters, laboratory reports and imaging reports; do not replace it with a medical cross or a separate facility logo. Source letterheads, QA exports, regulatory documents and reusable signing assets remain under the ignored `facility-branding/` directory. Never commit or serve the facility's digital stamp; electronically generated records must show their workflow status and named authorisation evidence instead of applying a reusable image signature.
