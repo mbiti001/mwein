@@ -14,6 +14,8 @@ import {
 } from "@/lib/care-service-points";
 import { validateCareAssessment } from "@/lib/care-assessment-validation";
 import { ApiRequestError, jsonRequest } from "@/lib/client-http";
+import { AncEpisodeBanner } from "@/components/AncEpisodeBanner";
+import type { AncEpisodeSummary } from "@/lib/anc-episodes";
 import { applyLnmpDating, dateInTimeZone, gestationalAgeLabel, pregnancyDatingFromLnmp } from "@/lib/pregnancy-dating";
 import { FacilityLetterhead } from "@/components/FacilityBrand";
 
@@ -322,6 +324,7 @@ function AssessmentWorkspace({
   const [record, setRecord] = useState<ServiceRecord | null>(null);
   const [addenda, setAddenda] = useState<NarrativeHistory | null>(null);
   const [relationships, setRelationships] = useState<Relationship[]>([]);
+  const [ancEpisode, setAncEpisode] = useState<AncEpisodeSummary | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -351,11 +354,12 @@ function AssessmentWorkspace({
     setAddenda(null);
     setError("");
     try {
-      const response = await api<{ record: ServiceRecord | null; addenda?: NarrativeHistory; assessmentRevision: string | null; relationships: Relationship[]; encounterStatus: string | null; readOnly: boolean; visitStatus: string }>(`/api/service-points?visitId=${visit.id}`, { signal: controller.signal });
+      const response = await api<{ record: ServiceRecord | null; addenda?: NarrativeHistory; assessmentRevision: string | null; relationships: Relationship[]; encounterStatus: string | null; readOnly: boolean; visitStatus: string; ancEpisode?: AncEpisodeSummary | null }>(`/api/service-points?visitId=${visit.id}`, { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (response.assessmentRevision !== null && !/^[a-f0-9]{64}$/.test(response.assessmentRevision || "")) throw new Error("The assessment revision is unavailable. Reload before editing.");
       setLatestRevision(response.assessmentRevision);
       setRecord(response.record);
+      if (response.ancEpisode !== undefined) setAncEpisode(response.ancEpisode);
       setAddenda(response.addenda || null);
       setEncounterStatus(response.encounterStatus);
       setReadOnly(response.readOnly !== false || ["SIGNED", "CORRECTED"].includes(response.encounterStatus || ""));
@@ -372,6 +376,7 @@ function AssessmentWorkspace({
       if (reviewing) setReviewLoaded(true);
       draftLoaded.current = true;
       setRelationships(response.relationships);
+      setAncEpisode(response.ancEpisode ?? null);
       setLoaded(true);
     } catch (reason) { if (!controller.signal.aborted) setError((reason as Error).message); }
     finally { if (!controller.signal.aborted) setBusy(false); }
@@ -405,7 +410,7 @@ function AssessmentWorkspace({
     }
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await api<{ record: ServiceRecord; assessmentRevision: string; warnings?: string[] }>("/api/service-points", {
+      const response = await api<{ record: ServiceRecord; assessmentRevision: string; warnings?: string[]; ancEpisode?: AncEpisodeSummary | null }>("/api/service-points", {
         method: "POST",
         body: JSON.stringify({
           action: "SAVE_ASSESSMENT",
@@ -422,6 +427,7 @@ function AssessmentWorkspace({
       setLatestRevision(response.assessmentRevision);
       setEncounterStatus("DRAFT");
       setRecord(response.record);
+      if (response.ancEpisode !== undefined) setAncEpisode(response.ancEpisode);
       setSaved(true);
       setNotice(`${profile.label} assessment saved in this patient's encounter.${response.warnings?.length ? " Clinical-range alerts remain visible for review." : ""}`);
       try { await onSaved(); }
@@ -451,6 +457,7 @@ function AssessmentWorkspace({
         <strong>Pregnancy confirmed</strong>
         <span>{visit.ancAdmissionEvidence.method.replaceAll("_", " ").toLowerCase()} · tested {new Date(visit.ancAdmissionEvidence.testedAt).toLocaleDateString()} · reference {visit.ancAdmissionEvidence.evidenceReference}.{visit.ancAdmissionEvidence.safeguardingReviewRequired ? " Provide a private, non-judgemental safeguarding assessment now; do not delay ANC." : " Continue WHO-aligned ANC assessment."}</span>
       </section>}
+      {profile.code === "ANC" && loaded && <AncEpisodeBanner episode={ancEpisode} />}
       {profile.code === "MCH_PNC" && loaded && !readOnly && <PatientLinkPanel visit={visit} relationships={relationships} onLinked={() => load(true)} />}
       <form className="serviceAssessment" onSubmit={submit}>
         {error && <div className="alert">{error}</div>}

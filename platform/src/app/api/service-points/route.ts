@@ -20,6 +20,7 @@ import { assessmentRevision, assessmentConflict } from "@/lib/assessment-revisio
 import { nextEncounterTime } from "@/lib/consultation-revision";
 import { assessmentAuditFingerprint } from "@/lib/assessment-audit";
 import { captureAssessmentRevision, retainedAssessmentVersion } from "@/lib/assessment-history-capture";
+import { ancEpisodeForVisit, linkAncAssessment } from "@/lib/anc-episodes-db";
 
 const serviceCode = z.enum([
   "ANC",
@@ -98,9 +99,13 @@ export async function GET(request: Request) {
         select: { id: true, encounterId: true, text: true, reason: true, createdAt: true, author: { select: { displayName: true } } },
       });
       const addenda = { items: narrativeRows.slice(0, 20), hasMore: narrativeRows.length > 20, limit: 20 };
-      await recordDisclosure(user, "SERVICE_POINTS", [visit.id, ...relationships.map(item => item.id), ...addenda.items.map(item => item.id)]);
+      const ancEpisode = careServiceForClinic(visit.clinic)?.code === "ANC"
+        ? await ancEpisodeForVisit(db, user.facilityId, visit.id, visit.patientId, dateInTimeZone(new Date(), user.facility.timezone))
+        : null;
+      await recordDisclosure(user, "SERVICE_POINTS", [visit.id, ...relationships.map(item => item.id), ...addenda.items.map(item => item.id), ...(ancEpisode ? [ancEpisode.id] : [])]);
       return privateJson({
         addenda,
+        ancEpisode,
         record: visit.encounters[0]?.servicePointRecord || null,
         assessmentRevision: assessmentRevision(visit.id, visit.encounters[0], visit.encounters[0]?.servicePointRecord),
         encounterStatus: visit.encounters[0]?.status || null,
@@ -325,6 +330,15 @@ export async function POST(request: Request) {
         },
       });
       const capturedRevision = await captureAssessmentRevision(tx, captureContext, previousVersion, record);
+      const today = dateInTimeZone(new Date(), user.facility.timezone);
+      if (profile.code === "ANC") {
+        const link = await linkAncAssessment(tx, { facilityId: user.facilityId, visitId: visit.id, patientId: visit.patientId, userId: user.id, today, data: assessmentData });
+        if (link.registered)
+          await appendAudit(tx, {
+            userId: user.id, action: "ANC_PREGNANCY_REGISTERED", facilityId: user.facilityId, sessionId: user.sessionId,
+            entityType: "PregnancyEpisode", entityId: link.episodeId, reason: "First ANC assessment for this pregnancy",
+          });
+      }
       if (visit.status === "AWAITING_CLINICIAN") {
         await tx.queueEntry.updateMany({
           where: { visitId: visit.id, servicePoint: "CONSULTATION", status: { in: ["WAITING", "CALLED"] } },
@@ -342,7 +356,8 @@ export async function POST(request: Request) {
         beforeHash,
         afterHash: assessmentAuditFingerprint(user.facilityId, visit.id, record),
       });
-      return { record, capturedRevision, assessmentRevision: assessmentRevision(visit.id, encounter, record), warnings: validation.warnings.map((issue) => issue.message) };
+      const ancEpisode = profile.code === "ANC" ? await ancEpisodeForVisit(tx, user.facilityId, visit.id, visit.patientId, today) : null;
+      return { record, capturedRevision, ancEpisode, assessmentRevision: assessmentRevision(visit.id, encounter, record), warnings: validation.warnings.map((issue) => issue.message) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return privateJson(result);
   } catch (error) {

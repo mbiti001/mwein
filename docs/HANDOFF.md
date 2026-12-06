@@ -4,6 +4,37 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-06 — Claude — ANC pregnancy episodes and register (branch `claude/anc-pregnancy-episode`)
+
+**What:** the first ANC slice (MWEIN_HMIS §5, Phase 2). BUILD_PLAN §16, DHA matrix I-8. Migration `20261209090000_anc_pregnancy_episodes` (additive; rollback in `ROLLBACK.md`). PR #44 (Family Planning) was merged to main first, after green CI.
+- Pregnancy episodes: the first ANC assessment registers the pregnancy and every later ANC visit becomes a numbered contact. One open pregnancy per patient. A closed pregnancy is final in the database.
+- The ANC assessment shows a pregnancy banner: contact number, EDD, gestation today and G/P.
+- New "ANC register" screen (Specialty clinics; clinicians and medical director) with views for open, high-risk, missed-next-contact, past-EDD and closed pregnancies, plus outcome recording.
+- Not built: the ANC contact schedule (needs verified Kenyan guidance and clinical approval), MOH 405 register export, delivery/PNC linkage, ultrasound re-dating.
+
+**Tests:**
+- vitest 1631 passed (38 new); tsc clean.
+- `verify-migrations.mjs` passed with a new ANC block, which refuses:
+  - a second open pregnancy;
+  - para ≥ gravida;
+  - closing without an outcome;
+  - an unknown outcome;
+  - moving a pregnancy to another patient;
+  - editing or deleting a closed pregnancy;
+  - moving or deleting a contact.
+- Native E2E exit 0, with new steps 192–196:
+  - registration once, updated from the opening visit;
+  - contact 2 leaves the registration unchanged;
+  - high-risk and missed-contact views; reception gets 403; register reads are audited;
+  - final closure; the database refuses an outcome edit;
+  - an overdue pregnancy's outcome is required before a new registration.
+- Playwright: `anc-register.spec.ts` 4 of 4, including 390 px.
+- Playwright full suite: 223 passed and 1 failed. The failure was `authenticated-workflows.spec.ts` "blocks senseless ANC counts": its `/^ANC/` button selector now also matched the new "ANC register" menu entry. The selector was scoped to the service-point cards. After that, `anc-register.spec.ts` and `authenticated-workflows.spec.ts` were re-run and all passed; the full suite was not re-run after this spec-only change.
+
+**Next:**
+- The ANC contact schedule, as an admin-configured table that stays inactive until clinically approved, once the owner supplies the approved schedule.
+- Then delivery and PNC linkage.
+
 ## 2026-12-06 — Claude — Family Planning consultation exception (branch `claude/fp-consultation`)
 
 **What:** the owner's Family Planning charging rule (UX/UI brief). BUILD_PLAN §15, DHA matrix I-7. Migration `20261208090000_fp_consultation_rule` (additive; rollback in `ROLLBACK.md`).

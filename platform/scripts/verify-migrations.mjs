@@ -22,6 +22,8 @@ for (const migration of migrations) {
 }
 
 const requiredTables = [
+  "PregnancyEpisode",
+  "AncContact",
   "ClinicService",
   "InvoiceDiscount",
   "ServicePointRevision",
@@ -552,5 +554,38 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   if (byCode["FP-IUCD-REMOVAL"].price !== "500.00" || byCode["FP-IMPLANT-REMOVAL"].price !== "500.00" || byCode["CONSULT-FAMILY PLANNING"].price !== "500.00")
     throw new Error("Family Planning prices differ from the owner's tariff");
   console.log("verified Family Planning consultation rule, opening only with a usable tariff, and once-only owner tariff");
+}
+// ANC pregnancy episodes: one open pregnancy per patient, closure is final, contacts are fixed.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
+  await db.exec(`
+    INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt")
+    VALUES ('abababab-abab-4bab-8bab-ababababab01', '${f}', 'ANC-SMOKE', 'Synthetic Mother', 'synthetic mother', 'FEMALE', CURRENT_TIMESTAMP);
+    INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "status", "updatedAt") VALUES
+      ('abababab-abab-4bab-8bab-ababababab02', '${f}', 'abababab-abab-4bab-8bab-ababababab01', 'ANC-SMOKE-1', 'ANC', 'OUTPATIENT', 'Synthetic ANC', 'COMPLETED', CURRENT_TIMESTAMP),
+      ('abababab-abab-4bab-8bab-ababababab03', '${f}', 'abababab-abab-4bab-8bab-ababababab01', 'ANC-SMOKE-2', 'ANC', 'OUTPATIENT', 'Synthetic ANC', 'REGISTERED', CURRENT_TIMESTAMP);
+  `);
+  const episode = (id, visit) => `INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "estimatedDeliveryDate", "gravida", "para", "updatedAt")
+    VALUES ('${id}', '${f}', 'abababab-abab-4bab-8bab-ababababab01', '${visit}', '${u}', DATE '2027-03-08', 2, 1, CURRENT_TIMESTAMP)`;
+  await db.exec(episode("abababab-abab-4bab-8bab-ababababab11", "abababab-abab-4bab-8bab-ababababab02"));
+  await db.exec(`INSERT INTO "AncContact" ("id", "episodeId", "visitId") VALUES ('abababab-abab-4bab-8bab-ababababab21', 'abababab-abab-4bab-8bab-ababababab11', 'abababab-abab-4bab-8bab-ababababab02')`);
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(label);
+  };
+  await refused(episode("abababab-abab-4bab-8bab-ababababab12", "abababab-abab-4bab-8bab-ababababab03"), "A second open pregnancy was accepted for one patient");
+  await refused(`UPDATE "PregnancyEpisode" SET "para" = 2 WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "Parity equal to gravida was accepted");
+  await refused(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A pregnancy closed without outcome or closer");
+  await refused(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'MISCARRIAGE' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "An unknown pregnancy outcome was accepted");
+  await refused(`UPDATE "PregnancyEpisode" SET "patientId" = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A pregnancy moved to another patient");
+  await refused(`UPDATE "AncContact" SET "visitId" = 'abababab-abab-4bab-8bab-ababababab03'`, "An ANC contact was moved");
+  await refused(`DELETE FROM "AncContact"`, "An ANC contact was deleted");
+  await db.exec(`UPDATE "PregnancyEpisode" SET "gravida" = 3 WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`);
+  await db.exec(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'DELIVERED', "outcomeDate" = DATE '2027-03-01' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`);
+  await refused(`UPDATE "PregnancyEpisode" SET "outcome" = 'PREGNANCY_LOSS' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A closed pregnancy outcome was edited");
+  await refused(`DELETE FROM "PregnancyEpisode" WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A pregnancy episode was deleted");
+  await db.exec(episode("abababab-abab-4bab-8bab-ababababab12", "abababab-abab-4bab-8bab-ababababab03"));
+  console.log("verified ANC pregnancy episodes: one open per patient, final closure with a known outcome, fixed contacts");
 }
 await db.close();

@@ -389,3 +389,24 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 - Clinicians see a "Consultation fee" panel on the Procedures step of FP visits. Clinical users see only the consultation fee line of the invoice.
 - Not built: FP clinical content (method choice, follow-up schedules, MOH FP register). Those need verified MOH guidance and clinical approval.
 
+
+## 16. Implemented: ANC pregnancy episodes and register (Phase 2, first slice)
+
+- `PregnancyEpisode` and `AncContact` (migration `20261209090000_anc_pregnancy_episodes`, rollback in its `ROLLBACK.md`). One open pregnancy per patient (partial unique index). A closed episode cannot be changed or deleted, and contacts cannot be moved or deleted (database triggers).
+- The first ANC assessment saved for a patient with no open pregnancy registers it from that assessment: LNMP, EDD, dating method, gravida and parity. Audit event `ANC_PREGNANCY_REGISTERED`. Re-saving the opening visit's assessment updates the registration; later visits never change it. Each later ANC visit is linked as a contact. Contact numbers come from arrival order, and cancelled visits are left out.
+- If the open pregnancy is past its EDD and a different pregnancy is being assessed, the save is refused with a request to record the outcome first.
+- The ANC assessment screen shows a banner with the pregnancy, the contact number, the EDD, gestation today and G/P.
+- `GET /api/anc/register` (needs `clinical.summary.read`, and the read is audited) is the ANC register and pregnancy dashboard. Views:
+  - open pregnancies;
+  - high risk: the latest assessed contact was graded HIGH or EMERGENCY by the clinician;
+  - missed next contact: the latest contact's follow-up date has passed;
+  - past EDD, outcome needed;
+  - closed in the last 12 months.
+- `POST /api/anc/episodes/[id]` (needs `encounter.write`) closes a pregnancy with an outcome: delivered, pregnancy loss, transferred out, lost to follow-up, or opened in error. Delivered, loss and transfer need a date; lost-to-follow-up and opened-in-error need a note. Audit event `ANC_PREGNANCY_CLOSED`; the note is not written to the audit trail.
+- **Not built, and why:**
+  - **The ANC contact schedule** stays unconfigured. It needs the current Kenyan schedule verified and clinically approved (§12, §20). Until then, next-contact dates are the clinician's own follow-up dates.
+  - **Appointment reminders** for ANC: the existing appointment module and consent-gated reminders apply.
+  - **Ultrasound re-dating** with the original estimate retained.
+  - **Linkage to delivery and PNC records** through `PatientRelationship`.
+  - **The MOH ANC register export (MOH 405)** needs verified forms and KHIS mapping.
+  - **Investigation and preventive-care tracking** beyond the existing assessment text fields.

@@ -144,7 +144,7 @@ test("shows WHO-aligned ANC confirmation and adolescent safeguarding controls", 
 test("blocks senseless ANC counts and alerts on abnormal clinical ranges", async ({ page }) => {
   await login(page, "clinician@example.test");
   await page.getByRole("button", { name: "Service points", exact: true }).click();
-  await page.getByRole("button", { name: /^ANC/ }).click();
+  await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /ANC/ }).first().click();
   await page.getByLabel("Find patient in this queue").fill("Safiya");
   await page.getByRole("button", { name: /Safiya ANC Safety/ }).click();
 

@@ -1165,6 +1165,8 @@ try {
   await verifyConsultationChargeReplay({ pg, requestWithCookie, sessionCookie, authenticate, facility, assert, steps });
   const { verifyFamilyPlanningConsultation } = await import("./e2e-fp-consultation.mjs");
   await verifyFamilyPlanningConsultation({ pg, requestWithCookie, sessionCookie, authenticate, facility, assert, steps });
+  const { verifyAncEpisodes } = await import("./e2e-anc-episodes.mjs");
+  await verifyAncEpisodes({ pg, requestWithCookie, authenticate, facility, assert, steps });
   const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
   await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");
