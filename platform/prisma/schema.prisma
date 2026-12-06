@@ -286,6 +286,9 @@ model User {
   surveillanceEntries           SurveillanceEntry[]
   preparedLocalReports          LocalReportRevision[]           @relation("LocalReportPreparedBy")
   reviewedLocalReports          LocalReportRevision[]           @relation("LocalReportReviewedBy")
+  allergiesRecorded       Allergy[] @relation("AllergyRecordedBy")
+  allergiesEnded          Allergy[] @relation("AllergyEndedBy")
+  allergyStatusReviews    Patient[] @relation("PatientAllergyStatusReviewedBy")
   id                            String                          @id @default(uuid()) @db.Uuid
   facilityId                    String                          @db.Uuid
   email                         String
@@ -477,6 +480,11 @@ model Patient {
   createdAt               DateTime                        @default(now())
   updatedAt               DateTime                        @updatedAt
   dataSubjectRequests     DataSubjectRequest[]
+  /// NOT_RECORDED | NO_KNOWN_ALLERGIES (explicit, attributed assertion) | ALLERGIES_RECORDED
+  allergyStatus            String    @default("NOT_RECORDED")
+  allergyStatusReviewedAt  DateTime?
+  allergyStatusReviewedById String?  @db.Uuid
+  allergyStatusReviewedBy  User?     @relation("PatientAllergyStatusReviewedBy", fields: [allergyStatusReviewedById], references: [id])
 
   @@unique([facilityId, patientNumber])
   @@index([facilityId, normalizedName])
@@ -595,13 +603,29 @@ model DataSubjectRequest {
 }
 
 model Allergy {
-  id        String  @id @default(uuid()) @db.Uuid
-  patientId String  @db.Uuid
-  substance String
-  reaction  String?
-  severity  String?
-  active    Boolean @default(true)
-  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  id           String    @id @default(uuid()) @db.Uuid
+  patientId    String    @db.Uuid
+  substance    String
+  reaction     String?
+  severity     String?
+  active       Boolean   @default(true)
+  /// DRUG | FOOD | ENVIRONMENTAL | OTHER | UNSPECIFIED (legacy rows)
+  category     String    @default("UNSPECIFIED")
+  /// UNCONFIRMED (patient or relative report) | CONFIRMED (clinically confirmed)
+  verification String    @default("UNCONFIRMED")
+  recordedById String?   @db.Uuid
+  recordedAt   DateTime? @default(now())
+  /// Allergies are never edited: a correction ends the record and records a new one.
+  endedById    String?   @db.Uuid
+  endedAt      DateTime?
+  /// ENTERED_IN_ERROR | RESOLVED | REFUTED
+  endReason    String?
+  endNote      String?
+  patient      Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  recordedBy   User?     @relation("AllergyRecordedBy", fields: [recordedById], references: [id])
+  endedBy      User?     @relation("AllergyEndedBy", fields: [endedById], references: [id])
+
+  @@index([patientId, active])
 }
 
 model Visit {

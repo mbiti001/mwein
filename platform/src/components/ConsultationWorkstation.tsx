@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import AllergyPanel from "./AllergyPanel";
 import { flushSync } from "react-dom";
 import { confirmWorkspaceNavigation, useUnsavedConsultation } from "@/components/useUnsavedConsultation";
 import { consultationRevision } from "@/lib/consultation-revision";
@@ -1535,21 +1536,7 @@ function ConsultationEditor({
             {activeStep !== "examination" && (["history", "background", "disposition"].includes(activeStep) || changes.hasUnsavedNotes) &&
               <button type="button" className="primary" disabled={savingAction || signing} onClick={event => void act(event, "SAVE_NOTES")}>Save notes</button>}
           </div>
-          {visit.patient.allergies?.length ? (
-          <div className="allergyAlert">
-            <strong>Allergy alert</strong>
-            {visit.patient.allergies.map((a) => (
-              <span key={a.substance}>
-                {a.substance}
-                {a.reaction ? ` — ${a.reaction}` : ""}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <div className="noAllergy">
-            No active allergies recorded — verify with the patient.
-          </div>
-        )}
+          <AllergyPanel key={visit.patient.id} patientId={visit.patient.id} canManage />
           {error && <div className="alert" role="alert">{error}</div>}
           {notice && <div className="alert success" role="status">{notice}</div>}
           {changes.description && <p className="encounterDraftNotice noPrint" role="status" aria-label="Unsaved consultation changes">Unsaved: {changes.description}.</p>}

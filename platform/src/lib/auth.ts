@@ -59,3 +59,13 @@ export async function requirePermission(permission: string) {
   if (!user.permissions.includes(permission)) throw Object.assign(new Error("Permission denied"), { status: 403 });
   return user;
 }
+
+/** Allows the request when the user holds at least one of the listed permissions. */
+export async function requireAnyPermission(permissions: readonly string[]) {
+  const user = await currentUser();
+  if (!user) throw Object.assign(new Error("Authentication required"), { status: 401 });
+  if (user.mustChangePassword) throw Object.assign(new Error("Change your temporary password before continuing"), { status: 403, code: "PASSWORD_CHANGE_REQUIRED" });
+  if (user.mfaRequired) throw Object.assign(new Error("Complete multi-factor authentication before continuing"), { status: 403, code: "MFA_REQUIRED" });
+  if (!permissions.some(permission => user.permissions.includes(permission))) throw Object.assign(new Error("Permission denied"), { status: 403 });
+  return user;
+}

@@ -1,5 +1,6 @@
 "use client";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import AllergyPanel from "./AllergyPanel";
 import type { Visit } from "./ClinicalApp";
 import { assessTriageVitals, patientClinicalGroup } from "@/lib/domain";
 import { dateInTimeZone, gestationalAgeLabel, pregnancyDatingFromLnmp } from "@/lib/pregnancy-dating";
@@ -193,17 +194,7 @@ function ClinicalTriage({ visits, canCapture, onCompleted, initialVisitId, onIni
           })}
         </time>
       </div>
-      {active.patient.allergies?.length ? (
-        <div className="allergyAlert">
-          <strong>Allergy alert</strong>
-          {active.patient.allergies.map((a) => (
-            <span key={a.substance}>
-              {a.substance}
-              {a.reaction ? ` — ${a.reaction}` : ""}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <AllergyPanel key={active.patient.id} patientId={active.patient.id} canManage />
       {active.ancAdmissionEvidence?.safeguardingReviewRequired && <div className="dangerPanel">
         <strong>Confidential safeguarding review required</strong>
         <span>This ANC client is under 15 with documented positive pregnancy confirmation. Provide private, respectful assessment, consider coercion or violence without judgement, and follow the facility child-protection pathway. Do not delay antenatal care.</span>
