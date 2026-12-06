@@ -113,6 +113,13 @@ limits, and each supply so far, so the paper copy matches the record. It reads
 medicines (404 for another patient's visit), and the `REFILL_HISTORY` access record also names the visit.
 Drafts and medicines without refills print no record. On-screen buttons are hidden in print.
 
+The **dispensing label** prints one refill line after a supply of a medicine with refills, for example
+"Refill 1 of 2 · 1 left · Next from 2027-01-03 · Until 2027-03-31", or "No refills left. See a clinician
+for a new prescription." The server works it out after the supply commits, using the same rule that issues
+refills, and returns it as `refill` in the dispense response. The dates are the prescriber's limits, never
+estimates. If that read fails the supply still stands and the label simply has no refill line. Medicines
+without refills print no line.
+
 DHA mapping: this is a local view over the fields above. In the IG, each supply corresponds to a
 `MedicationDispense` against the `MedicationRequest`. Sending dispenses to the HIE is not done.
 

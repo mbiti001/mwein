@@ -2,7 +2,7 @@
 import RefillPanel from "./RefillPanel";
 import RefillAppointments from "./RefillAppointments";
 import RefillHistory from "./RefillHistory";
-import { REFILL_CLINIC } from "@/lib/refills";
+import { REFILL_CLINIC, refillLabelLine, type LabelRefillState } from "@/lib/refills";
 import { DispensingNotes } from "./PrescriptionComposer";
 import { chargeMoney, type OrderCharge } from "@/lib/order-charges";
 import { RecordFields } from "./RecordFields";
@@ -61,7 +61,7 @@ type Visit = {
 };
 
 async function post(id: string, body: unknown) {
-  return jsonRequest<{ allocations: BatchAllocation[]; remainingOrders: number; remainingQuantity: number; dispenseStatus: string; replayed?: boolean; substituted?: boolean; fefoOverridden?: boolean; dispensedMedicine?: { id: string; code: string; name: string } | null }>(`/api/orders/${id}/dispense`, { method: "POST", body: JSON.stringify(body) }, "Dispensing could not be recorded");
+  return jsonRequest<{ allocations: BatchAllocation[]; remainingOrders: number; remainingQuantity: number; dispenseStatus: string; replayed?: boolean; substituted?: boolean; fefoOverridden?: boolean; dispensedMedicine?: { id: string; code: string; name: string } | null; refill?: LabelRefillState | null }>(`/api/orders/${id}/dispense`, { method: "POST", body: JSON.stringify(body) }, "Dispensing could not be recorded");
 }
 
 export function dispensingCompletionCopy(input: {
@@ -116,7 +116,7 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const stockRequestIds = useRef<Record<string, number>>({});
-  const [label, setLabel] = useState<{ facility?: string; patient: string; medicine: string; directions: string; batches: string } | null>(null);
+  const [label, setLabel] = useState<{ facility?: string; patient: string; medicine: string; directions: string; batches: string; refills?: string | null } | null>(null);
   const prescriptions = reviewingHistory ? [] : active?.orders?.filter(o => o.type === "MEDICATION" && o.prescription && (["REQUESTED", "IN_PROGRESS"].includes(o.status) || uncertain[o.id] || (confirmed[o.id] && !confirmed[o.id].refreshed))) || [];
   function openVisit(visit: Visit) { setError(""); setNotice(""); setLabel(null); setActive(visit); }
   useEffect(() => {
@@ -202,7 +202,7 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
       setUncertain(current => ({ ...current, [order.id]: false }));
       setConfirmed(current => ({ ...current, [order.id]: { remaining: result.remainingQuantity, refreshed: false } }));
       if (activeId.current !== visit.id) { await onUpdated().catch(() => {}); return; }
-      if (result.allocations.length) setLabel({ facility: visit.facility?.name, patient: visit.patient.fullName, medicine: result.dispensedMedicine?.name || `${order.prescription!.genericName || order.displayName}${order.prescription!.strength ? ` ${order.prescription!.strength}` : ""}`, directions: order.prescription!.instructions || `${order.prescription!.dose} · ${order.prescription!.frequency}`, batches: result.allocations.map(item => item.batchNumber).join(", ") });
+      if (result.allocations.length) setLabel({ facility: visit.facility?.name, patient: visit.patient.fullName, medicine: result.dispensedMedicine?.name || `${order.prescription!.genericName || order.displayName}${order.prescription!.strength ? ` ${order.prescription!.strength}` : ""}`, directions: order.prescription!.instructions || `${order.prescription!.dose} · ${order.prescription!.frequency}`, batches: result.allocations.map(item => item.batchNumber).join(", "), refills: refillLabelLine(result.refill ?? null) });
       const controls = [result.substituted ? "substitution recorded" : "", result.fefoOverridden ? "FEFO override recorded" : ""].filter(Boolean).join("; ");
       setNotice(result.replayed ? "Already recorded. Stock and billing were not changed again." : result.allocations?.length ? `Dispensed ${result.dispensedMedicine?.name || "medicine"} from ${result.allocations.map(item => `${item.batchNumber} (${item.quantity})`).join(", ")}. Stock and billing are updated${controls ? `; ${controls}` : ""}.` : "Decision recorded. No stock was deducted.");
       try {
@@ -241,7 +241,7 @@ export default function PharmacyWorkstation({ visits, onUpdated, initialVisitId,
   if (!active) return <>
     <header><div><p className="eyebrow">Pharmacy workstation</p><h1>Prescription queue</h1><p>Review, supply and trace every medicine from prescription to batch and bill.</p></div></header>
     {notice && <div className="alert success" role="status">{notice}</div>}
-    {label && <section className="medicineLabel card">{label.facility?.toLowerCase().includes("mwein") && <BrandWordmark className="medicineLabelWordmark" />}<strong>{label.patient}</strong><h2>{label.medicine}</h2><p>{label.directions}</p><small>Batch: {label.batches}{label.facility ? ` · ${label.facility}` : ""}</small><button className="secondary noPrint" onClick={() => { document.body.classList.add("printingMedicineLabel"); window.print(); window.setTimeout(() => document.body.classList.remove("printingMedicineLabel"), 500); }}>Print medicine label</button></section>}
+    {label && <section className="medicineLabel card">{label.facility?.toLowerCase().includes("mwein") && <BrandWordmark className="medicineLabelWordmark" />}<strong>{label.patient}</strong><h2>{label.medicine}</h2><p>{label.directions}</p>{label.refills && <p className="medicineLabelRefills">{label.refills}</p>}<small>Batch: {label.batches}{label.facility ? ` · ${label.facility}` : ""}</small><button className="secondary noPrint" onClick={() => { document.body.classList.add("printingMedicineLabel"); window.print(); window.setTimeout(() => document.body.classList.remove("printingMedicineLabel"), 500); }}>Print medicine label</button></section>}
     <div className="pharmacyTabs" role="tablist">{(Object.keys(queueLabels) as QueueTab[]).map(value => {
       const count = medicationVisits.filter(visit => visit.orders?.some(order => matchesQueue(order, value))).length;
       return <button type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} key={value}>{queueLabels[value]} <b>{count}</b></button>;
