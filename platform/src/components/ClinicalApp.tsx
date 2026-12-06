@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { rolesSummary } from "@/lib/role-labels";
-import { departmentForScreen, departmentQueueCounts, FORMS_PERMISSION, visibleDepartments } from "@/lib/department-modules";
+import { departmentForScreen, departmentQueueCounts, FORMS_PERMISSION, homeWorkTiles, visibleDepartments } from "@/lib/department-modules";
 import dynamic from "next/dynamic";
 import { flushSync } from "react-dom";
 import { confirmWorkspaceNavigation } from "@/components/useUnsavedConsultation";
@@ -349,7 +349,7 @@ export default function ClinicalApp() {
             const waiting = department.queue ? queueCounts[department.queue] || 0 : 0;
             const countId = `nav-count-${department.key}`;
             return (
-              <div className={`navGroup ${currentDepartment?.key === department.key ? "currentDepartment" : ""}`} key={department.key} role="group" aria-label={department.label}>
+              <div className={`navGroup ${currentDepartment?.key === department.key ? "currentDepartment" : ""}`} data-department={department.key} key={department.key} role="group" aria-label={department.label}>
                 {department.key !== "home" && <span className="navGroupLabel" aria-hidden="true">{department.label}{department.queue && <span className={`navCount ${waiting ? "" : "empty"}`}>{waiting}</span>}</span>}
                 {department.queue && <span id={countId} className="visuallyHidden">{waiting} waiting</span>}
                 {department.entries.map(({ screen: key, label }, index) => (
@@ -375,7 +375,7 @@ export default function ClinicalApp() {
         </div>
       </aside>}
       <section className="workspace">
-        {!encounterFocused && currentDepartment && currentDepartment.key !== "home" && <p className="moduleTrail noPrint"><span>{currentDepartment.label}</span>{currentDepartment.queue && <span className="moduleTrailCount">{queueCounts[currentDepartment.queue] || 0} waiting</span>}</p>}
+        {!encounterFocused && currentDepartment && currentDepartment.key !== "home" && <p className="moduleTrail noPrint" data-department={currentDepartment.key}><span>{currentDepartment.label}</span>{currentDepartment.queue && <span className="moduleTrailCount">{queueCounts[currentDepartment.queue] || 0} waiting</span>}</p>}
         {navigationError && <p className="alert" role="alert">{navigationError}</p>}
         {visitsRefreshFailed && user.permissions.includes("visit.read") && (
           <div className="alert syncWarning" role="status">
@@ -760,11 +760,20 @@ function Dashboard({
           </>}
         </div>
       </section>}
-      <section className="card homeEncounterHub" aria-label="Encounter workspace"><div><p className="eyebrow">Clinical care</p><h2>Encounter workspace</h2><p>Open a patient queue to begin or continue care.</p></div><div className="homeEncounterActions">{[
-        { key: "triage" as Screen, label: "Triage", allowed: user.permissions.some(permission => ["triage.write", "vitals.write"].includes(permission)) },
-        { key: "consultation" as Screen, label: "Consultation", allowed: user.permissions.includes("encounter.write") },
-        { key: "servicePoints" as Screen, label: "Service points", allowed: user.permissions.includes("encounter.write") },
-      ].filter(item => item.allowed).map(item => <button key={item.key} type="button" className="secondary" onClick={() => onOpenWorkspace(item.key)}>{item.label}</button>)}</div></section>
+      {(() => {
+        const tiles = homeWorkTiles(user.permissions, departmentQueueCounts(visits, user.permissions));
+        return tiles.length ? <section className="homeWork" aria-label="My work">
+          <h2>My work</h2>
+          <p>Choose your area. The number shows how many patients are waiting.</p>
+          <div className="homeWorkTiles">{tiles.map(tile => {
+            const describedBy = `home-tile-${tile.department}`;
+            return <button key={tile.screen} type="button" className="homeWorkTile" data-department={tile.department} aria-label={tile.label} aria-describedby={describedBy} onClick={() => onOpenWorkspace(tile.screen)}>
+              <strong aria-hidden="true">{tile.label}</strong>
+              <span id={describedBy}>{tile.waiting === undefined ? tile.hint : `${tile.waiting} waiting · ${tile.hint}`}</span>
+            </button>;
+          })}</div>
+        </section> : null;
+      })()}
       <div className="metrics">
         <article>
           <small>My open tasks</small>
