@@ -23,11 +23,17 @@ For a new installation only, run `php tools/setup.php /absolute/private-director
 From the repository root:
 
 ```sh
-PHP_BIN=/path/to/php python3 website/tests/backend_test.py
-php website/tests/jpeg_metadata_test.php
+node website/tools/build-assets.mjs   # regenerate fingerprinted CSS bundles and asset references
+node website/tests/source_test.cjs
 node website/tests/cookie_choices_test.cjs
 node website/tests/interaction_states_test.cjs
+node website/tests/deferred_content_test.cjs
+PHP_BIN=/path/to/php python3 website/tests/backend_test.py
+php website/tests/jpeg_metadata_test.php
+php website/tests/admin_security_test.php
 ```
+
+Run the asset build after editing HTML, PHP, CSS or JavaScript and commit the regenerated files; CI fails if they are stale. Preview locally with `php -S 127.0.0.1:8085 -t website/site`.
 
 Backend tests create temporary data, credentials and a local HTTP server; they do not submit production feedback. The release passed 26 backend test groups, 185 internal-link/anchor checks and live mobile navigation, ratings and comment-form checks. The seven final HTML pages were verified byte-for-byte after publication on 27 September 2026.
 
