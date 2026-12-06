@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { z } from "zod";
-import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
 import { appendAudit } from "@/lib/audit";
 import { laboratoryClearance, prepaymentApplies, prepaymentMessage } from "@/lib/prepayment";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("COLLECT"), collectedAt: z.coerce.date() }),
@@ -34,7 +34,7 @@ export async function POST(
     const user = await requirePermission("laboratory.write");
     const { id } = await context.params;
     const input = schema.parse(await request.json());
-    const result = await db.$transaction(async (tx) => {
+    const result = await workflowTransaction(async (tx) => {
       const order = await tx.clinicalOrder.findFirst({
         where: {
           id,
@@ -47,7 +47,7 @@ export async function POST(
         throw Object.assign(new Error("Laboratory order not found"), {
           status: 404,
         });
-      if (order.visit.clinicallyClosedAt || ["COMPLETED", "CANCELLED"].includes(order.status))
+      if (order.visit.clinicallyClosedAt || order.visit.status === "CANCELLED" || ["COMPLETED", "CANCELLED"].includes(order.status))
         throw Object.assign(
           new Error("A completed order cannot receive another specimen"),
           { status: 409 },
