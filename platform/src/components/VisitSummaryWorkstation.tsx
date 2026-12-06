@@ -7,6 +7,7 @@ import { careServiceProfile } from "@/lib/care-service-points";
 import { FacilityLetterhead } from "@/components/FacilityBrand";
 import { useWorklist } from "@/lib/use-worklist";
 import { hasRecordedFindings, recordedFindings, recordedText, type RecordedFindings } from "@/lib/summary-findings";
+import { RefillHistoryList } from "./RefillHistory";
 
 type Summary = any;
 const complaintDuration = (complaint: Summary) => {
@@ -347,6 +348,8 @@ export default function VisitSummaryWorkstation({ canAddendum = false, initialVi
                   { label: "Frequency", value: o.prescription.frequency },
                   { label: "Duration", value: o.prescription.duration || (o.prescription.stopDate ? `Until ${new Date(o.prescription.stopDate).toLocaleDateString()}` : "Duration not recorded") },
                   { label: "Dispensing status", value: o.prescription.dispenseStatus.replaceAll("_", " ") },
+                  ...(o.prescription.refillNumber ? [{ label: "Refills", value: `Refill ${o.prescription.refillNumber} of an earlier prescription` }]
+                    : o.prescription.refillsAllowed > 0 ? [{ label: "Refills", value: `${o.prescription.refillsAllowed} authorised` }] : []),
                   { label: "Indication", value: o.clinicalIndication },
                   { label: "Instructions", value: o.prescription.instructions, wide: true },
                 ]} />
@@ -359,6 +362,10 @@ export default function VisitSummaryWorkstation({ canAddendum = false, initialVi
           ) : (
             <p>No medicines prescribed.</p>
           )}
+        </SummarySection>}
+        {active.refillHistory?.length > 0 && <SummarySection title="Refill history" wide>
+          <p className="summaryNote">Status today for the medicines on this visit that have refills.</p>
+          <RefillHistoryList rows={active.refillHistory} compact />
         </SummarySection>}
         {active.referrals?.length > 0 && <SummarySection title="Referrals" wide>
           {active.referrals?.length ? active.referrals.map((referral: Summary) => <div className="summaryLine" key={referral.id}><strong>{referral.referralNumber} · {referral.status}</strong><span>{referral.urgency} · {referral.reason} · To {referral.receivingFacility}{referral.receivingDepartment ? ` / ${referral.receivingDepartment}` : ""}{referral.feedback ? ` · Feedback: ${referral.feedback}` : ""}</span></div>) : <p>No referrals recorded for this visit.</p>}

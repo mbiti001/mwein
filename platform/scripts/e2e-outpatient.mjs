@@ -1040,6 +1040,17 @@ try {
   assert((await requestWithCookie(recordHistoryPath, pharmacyStaff.cookie)).response.status === 403, "Pharmacy read refill history through the clinical record");
   assert((await requestWithCookie(recordHistoryPath, mmsReception.cookie)).response.status === 403, "Reception read refill history through the clinical record");
   steps.push("show the same refill history in the patient's clinical record to staff with longitudinal history access, audited, and refused to pharmacy and reception");
+  // The visit summary carries the refill history of the medicines on that visit, for both the prescribing and the refill visit.
+  const summaryFor = async visitId => (await requestWithCookie(`/api/visit-summaries?visitId=${visitId}`, medicalDirector.cookie)).body.summaries?.[0];
+  const prescribingSummary = await summaryFor(visit.id);
+  const refillSummary = await summaryFor(refillVisit.id);
+  for (const [label, summary] of [["prescribing", prescribingSummary], ["refill", refillSummary]]) {
+    const entry = summary?.refillHistory?.find(item => item.prescriptionId === original);
+    assert(JSON.stringify(entry) === JSON.stringify(historyRow), `The ${label} visit summary did not carry the refill history (${JSON.stringify(summary?.refillHistory)})`);
+  }
+  const summaryAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"VISIT_SUMMARIES"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
+  assert(summaryAccess && JSON.parse(summaryAccess.reason).resources.some(item => item.type === "ClinicalOrder" && item.id === refillOrderId), "Visit summary access did not audit the refill orders it disclosed");
+  steps.push("show the refill history of a visit's medicines in the visit summary for the prescribing and the refill visit, with the refill orders audited");
   // Close the synthetic refill visit so later isolated steps start from the same patient state.
   await pg.query(`UPDATE "Visit" SET "status" = 'COMPLETED' WHERE "id" = $1`, [refillVisit.id]);
   steps.push("check in a medicine refill, issue the authorised refill once under concurrent retries, supply it through pharmacy, route to billing and stop further refills");
