@@ -13,6 +13,13 @@ export function inspectRoute(source, delegates = {}) {
     return { method: match[1], auditCallDetected: direct || delegated };
   });
 }
+/** The source of one exported function, so a delegate is credited only for its own audit calls. */
+export function exportedFunctionSource(source, name) {
+  const start = source.search(new RegExp(`export\\s+async\\s+function\\s+${name}\\s*\\(`));
+  if (start < 0) return "";
+  const next = source.slice(start + 1).search(/\nexport\s/);
+  return next < 0 ? source.slice(start) : source.slice(start, start + 1 + next);
+}
 export function reviewMatches(source, review) {
   return Boolean(review?.sourceSha256 && createHash("sha256").update(source).digest("hex") === review.sourceSha256);
 }
@@ -25,7 +32,7 @@ export function auditInventory(platformRoot) {
     const source = readFileSync(file, "utf8");
     const review = reviews[route];
     const reviewed = reviewMatches(source, review);
-    const delegates = { auditedOperationalJson: readFileSync(path.join(platformRoot, "src/lib/audited-json.ts"), "utf8"), ...(route === "visits/[id]/discharge" ? { closeClinicalVisit: readFileSync(path.join(platformRoot, "src/lib/close-visit.ts"), "utf8") } : {}) };
+    const delegates = { auditedOperationalJson: readFileSync(path.join(platformRoot, "src/lib/audited-json.ts"), "utf8"), ...(route === "visits/[id]/discharge" ? { closeClinicalVisit: readFileSync(path.join(platformRoot, "src/lib/close-visit.ts"), "utf8") } : {}), ...(route === "pnc/deliveries" ? { recordDeliveryWithoutAnc: exportedFunctionSource(readFileSync(path.join(platformRoot, "src/lib/pnc-db.ts"), "utf8"), "recordDeliveryWithoutAnc") } : {}) };
     const controls = inspectRoute(source, delegates).map(control => ({ ...control, ...(reviewed && review.methodExceptions?.[control.method] ? { exception: review.methodExceptions[control.method] } : {}) }));
     const aliases = [...source.matchAll(/export const (GET|POST|PATCH|PUT|DELETE)\s*=/g)].map(match => match[1]);
     for (const method of aliases) controls.push({ method, auditCallDetected: false, ...(reviewed && review.methodExceptions?.[method] ? { exception: review.methodExceptions[method] } : {}) });

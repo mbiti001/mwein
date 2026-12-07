@@ -4,6 +4,50 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-07 — Claude — Audit route coverage complete: 2 gaps resolved, 44 routes classified
+
+**Branch:** `claude/hopeful-wozniak-haux4o`, on top of the re-pin commit cd9aaf1 (PR #51). Done at the owner's request.
+
+**What a pin means here:** `certification/audit-route-review.json` declares itself "Engineering classification; not independent assurance". These pins are Claude's classification, not an independent review.
+
+**Classification rule applied to every method:**
+- A read that returns patient or clinical data records `recordDisclosure` or `recordClinicalAccess` for what it returns, before returning.
+- Every write branch calls `appendAudit` in the same transaction.
+
+All 44 routes passed. No route code needed to change.
+
+**Gaps:**
+- **`pnc/deliveries` POST: false positive.** The route delegates to `recordDeliveryWithoutAnc` (`src/lib/pnc-db.ts`), which creates the episode and appends `DELIVERY_RECORDED_WITHOUT_ANC` in the same transaction. `scripts/audit-coverage.mjs` now resolves that delegate, as it already did for `visits/[id]/discharge`.
+  - The new `exportedFunctionSource` passes the delegate only its own function's source, so an audit call elsewhere in the same file cannot credit it. A test covers this.
+- **`clinics` GET: recorded exception.** It returns facility clinic configuration only (names, hours, tariff codes, check-in state), with no patient or clinical data.
+
+**Classified (44):**
+- **20 stale pins.** Each diff since its pinned version was reviewed:
+  - Pinned at 40401ed: admin/overview, admin/users, appointments, appointments/[id]/reminder, auth/login, clinic-documents, follow-ups, invoices/[id]/payments, orders/[id]/dispense, orders/[id]/{imaging-result,laboratory-result,specimen}, patients, payments/[id]/reverse, visits, visits/[id]/{cancel,complete}
+  - Others: claims/[id]/status (3faa1a3), visit-summaries (13a2362), visits/[id]/consultation (de12e16)
+  - The changes were validation, retry budgets, prepayment and discount arithmetic, multi-role assignment and procedure recording. Every new write sits in an already audited transaction or has its own event. `visit-summaries` now also records the refill orders it returns.
+- **24 never pinned:** anc/episodes/[id], anc/episodes/[id]/newborns, anc/register, clinics, clinics/[code], invoices/[id]/discounts, invoices/[id]/discounts/[discountId]/reverse, invoices/[id]/shares, patients/[id]/allergies (+ [allergyId], status), patients/[id]/refill-history, payers (+ [id], rules, rules/[ruleId]), pnc/deliveries, pnc/register, today, visits/[id]/{consultation-charge,coverage,refill-appointments,refill-history,refills}.
+- New entries are appended at the end of the file. Existing entries keep their order.
+
+**Minor observations (not gaps):**
+- `orders/[id]/dispense` POST reads the prescription's refill state for the label after the supply commits, without its own access event. It concerns the same prescription that was just dispensed under an audit event.
+- `invoices/[id]/claims` `afterHash` omits the `coverageId` and patient-share split (noted in the previous entry).
+
+**Commands (from `platform/`):**
+
+| Command | Result |
+|---|---|
+| `node scripts/audit-coverage.mjs` | routes 98, gaps 0, unclassified 0, aliases 0 |
+| `ENFORCE_AUDIT_COVERAGE=true node scripts/audit-coverage.mjs` | exit 0 |
+| `npx vitest run scripts/audit-coverage.test.mjs` | 6 passed |
+| `npm run lint` | pass |
+| `npm test` | 167 files / 1675 tests passed |
+
+**Next:**
+- Consider running the coverage check with `ENFORCE_AUDIT_COVERAGE=true` in CI, so a route change without a re-pin fails the build instead of drifting silently.
+
+---
+
 ## 2026-12-07 — Claude — Audit route review hashes re-pinned for the 11 routes changed by PR #50
 
 **Branch:** `claude/hopeful-wozniak-haux4o`, restarted from `main` @ 6ed2014. Done at the owner's request.

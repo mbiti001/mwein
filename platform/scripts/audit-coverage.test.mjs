@@ -30,3 +30,13 @@ it("follows the audited response helper and detects its removed audit", () => {
   expect(inspectRoute(route, { auditedOperationalJson: 'await recordDisclosure(actor); return privateJson(body);' })[0].auditCallDetected).toBe(true);
   expect(inspectRoute(route, { auditedOperationalJson: 'return privateJson(body);' })[0].auditCallDetected).toBe(false);
 });
+
+import { exportedFunctionSource } from "./audit-coverage.mjs";
+it("credits a delegate only with its own function's audit calls", () => {
+  const library = 'export async function unaudited(tx) { await tx.thing.create(); }\nexport async function audited(tx) { await appendAudit(tx, event); }\n';
+  const route = 'export async function POST() { await unaudited(tx); }';
+  expect(exportedFunctionSource(library, "audited")).toContain("appendAudit");
+  expect(exportedFunctionSource(library, "unaudited")).not.toContain("appendAudit");
+  expect(inspectRoute(route, { unaudited: exportedFunctionSource(library, "unaudited") })[0].auditCallDetected).toBe(false);
+  expect(exportedFunctionSource(library, "missing")).toBe("");
+});
