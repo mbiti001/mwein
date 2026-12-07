@@ -57,4 +57,12 @@ describe("ANC admission safety", () => {
     );
     expect(decision.admitted).toBe(false);
   });
+
+  it("judges the test date by the facility's calendar day, not UTC", () => {
+    const earlyMorningNairobi = new Date("2026-12-06T22:00:00Z"); // 01:00 on 7 Dec in Nairobi
+    const patient = { sexAtBirth: "FEMALE" as const, estimatedAgeYears: 25 };
+    expect(assessAncAdmission(patient, { ...positive, testedAt: "2026-12-07" }, earlyMorningNairobi, "Africa/Nairobi").admitted).toBe(true);
+    expect(assessAncAdmission(patient, { ...positive, testedAt: "2026-12-08" }, earlyMorningNairobi, "Africa/Nairobi").admitted).toBe(false);
+    expect(assessAncAdmission(patient, { ...positive, testedAt: "2026-02-30" }, earlyMorningNairobi, "Africa/Nairobi").admitted).toBe(false);
+  });
 });

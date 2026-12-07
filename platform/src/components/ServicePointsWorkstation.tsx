@@ -3,7 +3,7 @@ import { RecordFields, recordValue } from "./RecordFields";
 import { AssessmentSnapshotFields } from "./AssessmentSnapshotFields";
 import { AssessmentHistory } from "./AssessmentHistory";
 
-import { FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   careServiceForClinic,
   careServiceProfile,
@@ -14,6 +14,10 @@ import {
 } from "@/lib/care-service-points";
 import { validateCareAssessment } from "@/lib/care-assessment-validation";
 import { ApiRequestError, jsonRequest } from "@/lib/client-http";
+import { AncEpisodeBanner } from "@/components/AncEpisodeBanner";
+import { PncBanner } from "@/components/PncBanner";
+import type { PncContext } from "@/lib/pnc";
+import type { AncEpisodeSummary } from "@/lib/anc-episodes";
 import { applyLnmpDating, dateInTimeZone, gestationalAgeLabel, pregnancyDatingFromLnmp } from "@/lib/pregnancy-dating";
 import { FacilityLetterhead } from "@/components/FacilityBrand";
 
@@ -229,39 +233,38 @@ export default function ServicePointsWorkstation({
   }, [initialVisitId, onInitialVisitOpened, visits]);
 
   const selectedProfile = careServiceProfile(selectedCode)!;
+  const clinicVisits = useMemo(() => visits.filter((visit) => careServiceForClinic(visit.clinic)?.code === selectedCode), [selectedCode, visits]);
   const matchingVisits = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return visits
-      .filter((visit) => careServiceForClinic(visit.clinic)?.code === selectedCode)
+    return clinicVisits
       .filter((visit) => !term || `${visit.patient.fullName} ${visit.patient.patientNumber} ${visit.visitNumber}`.toLowerCase().includes(term))
       .slice(0, 8);
-  }, [query, selectedCode, visits]);
+  }, [query, clinicVisits]);
+  const selectedMetric = metrics[selectedCode] || emptyMetric();
 
   return (
     <>
       <header>
         <div>
-          <p className="eyebrow">Connected clinical care</p>
-          <h1>Service points</h1>
-          <p>Specialty workflows use the same patient, visit, orders, results, prescription, invoice and audit trail.</p>
+          <p className="eyebrow">Clinic work queues</p>
+          <h1>Specialty clinics</h1>
+          <p>Choose a clinic to see its patients with an open visit.</p>
         </div>
       </header>
       {error && <div className="alert">{error}</div>}
-      <section className="careServiceGrid" aria-label="Clinical service points">
+      <section className="clinicTabs" aria-label="Clinical service points">
         {careServiceProfiles.map((profile) => {
-          const metric = metrics[profile.code] || emptyMetric();
+          const count = profile.code === "REFERRAL" ? (metrics[profile.code] || emptyMetric()).waiting : visits.filter((visit) => careServiceForClinic(visit.clinic)?.code === profile.code).length;
+          const active = selectedCode === profile.code;
           return (
             <button
               type="button"
-              className={`careServiceCard ${selectedCode === profile.code ? "active" : ""}`}
-              style={{ "--service-accent": profile.accent } as CSSProperties}
+              className={active ? "active" : ""}
+              aria-pressed={active}
               onClick={() => { setSelectedCode(profile.code); setActiveVisit(null); setReferralVisitId(null); setQuery(""); setError(""); }}
               key={profile.code}
             >
-              <span className="careServiceIcon" aria-hidden="true">{profile.label.slice(0, 2).toUpperCase()}</span>
-              <div><strong>{profile.label}</strong><small>{profile.description}</small></div>
-              <b>{metric.waiting}</b>
-              <span className="careServiceStats">{profile.code === "REFERRAL" ? `${metric.beingSeen} active · ${metric.completed} returned/closed today · ${metric.referrals} sent today` : `${metric.beingSeen} active · ${metric.pendingInvestigations} tests · ${metric.followUps} follow-ups`}</span>
+              {profile.label}<span className="clinicTabCount" aria-hidden="true">{count}</span><span className="visuallyHidden">, {count} {profile.code === "REFERRAL" ? "waiting" : `open visit${count === 1 ? "" : "s"}`}</span>
             </button>
           );
         })}
@@ -286,15 +289,24 @@ export default function ServicePointsWorkstation({
           onSaved={async () => { await Promise.all([loadMetrics(), onUpdated()]); }}
         />
       ) : (
-        <section className="card compact careQueue">
-          <div className="cardHead"><div><h2>{selectedProfile.label} work queue</h2><p>Only open visits checked into this service are shown.</p></div><span className="templateBadge">{selectedProfile.templateVersion}</span></div>
-          <label className="listSearch">Find patient in this queue<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Patient name, number or visit" /></label>
-          <p className="listCount">Showing {matchingVisits.length} matching patient{matchingVisits.length === 1 ? "" : "s"}; the list is capped at eight.</p>
-          {matchingVisits.length ? <div className="queue">{matchingVisits.map((visit) => (
-            <button type="button" className={`row ${visit.priority.toLowerCase()}`} key={visit.id} onClick={() => setActiveVisit(visit)}>
-              <span className="dot" /><div><strong>{visit.patient.fullName}</strong><small>{visit.patient.patientNumber} · {visit.visitNumber} · {visit.status.replaceAll("_", " ")}</small></div><b>{visit.priority}</b><time>{new Date(visit.arrivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
-            </button>
-          ))}</div> : <div className="empty"><strong>No matching {selectedProfile.label} visits</strong><p>Check the patient into {selectedProfile.clinic} at reception; they will appear here automatically.</p></div>}
+        <section className="card careQueue" aria-label={`${selectedProfile.label} open visits`}>
+          <div className="careQueueHead">
+            <h2>{selectedProfile.label} — {clinicVisits.length} open visit{clinicVisits.length === 1 ? "" : "s"}</h2>
+            <label className="listSearch">Find patient in this queue<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, patient number or visit" /></label>
+          </div>
+          {matchingVisits.length ? <table className="careQueueTable">
+            <thead><tr><th scope="col">Patient</th><th scope="col">Visit</th><th scope="col">Arrived</th><th scope="col">Priority</th><th scope="col"><span className="visuallyHidden">Action</span></th></tr></thead>
+            <tbody>{matchingVisits.map((visit) => (
+              <tr key={visit.id} className={visit.priority.toLowerCase()}>
+                <td data-label="Patient"><strong>{visit.patient.fullName}</strong><small>{visit.patient.patientNumber}</small></td>
+                <td data-label="Visit">{visit.visitNumber}<small>{visit.status.replaceAll("_", " ").toLowerCase()}</small></td>
+                <td data-label="Arrived"><time dateTime={visit.arrivedAt}>{new Date(visit.arrivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></td>
+                <td data-label="Priority"><span className={`priorityPill ${visit.priority.toLowerCase()}`}>{visit.priority.charAt(0) + visit.priority.slice(1).toLowerCase()}</span></td>
+                <td><button type="button" className="primary" aria-label={`Open ${visit.patient.fullName} (${visit.visitNumber})`} onClick={() => setActiveVisit(visit)}>Open</button></td>
+              </tr>
+            ))}</tbody>
+          </table> : <div className="empty"><strong>No {query.trim() ? "matching " : ""}open {selectedProfile.label} visits</strong><p>Check the patient into {selectedProfile.clinic} at reception; they will appear here automatically.</p></div>}
+          <p className="careQueueToday">Today: {selectedMetric.beingSeen} being seen · {selectedMetric.pendingInvestigations} test{selectedMetric.pendingInvestigations === 1 ? "" : "s"} pending · {selectedMetric.followUps} follow-up{selectedMetric.followUps === 1 ? "" : "s"}{matchingVisits.length < clinicVisits.length && !query.trim() ? " · Only the first eight are listed; search to find others." : ""}</p>
         </section>
       )}
     </>
@@ -322,6 +334,8 @@ function AssessmentWorkspace({
   const [record, setRecord] = useState<ServiceRecord | null>(null);
   const [addenda, setAddenda] = useState<NarrativeHistory | null>(null);
   const [relationships, setRelationships] = useState<Relationship[]>([]);
+  const [ancEpisode, setAncEpisode] = useState<AncEpisodeSummary | null>(null);
+  const [pncContext, setPncContext] = useState<PncContext | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -351,16 +365,19 @@ function AssessmentWorkspace({
     setAddenda(null);
     setError("");
     try {
-      const response = await api<{ record: ServiceRecord | null; addenda?: NarrativeHistory; assessmentRevision: string | null; relationships: Relationship[]; encounterStatus: string | null; readOnly: boolean; visitStatus: string }>(`/api/service-points?visitId=${visit.id}`, { signal: controller.signal });
+      const response = await api<{ record: ServiceRecord | null; addenda?: NarrativeHistory; assessmentRevision: string | null; relationships: Relationship[]; encounterStatus: string | null; readOnly: boolean; visitStatus: string; ancEpisode?: AncEpisodeSummary | null; pncContext?: PncContext | null }>(`/api/service-points?visitId=${visit.id}`, { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (response.assessmentRevision !== null && !/^[a-f0-9]{64}$/.test(response.assessmentRevision || "")) throw new Error("The assessment revision is unavailable. Reload before editing.");
       setLatestRevision(response.assessmentRevision);
       setRecord(response.record);
+      if (response.ancEpisode !== undefined) setAncEpisode(response.ancEpisode);
       setAddenda(response.addenda || null);
       setEncounterStatus(response.encounterStatus);
       setReadOnly(response.readOnly !== false || ["SIGNED", "CORRECTED"].includes(response.encounterStatus || ""));
       setVisitStatus(response.visitStatus);
-      const loadedValues = response.record?.data || {};
+      // A new postnatal assessment starts with the recorded delivery date; the clinician can change it.
+      const loadedValues = response.record?.data
+        || (profile.code === "MCH_PNC" && response.pncContext ? { deliveryDate: response.pncContext.deliveryDate } : {});
       if (!preserveDraft || !draftLoaded.current) {
         revision.current = response.assessmentRevision;
         setValues(profile.code === "ANC" ? applyLnmpDating(loadedValues, facilityToday).data : loadedValues);
@@ -372,6 +389,8 @@ function AssessmentWorkspace({
       if (reviewing) setReviewLoaded(true);
       draftLoaded.current = true;
       setRelationships(response.relationships);
+      setAncEpisode(response.ancEpisode ?? null);
+      setPncContext(response.pncContext ?? null);
       setLoaded(true);
     } catch (reason) { if (!controller.signal.aborted) setError((reason as Error).message); }
     finally { if (!controller.signal.aborted) setBusy(false); }
@@ -405,7 +424,7 @@ function AssessmentWorkspace({
     }
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await api<{ record: ServiceRecord; assessmentRevision: string; warnings?: string[] }>("/api/service-points", {
+      const response = await api<{ record: ServiceRecord; assessmentRevision: string; warnings?: string[]; ancEpisode?: AncEpisodeSummary | null; pncContext?: PncContext | null }>("/api/service-points", {
         method: "POST",
         body: JSON.stringify({
           action: "SAVE_ASSESSMENT",
@@ -422,6 +441,8 @@ function AssessmentWorkspace({
       setLatestRevision(response.assessmentRevision);
       setEncounterStatus("DRAFT");
       setRecord(response.record);
+      if (response.ancEpisode !== undefined) setAncEpisode(response.ancEpisode);
+      if (response.pncContext !== undefined) setPncContext(response.pncContext);
       setSaved(true);
       setNotice(`${profile.label} assessment saved in this patient's encounter.${response.warnings?.length ? " Clinical-range alerts remain visible for review." : ""}`);
       try { await onSaved(); }
@@ -451,6 +472,15 @@ function AssessmentWorkspace({
         <strong>Pregnancy confirmed</strong>
         <span>{visit.ancAdmissionEvidence.method.replaceAll("_", " ").toLowerCase()} · tested {new Date(visit.ancAdmissionEvidence.testedAt).toLocaleDateString()} · reference {visit.ancAdmissionEvidence.evidenceReference}.{visit.ancAdmissionEvidence.safeguardingReviewRequired ? " Provide a private, non-judgemental safeguarding assessment now; do not delay ANC." : " Continue WHO-aligned ANC assessment."}</span>
       </section>}
+      {profile.code === "ANC" && loaded && <AncEpisodeBanner episode={ancEpisode} />}
+      {profile.code === "MCH_PNC" && loaded && <PncBanner context={pncContext} record={readOnly ? undefined : {
+        visitId: visit.id, today: facilityToday,
+        onRecorded: (context) => {
+          setPncContext(context);
+          setValues(current => current.deliveryDate ? current : { ...current, deliveryDate: context.deliveryDate });
+          setNotice(`Delivery recorded for ${visit.patient.fullName}. Her postnatal reviews will link to it.`);
+        },
+      }} />}
       {profile.code === "MCH_PNC" && loaded && !readOnly && <PatientLinkPanel visit={visit} relationships={relationships} onLinked={() => load(true)} />}
       <form className="serviceAssessment" onSubmit={submit}>
         {error && <div className="alert">{error}</div>}

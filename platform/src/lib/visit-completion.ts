@@ -1,3 +1,5 @@
+import { discountTotal } from "@/lib/invoice-discounts";
+
 type CompletionVisit = {
   status: string;
   clinicallyClosedAt?: Date | string | null;
@@ -8,6 +10,7 @@ type CompletionVisit = {
     status: string;
     items: { quantity: unknown; unitPrice: unknown }[];
     payments: { status: string; amount: unknown }[];
+    discounts?: { amount: unknown; reversedAt?: Date | string | null }[];
     claims: { status: string; amount: unknown }[];
   };
 };
@@ -23,7 +26,7 @@ export function visitCompletionBlockers(visit: CompletionVisit) {
   if (!visit.invoice) blockers.push("Visit has no invoice");
   if (visit.invoice) {
     const total = visit.invoice.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0);
-    const paid = visit.invoice.payments.filter(item => item.status === "CONFIRMED").reduce((sum, item) => sum + Number(item.amount), 0);
+    const paid = visit.invoice.payments.filter(item => item.status === "CONFIRMED").reduce((sum, item) => sum + Number(item.amount), 0) + discountTotal(visit.invoice.discounts);
     const covered = visit.invoice.claims.filter(item => ["SUBMITTED", "APPROVED", "PAID"].includes(item.status)).reduce((sum, item) => sum + Number(item.amount), 0);
     const balance = Math.max(0, total - paid - covered);
     if (balance > 0.001) blockers.push(`Invoice has an uncovered balance of ${balance.toFixed(2)}`);

@@ -22,6 +22,12 @@ for (const migration of migrations) {
 }
 
 const requiredTables = [
+  "PregnancyNewborn",
+  "PncContact",
+  "PregnancyEpisode",
+  "AncContact",
+  "ClinicService",
+  "InvoiceDiscount",
   "ServicePointRevision",
   "DiagnosticReview",
   "GoodsReceipt",
@@ -450,5 +456,205 @@ await expectRejected(`UPDATE "InvoiceItem" SET "unitPrice" = 900 WHERE id = '${i
 await db.exec(`UPDATE "Claim" SET "status" = 'CANCELLED' WHERE id = 'f0000000-0000-4000-8000-000000000012'`);
 await db.exec(`UPDATE "InvoiceItem" SET "patientShareAmount" = 0, "patientShareReason" = NULL WHERE id = '${itemId}'`);
 console.log("verified payer cover uniqueness, eligibility evidence, contribution reasons and claimed-share immutability");
+}
+// Clinic registry: the migration's seed applies to a facility, backfills visit clinic codes,
+// opens only clinics with a check-in name and tariff, and never changes a clinic's identity.
+{
+  const registrySql = await readFile(path.join(migrationsRoot, "20261207090000_clinic_registry", "migration.sql"), "utf8");
+  const seed = registrySql.slice(registrySql.indexOf('INSERT INTO "ClinicService"'), registrySql.indexOf('ALTER TABLE "Visit" ADD COLUMN "clinicCode"'));
+  const backfill = registrySql.slice(registrySql.indexOf('UPDATE "Visit" v SET "clinicCode"'));
+  await db.exec(`DELETE FROM "ClinicService" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`);
+  await db.exec(seed);
+  await db.exec(backfill);
+  const clinics = (await db.query(`SELECT "code", "checkInName", "tariffCode", "active" FROM "ClinicService" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`)).rows;
+  const byCode = Object.fromEntries(clinics.map(row => [row.code, row]));
+  for (const code of ["OPD", "ANC", "PNC", "CWC", "FP", "NCD", "DM", "HTN"]) if (!byCode[code]) throw new Error(`Clinic ${code} was not seeded`);
+  if (!byCode.OPD.active || byCode.OPD.tariffCode !== "CONSULT-OUTPATIENT" || byCode.CWC.active || byCode.CWC.checkInName !== null) throw new Error("Clinic registry seed opened the wrong clinics");
+  const visitCodes = (await db.query(`SELECT "clinic", "clinicCode" FROM "Visit" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`)).rows;
+  if (visitCodes.some(row => row.clinic === "Outpatient" && row.clinicCode !== "OPD")) throw new Error("Visit clinic codes were not backfilled");
+  const clinicRejects = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Clinic registry constraint failed: ${label}`);
+  };
+  await clinicRejects(`UPDATE "ClinicService" SET "active" = true WHERE "code" = 'CWC' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "opened without a check-in name");
+  await clinicRejects(`UPDATE "ClinicService" SET "tariffCode" = NULL WHERE "code" = 'OPD' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "open without a tariff code");
+  await clinicRejects(`UPDATE "ClinicService" SET "code" = 'GOPC' WHERE "code" = 'OPD' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "code changed");
+  await clinicRejects(`UPDATE "ClinicService" SET "checkInName" = 'General' WHERE "code" = 'OPD' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`, "check-in name changed");
+  await clinicRejects(`INSERT INTO "ClinicService" ("id", "facilityId", "code", "name", "department", "checkInName", "updatedAt") VALUES (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'OPD2', 'Second OPD', 'Outpatient Services', 'Outpatient', CURRENT_TIMESTAMP)`, "duplicate check-in name");
+  await clinicRejects(`INSERT INTO "ClinicService" ("id", "facilityId", "code", "name", "department", "updatedAt") VALUES (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'bad code', 'Bad', 'Outpatient Services', CURRENT_TIMESTAMP)`, "malformed code");
+  await db.exec(`UPDATE "ClinicService" SET "operatingHours" = 'Mon-Fri 8am-5pm', "active" = false WHERE "code" = 'PAEDS' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`);
+  await db.exec(`UPDATE "ClinicService" SET "checkInName" = 'Child welfare' WHERE "code" = 'CWC' AND "facilityId" = '11111111-1111-4111-8111-111111111111'`);
+  console.log("verified clinic registry seed, visit clinic-code backfill, open-clinic rules and fixed clinic identity");
+}
+// Invoice discounts: at most 10% cumulative of the charges, details immutable, one permanent
+// reversal, never deleted. Invoice c1..101 carries KES 1,330.00 of charges, so the cap is 133.00.
+{
+  const inv = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c101";
+  const facility = "11111111-1111-4111-8111-111111111111";
+  const staff = "22222222-2222-4222-8222-222222222222";
+  const give = (id, amount, reason = "Synthetic hardship discount") => `INSERT INTO "InvoiceDiscount" ("id", "facilityId", "invoiceId", "amount", "eligibleAmount", "reason", "idempotencyKey", "createdById") VALUES ('${id}', '${facility}', '${inv}', ${amount}, 1330, '${reason}', gen_random_uuid(), '${staff}')`;
+  const discountRejects = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Invoice discount constraint failed: ${label}`);
+  };
+  const charges = Number((await db.query(`SELECT sum("quantity" * "unitPrice") AS total FROM "InvoiceItem" WHERE "invoiceId" = '${inv}'`)).rows[0].total);
+  if (Math.abs(charges - 1330) > 0.001) throw new Error(`Discount fixture expected KES 1330.00 of charges, found ${charges}`);
+  await discountRejects(give("d1500000-0000-4000-8000-000000000001", 133.01), "more than 10% in one discount");
+  await db.exec(give("d1500000-0000-4000-8000-000000000002", 100));
+  await discountRejects(give("d1500000-0000-4000-8000-000000000003", 33.01), "cumulative discounts above 10%");
+  await db.exec(give("d1500000-0000-4000-8000-000000000004", 33));
+  await discountRejects(give("d1500000-0000-4000-8000-000000000005", 0.01), "any discount past an exhausted cap");
+  await discountRejects(give("d1500000-0000-4000-8000-000000000006", 1, "no"), "blank reason");
+  await discountRejects(`UPDATE "InvoiceDiscount" SET "amount" = 10 WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "amount changed");
+  await discountRejects(`UPDATE "InvoiceDiscount" SET "reversedAt" = CURRENT_TIMESTAMP WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "reversal without actor and reason");
+  await discountRejects(`DELETE FROM "InvoiceDiscount" WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "deleted");
+  await db.exec(`UPDATE "InvoiceDiscount" SET "reversedAt" = CURRENT_TIMESTAMP, "reversedById" = '${staff}', "reversalReason" = 'Given in error' WHERE id = 'd1500000-0000-4000-8000-000000000002'`);
+  await discountRejects(`UPDATE "InvoiceDiscount" SET "reversedAt" = NULL, "reversedById" = NULL, "reversalReason" = NULL WHERE id = 'd1500000-0000-4000-8000-000000000002'`, "reversal undone");
+  await db.exec(give("d1500000-0000-4000-8000-000000000007", 100));
+  console.log("verified invoice discount 10% cumulative cap, reasons, immutability and permanent reversal");
+}
+// Family Planning consultation rule: FP gains its check-in name, tariff and the clinician-request
+// rule and opens where its tariff is usable (owner's instruction); the rule is constrained; the
+// owner's prices seed once and never overwrite.
+{
+  const facility = "11111111-1111-4111-8111-111111111111";
+  const fpSql = await readFile(path.join(migrationsRoot, "20261208090000_fp_consultation_rule", "migration.sql"), "utf8");
+  const tariff = fpSql.slice(fpSql.indexOf("WITH tariff"), fpSql.indexOf("-- Family Planning gets"));
+  const update = fpSql.slice(fpSql.indexOf('UPDATE "ClinicService"'));
+  const fpRow = async () => (await db.query(`SELECT "checkInName", "tariffCode", "consultationRule", "active" FROM "ClinicService" WHERE "code" = 'FP' AND "facilityId" = '${facility}'`)).rows[0];
+  // The registry block above re-seeded this facility from the earlier migration, so FP is empty
+  // again. With its tariff switched off, FP is registered but stays closed.
+  await db.exec(tariff);
+  await db.exec(`UPDATE "CatalogItem" SET "active" = false WHERE "code" = 'CONSULT-FAMILY PLANNING' AND "facilityId" = '${facility}'`);
+  await db.exec(update);
+  let fp = await fpRow();
+  if (fp.checkInName !== "Family Planning" || fp.tariffCode !== "CONSULT-FAMILY PLANNING" || fp.consultationRule !== "ON_CLINICIAN_REQUEST" || fp.active)
+    throw new Error("Family Planning opened without a usable consultation tariff");
+  // With a usable tariff it opens.
+  await db.exec(`UPDATE "CatalogItem" SET "active" = true WHERE "code" = 'CONSULT-FAMILY PLANNING' AND "facilityId" = '${facility}'`);
+  await db.exec(`DELETE FROM "ClinicService" WHERE "code" = 'FP' AND "facilityId" = '${facility}'`);
+  await db.exec(`INSERT INTO "ClinicService" ("id", "facilityId", "code", "name", "department", "active", "sortOrder", "updatedAt") VALUES (gen_random_uuid(), '${facility}', 'FP', 'Family Planning', 'Specialized clinics', false, 50, CURRENT_TIMESTAMP)`);
+  await db.exec(update);
+  fp = await fpRow();
+  if (!fp.active || fp.checkInName !== "Family Planning") throw new Error("Family Planning did not open with a usable tariff");
+  const others = (await db.query(`SELECT count(*)::int AS n FROM "ClinicService" WHERE "facilityId" = '${facility}' AND "code" <> 'FP' AND "consultationRule" <> 'AT_CHECK_IN'`)).rows[0].n;
+  if (others) throw new Error("Another clinic stopped charging its consultation at check-in");
+  let rejected = false;
+  try { await db.exec(`UPDATE "ClinicService" SET "consultationRule" = 'SOMETIMES' WHERE "code" = 'OPD' AND "facilityId" = '${facility}'`); } catch { rejected = true; }
+  if (!rejected) throw new Error("An unknown consultation rule was accepted");
+  await db.exec(`UPDATE "CatalogItem" SET "unitPrice" = 777 WHERE "code" = 'FP-IUCD-INSERTION' AND "facilityId" = '${facility}'`);
+  await db.exec(tariff);
+  const items = (await db.query(`SELECT c."code", c."unitPrice"::text AS price, count(v."id")::int AS versions FROM "CatalogItem" c LEFT JOIN "CatalogPriceVersion" v ON v."catalogItemId" = c."id"
+    WHERE c."facilityId" = '${facility}' AND c."code" IN ('CONSULT-FAMILY PLANNING','FP-IUCD-INSERTION','FP-IUCD-REMOVAL','FP-IMPLANT-REMOVAL') GROUP BY c."code", c."unitPrice"`)).rows;
+  const byCode = Object.fromEntries(items.map(row => [row.code, row]));
+  if (items.length !== 4 || items.some(row => row.versions !== 1)) throw new Error("Family Planning tariff items were not seeded exactly once with one price version");
+  const version = (await db.query(`SELECT v."unitPrice"::text AS price FROM "CatalogPriceVersion" v JOIN "CatalogItem" c ON c."id" = v."catalogItemId" WHERE c."code" = 'FP-IUCD-INSERTION' AND c."facilityId" = '${facility}'`)).rows[0];
+  if (version.price !== "1500.00") throw new Error("IUCD insertion was not priced at KES 1,500");
+  if (byCode["FP-IUCD-INSERTION"].price !== "777.00") throw new Error("Re-running the tariff seed overwrote an existing price");
+  if (byCode["FP-IUCD-REMOVAL"].price !== "500.00" || byCode["FP-IMPLANT-REMOVAL"].price !== "500.00" || byCode["CONSULT-FAMILY PLANNING"].price !== "500.00")
+    throw new Error("Family Planning prices differ from the owner's tariff");
+  console.log("verified Family Planning consultation rule, opening only with a usable tariff, and once-only owner tariff");
+}
+// ANC pregnancy episodes: one open pregnancy per patient, closure is final, contacts are fixed.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
+  await db.exec(`
+    INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt")
+    VALUES ('abababab-abab-4bab-8bab-ababababab01', '${f}', 'ANC-SMOKE', 'Synthetic Mother', 'synthetic mother', 'FEMALE', CURRENT_TIMESTAMP);
+    INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "status", "updatedAt") VALUES
+      ('abababab-abab-4bab-8bab-ababababab02', '${f}', 'abababab-abab-4bab-8bab-ababababab01', 'ANC-SMOKE-1', 'ANC', 'OUTPATIENT', 'Synthetic ANC', 'COMPLETED', CURRENT_TIMESTAMP),
+      ('abababab-abab-4bab-8bab-ababababab03', '${f}', 'abababab-abab-4bab-8bab-ababababab01', 'ANC-SMOKE-2', 'ANC', 'OUTPATIENT', 'Synthetic ANC', 'REGISTERED', CURRENT_TIMESTAMP);
+  `);
+  const episode = (id, visit) => `INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "estimatedDeliveryDate", "gravida", "para", "updatedAt")
+    VALUES ('${id}', '${f}', 'abababab-abab-4bab-8bab-ababababab01', '${visit}', '${u}', DATE '2027-03-08', 2, 1, CURRENT_TIMESTAMP)`;
+  await db.exec(episode("abababab-abab-4bab-8bab-ababababab11", "abababab-abab-4bab-8bab-ababababab02"));
+  await db.exec(`INSERT INTO "AncContact" ("id", "episodeId", "visitId") VALUES ('abababab-abab-4bab-8bab-ababababab21', 'abababab-abab-4bab-8bab-ababababab11', 'abababab-abab-4bab-8bab-ababababab02')`);
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(label);
+  };
+  await refused(episode("abababab-abab-4bab-8bab-ababababab12", "abababab-abab-4bab-8bab-ababababab03"), "A second open pregnancy was accepted for one patient");
+  await refused(`UPDATE "PregnancyEpisode" SET "para" = 2 WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "Parity equal to gravida was accepted");
+  await refused(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A pregnancy closed without outcome or closer");
+  await refused(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'MISCARRIAGE' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "An unknown pregnancy outcome was accepted");
+  await refused(`UPDATE "PregnancyEpisode" SET "patientId" = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A pregnancy moved to another patient");
+  await refused(`UPDATE "AncContact" SET "visitId" = 'abababab-abab-4bab-8bab-ababababab03'`, "An ANC contact was moved");
+  await refused(`DELETE FROM "AncContact"`, "An ANC contact was deleted");
+  await db.exec(`UPDATE "PregnancyEpisode" SET "gravida" = 3 WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`);
+  await db.exec(`UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'DELIVERED', "outcomeDate" = DATE '2027-03-01', "deliveryMode" = 'CAESAREAN', "deliveryPlace" = 'OTHER_HEALTH_FACILITY', "liveBirths" = 1, "stillbirths" = 0 WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`);
+  await refused(`UPDATE "PregnancyEpisode" SET "outcome" = 'PREGNANCY_LOSS' WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A closed pregnancy outcome was edited");
+  await refused(`DELETE FROM "PregnancyEpisode" WHERE "id" = 'abababab-abab-4bab-8bab-ababababab11'`, "A pregnancy episode was deleted");
+  await db.exec(episode("abababab-abab-4bab-8bab-ababababab12", "abababab-abab-4bab-8bab-ababababab03"));
+  console.log("verified ANC pregnancy episodes: one open per patient, final closure with a known outcome, fixed contacts");
+}
+// Delivery details, newborn links and postnatal contacts stay consistent with the delivery.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
+  const mother = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01";
+  await db.exec(`
+    INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt") VALUES
+      ('${mother}', '${f}', 'PNC-SMOKE-M', 'Synthetic PNC Mother', 'synthetic pnc mother', 'FEMALE', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02', '${f}', 'PNC-SMOKE-B1', 'Synthetic Baby One', 'synthetic baby one', 'MALE', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03', '${f}', 'PNC-SMOKE-B2', 'Synthetic Baby Two', 'synthetic baby two', 'FEMALE', CURRENT_TIMESTAMP);
+    INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "status", "updatedAt") VALUES
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd11', '${f}', '${mother}', 'PNC-SMOKE-ANC', 'ANC', 'OUTPATIENT', 'Synthetic ANC', 'COMPLETED', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd12', '${f}', '${mother}', 'PNC-SMOKE-PNC', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'REGISTERED', CURRENT_TIMESTAMP),
+      ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13', '${f}', 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03', 'PNC-SMOKE-B2', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'REGISTERED', CURRENT_TIMESTAMP);
+    INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "estimatedDeliveryDate", "gravida", "para", "updatedAt")
+    VALUES ('cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd21', '${f}', '${mother}', 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd11', '${u}', DATE '2026-12-01', 1, 0, CURRENT_TIMESTAMP);
+  `);
+  const episode = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd21";
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(label);
+  };
+  const link = baby => `INSERT INTO "PregnancyNewborn" ("id", "episodeId", "newbornPatientId", "linkedById") VALUES (gen_random_uuid(), '${episode}', '${baby}', '${u}')`;
+  await refused(link("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02"), "A baby was linked to a pregnancy that was not delivered");
+  const close = extra => `UPDATE "PregnancyEpisode" SET "status" = 'CLOSED', "closedAt" = CURRENT_TIMESTAMP, "closedById" = '${u}', "outcome" = 'DELIVERED', "outcomeDate" = DATE '2026-12-01'${extra} WHERE "id" = '${episode}'`;
+  await refused(close(""), "A delivery was closed without its delivery details");
+  await refused(close(`, "deliveryMode" = 'SPONTANEOUS_VAGINAL', "deliveryPlace" = 'THIS_FACILITY', "liveBirths" = 0, "stillbirths" = 0`), "A delivery with no births was accepted");
+  await refused(close(`, "deliveryMode" = 'BREECH', "deliveryPlace" = 'THIS_FACILITY', "liveBirths" = 1, "stillbirths" = 0`), "An unknown delivery mode was accepted");
+  await db.exec(close(`, "deliveryMode" = 'SPONTANEOUS_VAGINAL', "deliveryPlace" = 'THIS_FACILITY', "liveBirths" = 1, "stillbirths" = 0`));
+  await refused(link(mother), "A mother was linked as her own baby");
+  await db.exec(link("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02"));
+  await refused(link("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03"), "More babies than live births were linked");
+  await refused(`DELETE FROM "PregnancyNewborn"`, "A newborn link was deleted");
+  const contact = (visit, patient) => `INSERT INTO "PncContact" ("id", "episodeId", "visitId", "patientId") VALUES (gen_random_uuid(), '${episode}', '${visit}', '${patient}')`;
+  await refused(contact("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13", "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03"), "An unlinked baby's visit became a postnatal contact");
+  await refused(contact("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13", mother), "Another patient's visit became the mother's postnatal contact");
+  await db.exec(contact("cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd12", mother));
+  await refused(`DELETE FROM "PncContact"`, "A postnatal contact was deleted");
+  await refused(`UPDATE "PregnancyEpisode" SET "liveBirths" = 3 WHERE "id" = '${episode}'`, "Closed delivery details were edited");
+  console.log("verified delivery details, newborn links within live births, and postnatal contacts of the mother or her linked babies only");
+
+  // Deliveries recorded at a postnatal visit for a mother with no ANC pregnancy here.
+  const m2 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd31", v2 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd32", v3 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd33";
+  await db.exec(`
+    INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt") VALUES
+      ('${m2}', '${f}', 'PNC-SMOKE-M2', 'Synthetic Elsewhere Mother', 'synthetic elsewhere mother', 'FEMALE', CURRENT_TIMESTAMP);
+    INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "status", "updatedAt") VALUES
+      ('${v2}', '${f}', '${m2}', 'PNC-SMOKE-M2-1', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'COMPLETED', CURRENT_TIMESTAMP),
+      ('${v3}', '${f}', '${m2}', 'PNC-SMOKE-M2-2', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'REGISTERED', CURRENT_TIMESTAMP);
+  `);
+  const record = (patient, visit, extra = "", values = "") => `INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "source", "status", "closedAt", "closedById", "outcome", "outcomeDate", "deliveryMode", "deliveryPlace", "liveBirths", "stillbirths", "updatedAt"${extra})
+    VALUES (gen_random_uuid(), '${f}', '${patient}', '${visit}', '${u}', 'DELIVERY_RECORD', 'CLOSED', CURRENT_TIMESTAMP, '${u}', 'DELIVERED', DATE '2026-11-20', 'NOT_KNOWN', 'HOME', 1, 0, CURRENT_TIMESTAMP${values})`;
+  await refused(record(m2, v2, `, "estimatedDeliveryDate"`, `, DATE '2026-11-20'`), "A delivery record carried pregnancy dating");
+  await refused(record(m2, v2, `, "gravida", "para"`, `, 2, 1`), "A delivery record carried an obstetric history");
+  await refused(`INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "source", "updatedAt") VALUES (gen_random_uuid(), '${f}', '${m2}', '${v2}', '${u}', 'DELIVERY_RECORD', CURRENT_TIMESTAMP)`, "An open delivery record was accepted");
+  await refused(`INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "updatedAt") VALUES (gen_random_uuid(), '${f}', '${m2}', '${v2}', '${u}', CURRENT_TIMESTAMP)`, "An ANC pregnancy without an EDD was accepted");
+  await refused(record(mother, "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13").replace("DATE '2026-11-20'", "DATE '2026-12-01'"), "A second delivery on the same date was accepted");
+  await db.exec(record(m2, v2));
+  const recorded = (await db.query(`SELECT "id" FROM "PregnancyEpisode" WHERE "patientId" = '${m2}'`)).rows[0].id;
+  await refused(`INSERT INTO "AncContact" ("id", "episodeId", "visitId") VALUES (gen_random_uuid(), '${recorded}', '${v3}')`, "An ANC contact joined a delivery record");
+  await db.exec(`INSERT INTO "PncContact" ("id", "episodeId", "visitId", "patientId") VALUES (gen_random_uuid(), '${recorded}', '${v3}', '${m2}')`);
+  await refused(`UPDATE "PregnancyEpisode" SET "liveBirths" = 2 WHERE "id" = '${recorded}'`, "A delivery record was edited");
+  await refused(`DELETE FROM "PregnancyEpisode" WHERE "id" = '${recorded}'`, "A delivery record was deleted");
+  const ancSource = (await db.query(`SELECT "source" FROM "PregnancyEpisode" WHERE "id" = '${episode}'`)).rows[0].source;
+  if (ancSource !== "ANC") throw new Error("An ANC pregnancy did not keep source ANC");
+  console.log("verified deliveries recorded without ANC: closed, undated, one per date, never ANC contacts, final");
 }
 await db.close();

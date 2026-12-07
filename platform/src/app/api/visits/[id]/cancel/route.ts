@@ -22,7 +22,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         include: {
           cancellation: true,
           encounters: { select: { status: true } },
-          orders: { select: { id: true, status: true, displayName: true } },
+          clinicDocuments: { select: { status: true, kind: true } },
+          orders: { select: { id: true, status: true } },
           invoice: {
             include: {
               payments: { select: { status: true } },
@@ -48,7 +49,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         data: { status: "CANCELLED", completedAt: cancelledAt },
       });
       await tx.clinicalOrder.updateMany({
-        where: { visitId: visit.id, status: { in: ["DRAFT", "REQUESTED", "IN_PROGRESS"] } },
+        where: { visitId: visit.id, status: { in: ["DRAFT", "REQUESTED"] } },
         data: { status: "CANCELLED", completedAt: cancelledAt },
       });
       if (visit.invoice) {
@@ -59,7 +60,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         await tx.invoice.update({ where: { id: visit.invoice.id }, data: { status: "VOID" } });
       }
       if (visit.appointmentId)
-        await tx.appointment.updateMany({ where: { id: visit.appointmentId }, data: { status: "CANCELLED" } });
+        await tx.appointment.updateMany({ where: { id: visit.appointmentId, facilityId: user.facilityId }, data: { status: "CANCELLED" } });
 
       const cancellation = await tx.visitCancellation.create({
         data: {

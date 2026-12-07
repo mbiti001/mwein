@@ -58,12 +58,122 @@ Legend:
 
 ---
 
+### I-2 Clinic registry (MWEIN_HMIS §4; BUILD_PLAN §8 item 3; branch `claude/clinic-registry`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Clinic name, unique code, department, description, active status, operating schedule (§4) | Functionality | `ClinicService` per facility: code (format CHECK, unique per facility), name, department, description, hours, patients served, active. OPD is "General Outpatient Clinic", Outpatient Services, 24 hours, all ages (§3). | migration `20261207090000_clinic_registry`, `src/lib/clinic-registry.ts` | `clinic-registry.test.ts`; `test:migrations` | Done |
+| OPD, ANC, PNC, CWC, FP, NCD with DM and HTN under NCD (§3–§9) | Functionality | All seeded for every facility. CWC, FP and NCD have no check-in name and cannot be opened (DB CHECK and API) until their module is built and clinically approved. | same | unit, migration, E2E, Playwright | Done (registration only; modules are later phases) |
+| Billing configuration without inferring SHA reimbursability (§13) | Functionality | Each clinic names its consultation tariff code. Seeded codes equal the codes check-in already used, so no charge changes. Opening a clinic needs an active KES tariff. Nothing about SHA benefit is stored or inferred. | `api/clinics/[code]` | route tests | Done |
+| Access permissions (§4, §16) | Security | Reading needs `visit.read`; changes need `admin.catalog`. Reception gets 403. Rows are facility-scoped. | routes | route tests; E2E 403 and cross-facility check | Done |
+| Audit of configuration changes (§16) | Security | `CLINIC_SERVICE_UPDATED` with reason and before/after fingerprints. Code and check-in name are fixed by a trigger. | trigger, route | E2E (exactly one audit per change); `test:migrations` | Done |
+| Patient safety at check-in | Functionality | A closed clinic refuses routine check-in with a clear message. Emergencies are always admitted, and Emergency cannot be switched off. | `api/visits/route.ts` | unit, E2E | Done |
+| Visit linked to a clinic code for reporting (§12) | Reporting | `Visit.clinicCode` recorded at check-in and backfilled from the clinic name. No report uses it yet. | migration | `test:migrations`; E2E | Done (data only) |
+| Assigned healthcare workers, templates, appointment types, registers, reporting categories (§4) | Functionality | Not yet. Added when the OPD dashboard, register and specialty phases need them. | — | — | Gap |
+
+### I-3 Invoice discounts (UX/UI brief "Discounts"; BUILD_PLAN item 10d; branch `claude/invoice-discounts`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Discounts optional, at most 10% cumulative of the eligible pre-discount amount (owner rule) | Functionality | `InvoiceDiscount` rows. The cap is checked in the API in whole cents and again by a trigger that locks the invoice row and compares active discounts with the charges. | migration `20261207120000_invoice_discounts`, `src/lib/invoice-discounts.ts` | unit (10% accepted, 10.01% refused, cumulative); `test:migrations`; native E2E | Done |
+| Payer rules govern covered visits (AGENTS.md: preserve payer and benefit checks) | Functionality | Discounts are refused on any visit with active payer cover (SHA, insurer, employer). Nothing about SHA is changed or inferred. | `api/invoices/[id]/discounts` | route tests; Playwright (no panel when covered) | Done |
+| Actor, reason and amounts recorded; reduction and final balance visible before posting | Security, Functionality | Row keeps who, when, amount, eligible charges and reason. Audit `INVOICE_DISCOUNT_GIVEN` and `INVOICE_DISCOUNT_REVERSED` with before/after amounts. The panel shows balance now, discount and balance after, then a review step before posting. | route, `InvoiceDiscountPanel.tsx` | route tests; E2E audit counts; Playwright | Done |
+| Integrity: no silent edits or deletion | Security | Trigger blocks changes to amount, reason, actor and invoice; one permanent reversal with actor and reason; deletes refused. Idempotency key replays a repeated request. | trigger | `test:migrations`; E2E replay | Done |
+| Balances everywhere count discounts; cash takings never do | Functionality | Payment limit, prepayment clearance (lab, pharmacy, cashier queue), claim drafting, visit completion, admin outstanding, worklist and summaries subtract active discounts. Cash-shift receipts and payment totals do not include them. | listed routes and components | E2E (overpayment refused, PAID after the discounted balance, receipts exclude discount) | Done |
+| Permissions | Security | Give: `billing.write`. Reverse: `billing.reverse`. No new permission. | routes | route tests; E2E nurse 403 | Done |
+| Discount reporting line in finance reports | Reporting | Not yet; discounts are visible per invoice and in the audit trail. | — | — | Gap (with the reporting phase) |
+
+### I-4 Today & Queues / OPD dashboard (MWEIN_HMIS §3; UX/UI brief "Queue list"; BUILD_PLAN item 10b; branch `claude/today-queues`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Waiting, in-progress and completed visits by department; waiting times, pending investigations, referrals, outstanding tasks (§3) | Functionality | `GET /api/today` lists the Nairobi day's visits plus any still open, with stage, wait, next action, clinician, pending lab/imaging orders and referral outcome. Department counts, longest wait, overdue and emergencies. | `src/lib/today-queues.ts`, `api/today` | unit (6); route (4); native E2E | Done |
+| Queue list columns, search, clinic and status filters, priority then wait ordering, visible refresh state (brief) | Functionality | Screen "Today & Queues" under Home: patient and clinic ID, clinic and purpose, acuity, arrival and wait, stage, clinician, next action, Open. Auto-refresh every 30 s; a failed refresh keeps the last data and says how old it is. | `TodayQueues.tsx` | Playwright (5) incl. 390 px | Done |
+| Public displays use anonymized tokens; sensitive details out of shared rows (brief) | Security | Waiting-room display shows only clinic tokens (OPD-001…) numbered by arrival, unrelated to patient or visit numbers. Rows carry identity and workflow state only; the API returns no notes, results, diagnoses or contact fields. | lib, route | unit; E2E field allowlist and unique tokens; Playwright (no names on display) | Done |
+| Access control, facility scope, access audit (§16) | Security | `visit.read`; facility-scoped query; `SENSITIVE_DATA_ACCESSED` (TODAY_QUEUES) recorded before data is returned, fails closed. Capped at 300 rows. | route | route tests; E2E cross-facility and audit count | Done |
+| Hand-off to the next queue from this view | Functionality | Open takes the user to the department screen they work in (existing permissions); transfers stay in the existing queue operations panel. | `openTarget` | Playwright | Done |
+| Per-department wait-time averages over time | Reporting | Not yet (live view only). With the reporting phase. | — | — | Gap |
+
+### I-5 One consultation charge per visit (UX/UI brief owner rule; BUILD_PLAN item 10c; branch `claude/today-queues`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| One KES 500 consultation per eligible visit, stable across retries, transfers and payer changes | Functionality, Integrity | Storage refuses a second consultation line per visit (single-charge migration). Check-in replays return the same visit and charge; transfers and coverage changes do not add or reprice it. | migration `20261206130000_single_charge_per_service`, `api/visits`, coverage route | native E2E `e2e-consultation-charge.mjs` (concurrent replay, repeated check-in 409, transfer loop, cash→SHA→cash, raw second insert refused) | Done |
+| Concurrent registrations do not fail with a conflict (§16 transactional integrity) | Integrity | Patient registration now runs in `workflowTransaction`, so a known-aborted serialization conflict is retried as a whole new transaction instead of returning 409. | `api/patients/route.ts` | route test (retry); Playwright `payment-replay.spec.ts` | Done |
+
+### I-6 Visit cancellation guards (ported from PR #11; branch `claude/cancellation-guards`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| A visit with delivered or documented care cannot be voided (§16 integrity) | Functionality, Integrity | Cancellation is also refused after clinical closure or a signed clinical document (sick sheet, maternity, delivery; gate passes excluded). | `lib/visit-cancellation.ts` | unit (20) | Done |
+| Money and claims are resolved before a visit is voided | Integrity | Refused while a payment is PENDING or CONFIRMED, the invoice is PAID, or a claim is in any state but DRAFT/CANCELLED (e.g. REJECTED). A discount-only part-paid invoice does not block. | lib, cancel route | unit; native E2E | Done |
+| Cancelled visits cannot be revived by stale writes | Integrity | Specimen, laboratory-result and imaging-result routes refuse a cancelled visit inside their transaction; claim status re-reads the claim, invoice and visit inside a retried serializable transaction; an unsigned clinic document on a cancelled visit cannot be saved or signed. Cancel only voids unstarted (DRAFT/REQUESTED) orders and only the facility's own appointment. | order, claim and clinic-document routes | route tests (`diagnostic-cancellation.test.ts`, claim status, clinic documents) | Done |
+| Data minimization in operational messages | Security | Cancellation blockers no longer name completed clinical services. | lib | unit | Done |
+| Emergency care is not cancelled for cover reasons | Clinical safety | The emergency safeguard now also covers "Other cover unavailable", not only SHA outcomes. | lib | unit | Done |
+| Who may cancel | Security | Unchanged: reception, billing, finance manager, facility and system admins. Frontline clinical roles were not added (owner decision). | — | — | Decided |
+### I-7 Family Planning consultation exception (UX/UI brief owner rule; BUILD_PLAN §15; branch `claude/fp-consultation`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| FP walk-ins pay no consultation by default | Functionality | Per-clinic `consultationRule`; check-in to an `ON_CLINICIAN_REQUEST` clinic posts no consultation line. Other clinics unchanged. | migration `20261208090000_fp_consultation_rule`, `api/visits` | unit; check-in route test; verify-migrations; native E2E | Done |
+| A clinician-required consultation adds KES 500 with an audited reason | Functionality, Security | `encounter.write` only; reason 10–300 characters; `CONSULTATION_CHARGE_ADDED` audit with the reason; refused on closed, cancelled or void visits and on clinics that charge at check-in. | `api/visits/[id]/consultation-charge` | route tests (6); native E2E (reception 403, short reason 422) | Done |
+| One fee per visit, stable across retries and concurrency (§16 transactional integrity) | Integrity | Existing single-consultation-fee index; repeat and concurrent requests return the stored fee. | route; storage index | native E2E (3 concurrent + replay → one line, one audit) | Done |
+| Owner's FP prices, not invented | Functionality | IUCD insertion 1,500, IUCD removal 500, implant removal 500 and FP consultation 500 (KES), from the owner's brief; seeded once, never overwriting. | migration, bootstrap | unit; verify-migrations; native E2E | Done |
+| Clinic opening is an owner decision | Governance | FP opens by migration only because the owner confirmed the prices and asked for it (2026-12-06), and only where its tariff is an active KES item; later open/close is the audited registry change. | migration, registry | verify-migrations (stays closed without a usable tariff); E2E | Done |
+| Data minimization | Security | Clinical users see only the consultation fee line of the invoice. | `api/visits` | — | Done |
+| FP clinical module and MOH FP reporting | Functionality, Reporting | Not built. Needs verified MOH guidance and clinical approval (§12, §20). | — | — | Gap |
+
+### I-8 ANC pregnancy episodes and register (MWEIN_HMIS §5, Phase 2; BUILD_PLAN §16; branch `claude/anc-pregnancy-episode`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Pregnancy registration and episode tracking | Functionality | The first ANC assessment registers the pregnancy from its own dating and obstetric history. Later ANC visits are linked as numbered contacts. One open pregnancy per patient is enforced in storage. | migration `20261209090000_anc_pregnancy_episodes`, `lib/anc-episodes-db.ts`, `api/service-points` | unit (anc-episodes, anc-episodes-db); verify-migrations; native E2E | Done |
+| Pregnancy record integrity (§16) | Integrity | Registration changes only from the opening visit. A closed pregnancy and its outcome cannot be edited or deleted, and contacts cannot be moved or deleted (triggers). Linking runs inside the assessment's serializable transaction. A pregnancy past its EDD needs its outcome before the next one is registered. | migration triggers; lib | verify-migrations (direct SQL edits refused); native E2E | Done |
+| ANC register and pregnancy dashboard | Functionality | Open, high-risk, missed-contact, past-EDD and closed views. Risk and next contact come only from what the clinician recorded; there is no derived scoring. | `api/anc/register`, `AncRegister.tsx` | route tests; native E2E; Playwright `anc-register.spec.ts` (including 390 px) | Done |
+| Outcome recording | Functionality, Security | `encounter.write` is required. The outcome must be one of a fixed set, with a date or a note where needed. Audit event `ANC_PREGNANCY_CLOSED`; free-text notes are kept out of the audit trail. | `api/anc/episodes/[id]` | route tests; native E2E (422, repeat 409) | Done |
+| Least privilege and audited reads | Security | The register needs `clinical.summary.read` (clinician and medical director), so reception gets 403. Every register read is a `SENSITIVE_DATA_ACCESSED` disclosure (`ANC_REGISTER`), and data is withheld if that audit fails. Rows show only name, number, G/P, dates and flags. | route | route tests; native E2E | Done |
+| Configurable ANC contact schedule | Functionality, Clinical safety | Not configured. No schedule is invented; it needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
+| MOH ANC register (MOH 405) and KHIS indicators | Reporting | Not built. Needs verified current forms and approved KHIS mapping (D5). | — | — | Gap |
+| Delivery and PNC linkage | Functionality | Built in I-9. | — | — | Done (I-9) |
+| Ultrasound re-dating | Functionality | Not built. | — | — | Gap |
+
+### I-9 Delivery record, newborn linkage and postnatal register (MWEIN_HMIS §5–6, Phase 2; BUILD_PLAN §17; branch `claude/delivery-pnc-linkage`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Delivery outcome details | Functionality, Integrity | A delivered pregnancy must have a mode, place, live births and stillbirths, each from a fixed set or range; other outcomes cannot carry them. Validated in the API and by a database CHECK. | migration `20261210090000_delivery_pnc_linkage`, `lib/anc-episodes.ts`, `api/anc/episodes/[id]` | unit; route tests; verify-migrations; native E2E (422 without details) | Done |
+| Separate mother and baby records, linked (§6) | Functionality, Integrity | A baby's own patient record is linked to the delivery and a `MOTHER_OF` relationship is recorded. The database refuses: links before delivery, the mother as her own baby, other facilities, more babies than live births, and changing or deleting a link. Dates of birth must match the delivery date to within one day. | `api/anc/episodes/[id]/newborns`, migration trigger | route tests; verify-migrations; native E2E; Playwright (twins) | Done |
+| Integrated PNC with separate documentation and billing (§6) | Functionality, Billing | Postnatal reviews are linked per person and numbered per person. Each visit keeps its own record and invoice, and no combined charge is created. Child-welfare reviews are not counted. A contact can only belong to the mother or a linked baby (trigger). | `lib/pnc-db.ts`, `api/service-points` | unit; verify-migrations (forged contact refused); native E2E | Done |
+| Dedicated postnatal register (§6) | Functionality | Deliveries (babies to link, contacts, next contact) and all postnatal attendances. The next contact comes only from clinicians' follow-up dates. | `api/pnc/register`, `PncRegister.tsx` | route tests; native E2E; Playwright `pnc-register.spec.ts` (including 390 px) | Done |
+| Least privilege, audit and data minimization | Security | Linking needs `encounter.write` (so reception gets 403). The register needs `clinical.summary.read` and every read is a `SENSITIVE_DATA_ACCESSED` disclosure (`PNC_REGISTER`). Audit events: `NEWBORN_LINKED_TO_DELIVERY` and `PNC_CONTACT_LINKED`. Register rows show only names, numbers, dates and counts. | routes | route tests; native E2E | Done |
+| PNC contact schedule | Functionality, Clinical safety | Not configured and not invented. Needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
+| Delivery for mothers with no ANC record here | Functionality | Built in I-11. | — | — | Done (I-11) |
+| MOH postnatal register export and KHIS indicators | Reporting | Not built. Needs verified forms and approved mapping (D5). | — | — | Gap |
+| Immunization / CWC (KEPI schedule); labour and delivery documentation | Functionality | Not built. The schedule needs validation before activation. | — | — | Gap |
+
+### I-10 Specialty clinics screen layout (BUILD_PLAN §18; branch `claude/specialty-clinics-layout`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Simple, usable interface for low-skilled users | Functionality, Usability | Owner-chosen layout: clinic tabs and a plain patient table with explicit "Open" buttons. Counts on the tabs match the table. Accessible names on tabs and buttons; works at 390 px. | `ServicePointsWorkstation.tsx`, `service-points.css` | Playwright full suite (service-assessment, authenticated-workflows, pnc-register specs drive the new layout) | Done |
+| No change to data, permissions or audit | Security, Integrity | Presentation only. The same APIs, permission checks and audited reads are used. | diff limited to the component, its CSS and specs | vitest; Playwright | Done |
+| Clinical dates judged in facility time | Integrity, Clinical safety | ANC check-in accepts a pregnancy test dated the facility's current calendar day at any hour (previously refused 00:00–03:00 Nairobi) and refuses impossible dates. | `lib/clinic-admission.ts`, `api/visits` | unit (01:00 Nairobi case); native E2E | Done |
+
+### I-11 Delivery recorded for a mother with no ANC pregnancy here (MWEIN_HMIS §6; BUILD_PLAN §19; branch `claude/delivery-without-anc`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Record a delivery for a mother first seen at PNC | Functionality | Recorded from her own MCH/PNC visit with date, mode, place and births. Postnatal contacts, newborn linking and the postnatal register then work as for any delivery. | `api/pnc/deliveries`, `lib/pnc-db.ts`, `PncBanner.tsx` | route tests; native E2E; Playwright (desktop and 390 px) | Done |
+| Record integrity (§16) | Integrity | Created closed and final (trigger). A CHECK keeps delivery records undated and ANC episodes dated. One delivery per mother per date (unique index). No ANC contacts on a delivery record (trigger). Created in a serializable transaction. | migration `20261211090000_delivery_without_anc` | verify-migrations (direct SQL bypasses refused); native E2E (repeat 409) | Done |
+| No implied clinical history | Clinical safety | No EDD, LMP, gravida or parity is stored or shown for these mothers; the ANC register does not list them. | lib, `api/anc/register` | unit; native E2E | Done |
+| Least privilege, audit, minimization | Security | `encounter.write` is required (reception gets 403). Audit event `DELIVERY_RECORDED_WITHOUT_ANC` with ids only, no free text. A mother with an open ANC pregnancy is sent to the ANC register instead. | route, lib | route tests; native E2E | Done |
+| Gravida/parity for these mothers; MOH postnatal register export | Functionality, Reporting | Not built. | — | — | Gap |
+
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
 | Backlog item | DHA compliance step to satisfy before "done" | Area |
 |---|---|---|
 | Allergy lifecycle (P0) | Recorded allergy fires the prescribing alert. NKA is an explicit assertion. Audited amendment history. Clinician-reviewed wording. | Functionality, Security |
-| Clinic registry (`ClinicService`, codes OPD/ANC/PNC/CWC/FP/NCD/DM/HTN) | Access permissions per clinic. Billing configuration links tariff codes without inferring SHA reimbursability. | Functionality |
 | Multi-clinic encounters per visit | Per-encounter signing lock and signed-record amendment history. No duplicate consultation charge. | Functionality, Security |
 | Structured history, ROS and examination | Clinician sign-off of the template (D8). Data minimization in exports. | Functionality |
 | Follow-up → appointment, defaulter tracking, SMS | Consent and confidentiality controls for communications. Audited message history. | Functionality, Security |

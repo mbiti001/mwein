@@ -6,9 +6,9 @@ import { activeServiceTasks, type FlowVisit, type ServicePointCode } from "./ser
  * Screens and their permissions are unchanged; only how they are grouped and found.
  */
 export type ModuleScreen =
-  | "dashboard" | "registration" | "visit" | "appointments" | "followUps"
+  | "dashboard" | "today" | "registration" | "visit" | "appointments" | "followUps"
   | "triage" | "consultation" | "diagnosticReviews" | "summaries"
-  | "servicePoints" | "forms" | "diagnostics" | "imaging" | "pharmacy" | "billing"
+  | "servicePoints" | "ancRegister" | "pncRegister" | "forms" | "diagnostics" | "imaging" | "pharmacy" | "billing"
   | "reports" | "surveillance" | "admin";
 
 /** A screen is shown when the user holds any one of the listed permissions. */
@@ -25,7 +25,10 @@ export type DepartmentModule = {
 export const FORMS_PERMISSION = "clinic.forms";
 
 export const departmentModules: readonly DepartmentModule[] = [
-  { key: "home", label: "Home", entries: [{ screen: "dashboard", label: "Home", anyOf: [] }] },
+  { key: "home", label: "Home", entries: [
+    { screen: "dashboard", label: "Home", anyOf: [] },
+    { screen: "today", label: "Today & Queues", anyOf: ["visit.read"] },
+  ] },
   { key: "reception", label: "Reception", entries: [
     { screen: "registration", label: "Registration", anyOf: ["patient.create"] },
     { screen: "visit", label: "Patient check-in", anyOf: ["visit.create"] },
@@ -41,7 +44,9 @@ export const departmentModules: readonly DepartmentModule[] = [
     { screen: "summaries", label: "Patient records", anyOf: ["clinical.summary.read"] },
   ] },
   { key: "clinics", label: "Specialty clinics", entries: [
-    { screen: "servicePoints", label: "Specialty service points", anyOf: ["encounter.write"] },
+    { screen: "servicePoints", label: "Specialty clinics", anyOf: ["encounter.write"] },
+    { screen: "ancRegister", label: "ANC register", anyOf: ["clinical.summary.read"] },
+    { screen: "pncRegister", label: "Postnatal register", anyOf: ["clinical.summary.read"] },
     { screen: "forms", label: "Clinic forms", anyOf: [FORMS_PERMISSION] },
   ] },
   { key: "laboratory", label: "Laboratory", queue: "LABORATORY", entries: [
@@ -112,7 +117,7 @@ export type HomeWorkTile = { department: string; screen: ModuleScreen; label: st
 const HOME_TILES: readonly (Omit<HomeWorkTile, "waiting"> & { allowed: (has: (permission: string) => boolean) => boolean })[] = [
   { department: "triage", screen: "triage", label: "Triage", hint: "Vitals and triage", queue: "TRIAGE", allowed: has => has("triage.write") || has("vitals.write") },
   { department: "consultation", screen: "consultation", label: "Consultation", hint: "See the doctor's patients", queue: "CONSULTATION", allowed: has => has("encounter.write") },
-  { department: "clinics", screen: "servicePoints", label: "Service points", hint: "Specialty clinics", allowed: has => has("encounter.write") },
+  { department: "clinics", screen: "servicePoints", label: "Specialty clinics", hint: "ANC, postnatal, diabetes and other clinics", allowed: has => has("encounter.write") },
   { department: "laboratory", screen: "diagnostics", label: "Lab queue", hint: "Collect and report tests", queue: "LABORATORY", allowed: has => has("laboratory.write") },
   { department: "radiology", screen: "imaging", label: "Imaging queue", hint: "X-ray and ultrasound", queue: "IMAGING", allowed: has => has("imaging.write") },
   { department: "pharmacy", screen: "pharmacy", label: "Pharmacy queue", hint: "Dispense medicines", queue: "PHARMACY", allowed: has => has("pharmacy.dispense") && has("inventory.view") },

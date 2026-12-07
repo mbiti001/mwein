@@ -1,4 +1,5 @@
 import { patientAgeYears, type PatientDemographics } from "./domain";
+import { dateInTimeZone } from "./pregnancy-dating";
 
 export const ANC_CLINICAL_REFERENCE =
   "WHO recommendations on antenatal care for a positive pregnancy experience (2016); WHO Global standards for quality health care services for adolescents (2025)";
@@ -19,6 +20,7 @@ export function assessAncAdmission(
   patient: PatientDemographics,
   evidence: AncAdmissionInput | undefined,
   now = new Date(),
+  timeZone = "Africa/Nairobi",
 ): AncAdmissionDecision {
   const age = patientAgeYears(patient, now);
   if (!evidence)
@@ -44,8 +46,10 @@ export function assessAncAdmission(
       reason:
         "Only a confirmed positive result can open a routine ANC visit. Route negative, pending or untested patients to pregnancy confirmation or general clinical assessment.",
     };
+  // Judge the test date against the facility's own calendar day, not UTC midnight.
   const testedAt = new Date(`${evidence.testedAt}T00:00:00.000Z`);
-  if (!Number.isFinite(testedAt.getTime()) || testedAt.getTime() > now.getTime())
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(evidence.testedAt) && Number.isFinite(testedAt.getTime()) && testedAt.toISOString().slice(0, 10) === evidence.testedAt;
+  if (!validDate || evidence.testedAt > dateInTimeZone(now, timeZone))
     return {
       admitted: false,
       safeguardingReviewRequired: false,

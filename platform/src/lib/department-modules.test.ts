@@ -38,7 +38,7 @@ describe("department modules", () => {
     expect(tiles.map(tile => [tile.label, tile.waiting])).toEqual([["Triage", 2], ["Lab queue", 0], ["Cashier queue", 1]]);
     expect(homeWorkTiles(["visit.create", "patient.create"], {})).toEqual([]);
     const clinician = homeWorkTiles(["encounter.write"], { CONSULTATION: 4 });
-    expect(clinician.map(tile => tile.label)).toEqual(["Consultation", "Service points"]);
+    expect(clinician.map(tile => tile.label)).toEqual(["Consultation", "Specialty clinics"]);
     expect(clinician[1].waiting).toBeUndefined();
     // Each tile opens a screen that its department's menu also offers.
     for (const tile of homeWorkTiles(["triage.write", "encounter.write", "laboratory.write", "imaging.write", "pharmacy.dispense", "inventory.view", "billing.read"], {}))

@@ -1,4 +1,5 @@
 import { auditedOperationalJson } from "@/lib/audited-json";
+import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { db } from "@/lib/db";
 import { requirePermission, SESSION_IDLE_MS } from "@/lib/auth";
 import { apiError } from "@/lib/http";
@@ -16,7 +17,7 @@ export async function GET() {
       db.visit.count({ where: { facilityId: user.facilityId, status: { in: ["REGISTERED", "AWAITING_TRIAGE", "AWAITING_CLINICIAN", "UNDER_CONSULTATION", "ORDERS_PENDING", "AWAITING_RESULTS", "AWAITING_PHARMACY", "AWAITING_PAYMENT"] } } }),
       db.visit.count({ where: { facilityId: user.facilityId, createdAt: { gte: today } } }),
       db.user.count({ where: { facilityId: user.facilityId, status: "ACTIVE" } }),
-      db.invoice.findMany({ where: { visit: { facilityId: user.facilityId }, status: { in: ["OPEN", "READY", "PART_PAID"] } }, include: { items: true, payments: { where: { status: "CONFIRMED" } } } }),
+      db.invoice.findMany({ where: { visit: { facilityId: user.facilityId }, status: { in: ["OPEN", "READY", "PART_PAID"] } }, include: { items: true, payments: { where: { status: "CONFIRMED" } }, discounts: ACTIVE_DISCOUNTS } }),
       db.claim.count({ where: { invoice: { visit: { facilityId: user.facilityId } }, status: { in: ["DRAFT", "REJECTED"] } } }),
       db.purchaseOrder.count({ where: { facilityId: user.facilityId, status: "SUBMITTED" } }),
       db.session.findMany({ where: { user: { facilityId: user.facilityId }, expiresAt: { gt: new Date() }, lastSeenAt: { gt: idleCutoff } }, include: { user: { select: { displayName: true, email: true } } }, orderBy: { lastSeenAt: "desc" }, take: 20 }),
@@ -26,7 +27,7 @@ export async function GET() {
       db.governanceEvidence.findMany({ where: { facilityId: user.facilityId } }),
     ]);
     const databaseLatencyMs = Date.now() - queryStartedAt;
-    const outstanding = openInvoices.reduce((sum, invoice) => sum + invoice.items.reduce((value, item) => value + Number(item.quantity) * Number(item.unitPrice), 0) - invoice.payments.reduce((value, payment) => value + Number(payment.amount), 0), 0);
+    const outstanding = openInvoices.reduce((sum, invoice) => sum + invoice.items.reduce((value, item) => value + Number(item.quantity) * Number(item.unitPrice), 0) - invoice.payments.reduce((value, payment) => value + Number(payment.amount), 0) - discountTotal(invoice.discounts), 0);
     const inNinetyDays = new Date(Date.now() + 90 * 86400000);
     const lowStock = stock.filter(item => item.reorderLevel != null && item.inventoryBatches.reduce((sum, batch) => sum + Number(batch.quantityAvailable), 0) <= Number(item.reorderLevel));
     const expiringStock = stock.filter(item => item.inventoryBatches.some(batch => batch.expiryDate <= inNinetyDays && Number(batch.quantityAvailable) > 0));

@@ -4,6 +4,288 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-07 — Claude — Delivery recorded for a mother with no ANC here (branch `claude/delivery-without-anc`)
+
+**What:** closes the BUILD_PLAN §17 / DHA I-9 gap. BUILD_PLAN §19, DHA matrix I-11. Migration `20261211090000_delivery_without_anc` is additive; its rollback is destructive once records exist (see `ROLLBACK.md`).
+- On a mother's MCH/PNC visit with no delivery recorded, the delivery banner offers **Record the delivery** (date, mode, place, live births, stillbirths).
+- The record is a closed, final `PregnancyEpisode` with `source = 'DELIVERY_RECORD'` and no EDD, LMP, gravida or parity. Her postnatal reviews, baby linking and the Postnatal register then work as for any delivery. The ANC register does not list it.
+- `POST /api/pnc/deliveries` (`encounter.write`, audit `DELIVERY_RECORDED_WITHOUT_ANC`) refuses:
+  - non-PNC or closed visits;
+  - male patients and linked babies;
+  - an open ANC pregnancy (record its outcome in the ANC register instead);
+  - future dates and dates over 365 days ago;
+  - a second record for the same date (also a database unique index).
+- The delivery fields are shared with the ANC register (`DeliveryFields`).
+
+**Tests:**
+- vitest 1669 passed (new route tests; ANC/PNC register and episode tests updated for the source filter); tsc clean.
+- `verify-migrations.mjs` passed with a new block. The database refuses a delivery record that:
+  - is dated, carries G/P, or is open;
+  - duplicates a same-day delivery;
+  - is edited or deleted;
+  - receives an ANC contact.
+  It also refuses an ANC episode without an EDD. Existing rows keep source ANC. The first run failed on the fixture (two open visits for one patient); the fixture was fixed.
+- Native E2E exit 0, new steps 201–202:
+  - reception 403, future date 422, record 201, repeat 409, audit;
+  - postnatal contact 1;
+  - baby linked;
+  - kept out of the ANC register;
+  - 409 while an ANC pregnancy is open.
+- Playwright: `pnc-register.spec.ts` (new: record from the banner on desktop and at 390 px; register label) and `anc-register.spec.ts`, 12 of 12. Full suite 232 passed on a rebuilt app and fresh database.
+- The local Postgres had stopped after the session restart and was restarted before testing.
+
+**Next:**
+- The ANC and PNC contact schedules, once clinically approved schedules are supplied.
+- MOH 405 / postnatal register exports, after the forms and KHIS mapping are verified.
+
+---
+
+## 2026-12-06 — Claude — Menu item renamed "Specialty clinics"; ANC check-in date fixed to facility time (branch `claude/rename-specialty-clinics`)
+
+**What:** at the owner's request, the menu item, home tile and page title formerly "Specialty service points" / "Service points" are now "Specialty clinics". This is a wording change only; specs were updated to the new name. The home tile and the menu item now share the name, so specs use `.first()`.
+- **Bug fixed while verifying:** ANC check-in compared the pregnancy-test date with midnight UTC. Between 00:00 and 03:00 Nairobi time it therefore refused a test dated that same day as "in the future". `assessAncAdmission` now judges the date against the facility's own calendar day (`dateInTimeZone`, facility time zone from the signed-in user), and rejects impossible dates such as 30 February. Unit test added for 01:00 Nairobi.
+- The ANC and PNC native E2E scripts also computed "today" in UTC; they now use Nairobi dates, as the application does.
+
+**Tests:** vitest 1653 passed; tsc clean. Native E2E exit 0 and Playwright full suite 229 passed on a rebuilt app and fresh database, run at about 00:40 Nairobi time (inside the window the bug affected).
+- Earlier failed runs on this branch, all before the app was reached or traced to the causes above:
+  1. the local test database had stopped, so the native E2E could not start and all 229 browser tests failed to connect;
+  2. after midnight Nairobi time, the PNC E2E step expected UTC day counts (test bug);
+  3. after fixing that, ANC check-in refused today's test date (the app bug above).
+
+---
+
+## 2026-12-06 — Claude — Simpler specialty clinics screen (branch `claude/specialty-clinics-layout`)
+
+**What:** the owner disliked the specialty clinic card format. Asked to choose, they wanted the layout redesigned (not removed) and picked "tabs across the top" from two mock-ups. BUILD_PLAN §18, DHA matrix I-10. PR #46 (delivery/PNC) was merged to main first, after green CI, at the owner's instruction.
+- The cards, icons and descriptions are replaced by one row of clinic tabs with open-visit counts, then a plain patient table with an Open button per row. On a phone the tabs wrap and the rows stack.
+- Layout only: the clinics, records, registers, APIs and permissions are unchanged.
+- Specs updated to the new selectors. `service-assessment-capture.spec.ts` now searches for its own patient, because the queue lists at most eight.
+
+**Tests:** vitest 1652 passed; tsc clean; Playwright full suite 229 passed against the rebuilt production app. The first full run on this branch had 25 failures, all from one spec selector (`/^Walk-in,/`, whereas the accessible name has a space before the comma). That selector was fixed, and then the full suite was re-run on a fresh database.
+
+**Next:** unchanged: the ANC/PNC schedules await the owner's clinically approved schedules.
+
+---
+
+## 2026-12-06 — Claude — Delivery record, newborn linkage and postnatal register (branch `claude/delivery-pnc-linkage`)
+
+**What:** the second maternal slice (MWEIN_HMIS §5–6, Phase 2). BUILD_PLAN §17, DHA matrix I-9. Migration `20261210090000_delivery_pnc_linkage` (additive; rollback in `ROLLBACK.md`). PR #45 (ANC) was merged to main first, after green CI.
+- Closing a pregnancy as delivered now records the mode and place of delivery, live births and stillbirths (API and database CHECK).
+- Each baby keeps their own patient record. A clinician links it to the delivery from the new "Postnatal register" screen, which also records the `MOTHER_OF` relationship. The baby's date of birth must match the delivery; no more babies than live births; links are final.
+- Mother, newborn, and mother-and-newborn postnatal reviews on MCH/PNC are linked to the delivery as postnatal contacts, numbered per person. Each visit keeps its own record and bill. The MCH/PNC screen shows a delivery banner and pre-fills the delivery date.
+- Postnatal register: deliveries (babies to link, contacts, next contact) and all postnatal attendances; clinicians and medical director only; reads audited.
+- Not built: the PNC contact schedule (needs verified Kenyan guidance and clinical approval), recording a delivery for a mother with no ANC record here, the MOH postnatal register export / KHIS, immunization/CWC, labour and delivery documentation.
+
+**Tests:**
+- vitest full suite 1652 passed (new: `pnc.test.ts`, `pnc-db.test.ts`, newborn-link and PNC register route tests, delivery-detail cases). Two fixes made afterwards (repeat-link order, per-person next contact) were checked by re-running their own test files, which passed; tsc clean.
+- `verify-migrations.mjs` passed with a new delivery/PNC block, which refuses:
+  - linking before delivery;
+  - closing as delivered without details, with zero births, or with an unknown mode;
+  - the mother linked as her own baby;
+  - more babies than live births;
+  - deleting a link;
+  - a contact for an unlinked baby or on another patient's visit;
+  - deleting a contact;
+  - editing a closed delivery.
+- Native E2E exit 0, with new steps 197–200:
+  - delivery details are kept;
+  - baby linking: reception 403, mismatched date of birth 422, link 201, repeat 200, an extra baby 409, relationship recorded;
+  - mother and baby PNC contacts, with a forged contact refused by the database;
+  - register views; reception 403.
+- Playwright: `pnc-register.spec.ts` 5 of 5 (register, twin linking, attendances at 390 px, PNC banner with pre-fill, ANC delivery form) and `anc-register.spec.ts` 4 of 4.
+- Playwright full suite: 229 passed (rebuilt production app, after a CSS fix that keeps the delivery fields inside the narrow register column).
+
+**Next:**
+- The ANC and PNC contact schedules, once the owner supplies clinically approved schedules.
+- Recording a delivery for a mother first seen at PNC.
+- MOH 405 and postnatal register exports, after the forms and KHIS mapping are verified.
+
+---
+
+## 2026-12-06 — Claude — ANC pregnancy episodes and register (branch `claude/anc-pregnancy-episode`)
+
+**What:** the first ANC slice (MWEIN_HMIS §5, Phase 2). BUILD_PLAN §16, DHA matrix I-8. Migration `20261209090000_anc_pregnancy_episodes` (additive; rollback in `ROLLBACK.md`). PR #44 (Family Planning) was merged to main first, after green CI.
+- Pregnancy episodes: the first ANC assessment registers the pregnancy and every later ANC visit becomes a numbered contact. One open pregnancy per patient. A closed pregnancy is final in the database.
+- The ANC assessment shows a pregnancy banner: contact number, EDD, gestation today and G/P.
+- New "ANC register" screen (Specialty clinics; clinicians and medical director) with views for open, high-risk, missed-next-contact, past-EDD and closed pregnancies, plus outcome recording.
+- Not built: the ANC contact schedule (needs verified Kenyan guidance and clinical approval), MOH 405 register export, delivery/PNC linkage, ultrasound re-dating.
+
+**Tests:**
+- vitest 1631 passed (38 new); tsc clean.
+- `verify-migrations.mjs` passed with a new ANC block, which refuses:
+  - a second open pregnancy;
+  - para ≥ gravida;
+  - closing without an outcome;
+  - an unknown outcome;
+  - moving a pregnancy to another patient;
+  - editing or deleting a closed pregnancy;
+  - moving or deleting a contact.
+- Native E2E exit 0, with new steps 192–196:
+  - registration once, updated from the opening visit;
+  - contact 2 leaves the registration unchanged;
+  - high-risk and missed-contact views; reception gets 403; register reads are audited;
+  - final closure; the database refuses an outcome edit;
+  - an overdue pregnancy's outcome is required before a new registration.
+- Playwright: `anc-register.spec.ts` 4 of 4, including 390 px.
+- Playwright full suite: 223 passed and 1 failed. The failure was `authenticated-workflows.spec.ts` "blocks senseless ANC counts": its `/^ANC/` button selector now also matched the new "ANC register" menu entry. The selector was scoped to the service-point cards. After that, `anc-register.spec.ts` and `authenticated-workflows.spec.ts` were re-run and all passed; the full suite was not re-run after this spec-only change.
+
+**Next:**
+- The ANC contact schedule, as an admin-configured table that stays inactive until clinically approved, once the owner supplies the approved schedule.
+- Then delivery and PNC linkage.
+
+## 2026-12-06 — Claude — Family Planning consultation exception (branch `claude/fp-consultation`)
+
+**What:** the owner's Family Planning charging rule (UX/UI brief). BUILD_PLAN §15, DHA matrix I-7. Migration `20261208090000_fp_consultation_rule` (additive; rollback in `ROLLBACK.md`).
+- Each clinic has a consultation rule. Family Planning charges only when a clinician adds the fee; every other clinic still charges at check-in.
+- FP has check-in name "Family Planning" and tariff `CONSULT-FAMILY PLANNING`, and is **open for check-in**: the owner confirmed the prices and asked for it to open. It opens only where its tariff is an active KES item; administrators can close it in the clinic registry.
+- Clinicians get a "Consultation fee" panel on the Procedures step. Adding the fee needs a reason, which is audited (`CONSULTATION_CHARGE_ADDED`). Repeat or concurrent requests return the one stored fee.
+- Owner's prices seeded once per facility, never overwriting: FP consultation KES 500, IUCD insertion 1,500, IUCD removal 500, implant removal 500.
+- Not built: FP clinical content (method records, follow-up schedules, MOH FP register). It needs verified MOH guidance and clinical approval.
+
+**Tests:**
+- vitest 1554 passed; tsc clean.
+- `verify-migrations.mjs` passed, including the new FP block (rule constraint, opens only with a usable tariff, once-only tariff, no overwrite).
+- Native E2E exit 0, with new steps 188–191:
+  - FP open for check-in with its rule;
+  - no fee at check-in;
+  - reception gets 403 and a short reason gets 422;
+  - 3 concurrent requests plus a replay leave one KES 500 line and one audit;
+  - the procedure prices.
+- Playwright: `fp-consultation-charge.spec.ts` 3 of 3, including 390 px. Full suite 219 passed and 1 failed: `clinic-registry.spec.ts`, which still expected FP to say "Module not built". That spec was updated to the new behaviour and then passed 3 of 3. The full suite was not re-run after that spec-only change.
+
+**Follow-up (same branch):** the owner confirmed the FP prices are current and asked for the clinic to open. The migration and seed now open FP wherever its tariff is usable.
+
+**Next:** FP clinical module, after clinical sign-off.
+## 2026-12-06 — Claude — Stack merged; old PRs reviewed; cancellation guards (branch `claude/cancellation-guards`)
+
+**Merged to main (owner asked):** #38, #39, #40. main CI after merge: platform and legacy both green.
+
+**Older PRs reviewed against main (owner chose the outcome for each):**
+- #1 closed as superseded (main removed those root files on purpose).
+- #4 closed as superseded. Follow-up: claims dashboard and extra claim statuses on main's payer design, with deadlines from the SHA contract profile, not constants.
+- #8: privacy/DPIA documents ported in #41 (hosting-ID evidence folder left out); close #8 when #41 merges.
+- #12: website part ported in #42 (the `legacy/` move is held until the owner confirms how the root app is hosted); close #12 when #42 merges.
+- #11: guards ported here; close #11 when this merges. Frontline clinical roles were NOT given `visit.cancel` (owner decision).
+
+**What (this branch):** DHA matrix I-6.
+- More cancellation blockers: clinical closure, signed clinical documents, pending payments, claims in any non-draft state. Blocker text no longer names clinical services. The emergency safeguard also covers "Other cover unavailable".
+- Found by the native E2E: a discount-only invoice reads PART_PAID, so PART_PAID alone no longer blocks; a CONFIRMED payment or PAID status does.
+- Cancelled visits refuse specimen, laboratory and imaging writes, claim progression (now read inside a retried transaction) and saving/signing an unsigned clinic document.
+- Cancel voids only DRAFT/REQUESTED orders and only the facility's own appointment.
+- No migration.
+
+**Tests:** vitest 1584 passed; tsc clean; native E2E exit 0; Playwright full suite 217 of 217.
+
+---
+
+## 2026-12-06 — Claude — Item 10c consultation charge; registration retry (branch `claude/today-queues`)
+
+**What:**
+- New native E2E step `scripts/e2e-consultation-charge.mjs` (run from `e2e-outpatient.mjs` with synthetic data only). It proves the visit keeps exactly one KES 500 consultation line across:
+  - concurrent replayed check-ins, and a repeated independent check-in (409 with the existing visit);
+  - queue transfers to consultation, back to triage and to consultation again;
+  - a payer change from cash to SHA and back (the synthetic patient has a synthetic SHA number, as the coverage route requires);
+  - a direct second consultation insert, which storage refuses.
+- BUILD_PLAN: the consultation-charge rule is now Done. DHA matrix I-5.
+- Fix: patient registration (`POST /api/patients`) now runs in `workflowTransaction`, so a known-aborted serialization conflict retries as a new transaction instead of returning 409. Found when the full Playwright suite failed once on `payment-replay.spec.ts` (registration 409 under load).
+
+**Tests (this commit):**
+- vitest 1545 passed (new registration retry test); tsc clean.
+- Native E2E passed, including steps 184–186 (item 10c).
+- Playwright full suite against the production build: 217 of 217 passed (the previous run on the same branch before the fix had 216 passed, 1 failed in `payment-replay.spec.ts`).
+
+**Next:**
+1. Phase 4 Family Planning consultation exception, once the owner confirms prices.
+2. PR #38 still needs the owner's call on the lab-verification retry budget (see PR comment).
+
+---
+
+## 2026-12-06 — Claude — Today & Queues (branch `claude/today-queues`), item 10b
+
+**What:** a facility-wide view of today's visits (MWEIN_HMIS §3, the UX brief's queue list). BUILD_PLAN §14, DHA matrix I-4. No schema change.
+- `GET /api/today` requires `visit.read`. It returns the Nairobi day's visits plus any still open, is facility-scoped and access-audited (TODAY_QUEUES), and is capped at 300 rows. It returns identity and workflow state only.
+- The "Today & Queues" screen sits under Home:
+  - Summary tiles and department counts with the longest wait.
+  - Search, plus clinic and status filters.
+  - Ordering by clinical priority, then wait.
+  - "Open" takes the user to their own department screen.
+  - Refreshes every 30 s; a failed refresh keeps the last data and says how old it is.
+- The waiting-room display shows anonymized clinic tokens (OPD-001…), numbered by arrival.
+
+**Tests:**
+- vitest 1544 passed, including `today-queues.test.ts` (6) and `api/today/route.test.ts` (4).
+- tsc clean.
+- Native E2E passed, with a new step: facility scope, field allowlist, unique tokens, priority order and the access audit.
+- `e2e/today-queues.spec.ts` 5 of 5, including 390 px.
+- Screenshots were sent to the owner.
+
+**Found and fixed during the work:** the first display tokens used the visit-number tail and repeated (OPD-002 many times). They are now numbered per clinic by arrival.
+
+**CI:** PR #38 had one failing platform run on `local-reports.spec.ts:14`, an unrelated flake; the other run of the same commit passed, and a re-run was requested. A separate task was suggested to stabilise that test and `triage-consolidation.spec.ts:60`.
+
+**Next:**
+1. Item 10c: consultation-charge replay across transfer and payer change.
+2. Phase 4 Family Planning consultation exception with the owner's prices.
+
+---
+
+## 2026-12-06 — Claude — Invoice discounts (branch `claude/invoice-discounts`, PR #39); #37 merged
+
+**Merged:** PR #37 (`codex/encounter-workspace` into `main`) merged at `1122754` after green CI. PR #38 (clinic registry) now shows only its own 2 commits against `main`.
+
+**CI flake fixed on #38 (`95304a1`).**
+- Problem: `check-in-reliability.spec.ts:159` intermittently got 409 "The record changed".
+- Cause: check-in retried only Prisma P2034/P2002, three times. A raw SQLSTATE 40001 abort surfaced when worklist polling appended access audits at the same moment.
+- Fix: use the shared `isRetryableTransactionConflict` classifier, with five attempts and a short jitter.
+- Evidence: locally 3 of 8 repeats failed before the fix; 10 of 10 passed after.
+
+**Invoice discounts** (`8ced9df`; BUILD_PLAN §13, DHA matrix I-3):
+- Cash visits only, at most 10% cumulative of the charges.
+- Enforced in the API in whole cents, and again by a trigger under an invoice lock.
+- Audited, idempotent, reversible once, never deleted.
+- Active discounts count like confirmed payments in every balance; cash takings never include them.
+- Tests:
+  - vitest 1534 passed.
+  - tsc clean.
+  - `test:migrations` passed, including the discount block.
+  - Native E2E 249 steps passed, 3 of them new.
+  - `e2e/invoice-discounts.spec.ts` 4 of 4.
+  - Full Playwright suite (one worker): 211 passed, 1 failed. The failure was `triage-consolidation.spec.ts:60`, a timing-dependent retry test unrelated to billing; it then passed 5 of 5 when run alone.
+
+**Next:**
+1. Item 10b: Today & Queues dashboard.
+2. Item 10c: consultation-charge replay across transfer and payer change.
+3. A discount line in finance reports, with the reporting phase.
+
+---
+
+## 2026-12-06 — Claude — Stack merged; clinic registry (branch `claude/clinic-registry`)
+
+**Merge (owner asked: "merge all the PRs into main").** PRs #14–#36 were merged into their bases. The side branches (#14/#20, #15, #17, #18) conflicted with the main chain. The conflicts were resolved on those branches by keeping both sides, then tested together:
+- vitest 1500 passed; `test:migrations` 68 migrations; native E2E 242 steps; Playwright 206 passed (one worker).
+- Two semantic fixes: cash refills now open a cashier task, and the E2E data was corrected (commit `db71d60`).
+- PR #37 takes `codex/encounter-workspace` into `main`. It merges when CI is green.
+- Not merged: #1, #4, #8, #11 and #12. They are the owner's or Codex's PRs, stale against `main`, and #12 is a draft. They need the owner's decision.
+
+**Clinic registry** (BUILD_PLAN §12, DHA matrix I-2). Tests on the branch:
+- vitest: new `clinic-registry.test.ts` (8) and `api/clinics/[code]/route.test.ts` (9), plus 3 new check-in tests.
+- `test:migrations` registry block passes.
+- Native E2E has 3 new steps (245 total).
+- `e2e/clinic-registry.spec.ts` passes 2 tests, including a 390 px check.
+
+**Next:**
+1. Item 10d: invoice discounts with the 10% cumulative cap.
+2. Item 10b: Today & Queues dashboard.
+3. Item 10c: consultation-charge replay across transfer and payer change.
+
+**Owner decisions still open:**
+- D1–D8 (§0).
+- Fund-name mapping (PHC→PHF, POMF→POMSF).
+- New vs follow-up definition for the OPD register.
+- Whether the stale PRs #1, #4, #8, #11 and #12 should be closed or rebased.
+
+---
+
 ## 2026-12-06 — Claude — Two intermittent Playwright failures fixed (one app bug, one test race)
 
 **Branch:** `claude/hopeful-wozniak-haux4o` (from `main` @ 1122754).

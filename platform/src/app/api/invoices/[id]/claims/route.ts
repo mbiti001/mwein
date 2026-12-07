@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -44,6 +45,7 @@ export async function POST(
         include: {
           items: true,
           payments: { where: { status: "CONFIRMED" } },
+          discounts: ACTIVE_DISCOUNTS,
           claims: {
             where: { status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PAID"] } },
             include: { lines: true },
@@ -142,7 +144,7 @@ export async function POST(
         entityId: claim.id,
         afterHash: `${claim.claimNumber}:${claim.payer}:${claim.amount}:${selected.map(item => item.id).join(",")}`,
       });
-      const paid = invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+      const paid = invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0) + discountTotal(invoice.discounts);
       const existingSubmitted = invoice.claims.filter(existing => ["SUBMITTED", "APPROVED", "PAID"].includes(existing.status)).reduce((sum, existing) => sum + Number(existing.amount), 0);
       const total = invoice.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0);
       const clinicallyComplete = invoice.visit.encounters.some(encounter => encounter.status === "SIGNED") && invoice.visit.orders.every(order => ["COMPLETED", "CANCELLED"].includes(order.status));

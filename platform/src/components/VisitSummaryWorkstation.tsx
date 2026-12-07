@@ -1,4 +1,5 @@
 "use client";
+import { discountTotal } from "@/lib/invoice-discounts";
 import { RecordFields, recordValue } from "./RecordFields";
 import { useEffect, useRef, useState } from "react";
 import SignedAddendumForm from "./SignedAddendumForm";
@@ -156,10 +157,11 @@ export default function VisitSummaryWorkstation({ canAddendum = false, initialVi
       0,
     ) || 0;
   const paid =
-    active.invoice?.payments.reduce(
+    active.invoice?.payments.filter((p: Summary) => p.status === "CONFIRMED").reduce(
       (s: number, p: Summary) => s + Number(p.amount),
       0,
     ) || 0;
+  const discounted = discountTotal(active.invoice?.discounts);
   return (
     <>
       <header className="noPrint">
@@ -376,8 +378,9 @@ export default function VisitSummaryWorkstation({ canAddendum = false, initialVi
               <strong>{active.invoice.invoiceNumber}</strong>
               <span>
                 Total {money(total, active.invoice.currency)} · Paid{" "}
-                {money(paid, active.invoice.currency)} · Balance{" "}
-                {money(Math.max(0, total - paid), active.invoice.currency)} ·{" "}
+                {money(paid, active.invoice.currency)}
+                {discounted > 0.004 && <> · Discount {money(discounted, active.invoice.currency)}</>} · Balance{" "}
+                {money(Math.max(0, total - paid - discounted), active.invoice.currency)} ·{" "}
                 {active.invoice.status}
               </span>
             </div>

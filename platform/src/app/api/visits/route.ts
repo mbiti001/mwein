@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
+import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
+import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { REFILL_CLINIC } from "@/lib/refills";
+import { checkInClinic } from "@/lib/clinic-registry";
+import { facilityClinics } from "@/lib/clinic-registry-db";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -134,14 +138,15 @@ export async function GET() {
           orderBy: { enteredAt: "desc" },
         },
         ...(access.billing ? {
-          invoice: { include: { items: true, payments: { include: { receipt: true }, orderBy: { receivedAt: "asc" } }, claims: { include: { lines: true }, orderBy: { createdAt: "desc" } } } },
+          invoice: { include: { items: true, payments: { include: { receipt: true }, orderBy: { receivedAt: "asc" } }, discounts: { include: { createdBy: { select: { displayName: true } }, reversedBy: { select: { displayName: true } } }, orderBy: { createdAt: "asc" } }, claims: { include: { lines: true }, orderBy: { createdAt: "desc" } } } },
         } : access.clinical ? {
           invoice: { select: {
             id: true,
             invoiceNumber: true,
             status: true,
             currency: true,
-            items: { where: { id: { in: [] } } },
+            // Clinicians see only the consultation fee line, to know whether one was charged.
+            items: { where: { serviceCode: { startsWith: "CONSULT-" } }, select: { id: true, serviceCode: true, quantity: true, unitPrice: true } },
             payments: { where: { id: { in: [] } } },
             claims: { include: { lines: true }, orderBy: { createdAt: "desc" as const } },
           } },
@@ -165,13 +170,13 @@ export async function GET() {
         select: {
           id: true, priority: true, visitType: true, clinic: true,
           coverages: { where: { active: true }, select: { id: true } },
-          invoice: { select: { items: { select: { serviceCode: true, quantity: true, unitPrice: true } }, payments: { where: { status: "CONFIRMED" }, select: { amount: true } } } },
+          invoice: { select: { items: { select: { serviceCode: true, quantity: true, unitPrice: true } }, payments: { where: { status: "CONFIRMED" }, select: { amount: true } }, discounts: ACTIVE_DISCOUNTS } },
           orders: { where: { type: "MEDICATION" }, select: { status: true, quotedUnitPrice: true, prescription: { select: { quantity: true, dispensedQuantity: true } } } },
         },
       });
       for (const visit of scope) {
         if (!visit.invoice || !prepaymentApplies(visit, visit.coverages.length)) continue;
-        const paid = visit.invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+        const paid = visit.invoice.payments.reduce((sum, payment) => sum + Number(payment.amount), 0) + discountTotal(visit.invoice.discounts);
         prepayments.set(visit.id, { dueBeforeService: dueBeforeService({ lines: visit.invoice.items, paid, pendingMedicines: visit.orders }), medicineAdvance: pendingMedicineEstimate(visit.orders) });
       }
     }
@@ -226,12 +231,17 @@ export async function POST(request: Request) {
         if (input.appointmentId && !appointment)
           throw Object.assign(new Error("Scheduled appointment is no longer available"), { status: 409 });
         const clinic = appointment?.clinic || input.clinic;
-        const consultationCode = `CONSULT-${clinic.toUpperCase()}`;
+        // The registry gives the clinic its code and tariff; a switched-off clinic takes no
+        // new check-ins, except emergencies, which are never turned away.
+        const registered = checkInClinic(await facilityClinics(tx, user.facilityId), clinic);
+        const consultationCode = registered.tariffCode;
         const consultationTariff = await tx.catalogItem.findUnique({
           where: { facilityId_code: { facilityId: user.facilityId, code: consultationCode } },
           include: { priceVersions: true },
         });
         const emergency = clinic === "Emergency" || input.visitType === "EMERGENCY" || ["URGENT", "EMERGENCY"].includes(input.priority);
+        if (!registered.open && !emergency)
+          throw Object.assign(new Error(`${clinic} is not open for check-in. Choose another clinic or ask the facility administrator.`), { status: 409 });
         if ((!consultationTariff?.active || consultationTariff.currency !== "KES") && !emergency)
           throw Object.assign(new Error(`Configure an active KES consultation tariff for ${clinic} in Services & pricing before check-in`), { status: 409 });
         const consultationPrice = consultationTariff?.active && consultationTariff.currency === "KES" ? effectiveCatalogPrice(consultationTariff) : null;
@@ -240,7 +250,7 @@ export async function POST(request: Request) {
         if (clinic === "ANC" && input.visitType === "EMERGENCY")
           throw Object.assign(new Error("Emergency presentations must be checked into Emergency and must not be delayed for pregnancy confirmation"), { status: 422 });
         const ancDecision = clinic === "ANC"
-          ? assessAncAdmission(patient, input.ancEvidence)
+          ? assessAncAdmission(patient, input.ancEvidence, new Date(), user.facility.timezone)
           : null;
         if (ancDecision && !ancDecision.admitted)
           throw Object.assign(new Error(ancDecision.reason), { status: 422 });
@@ -297,6 +307,7 @@ export async function POST(request: Request) {
               visitSequence.nextValue - 1n,
             ),
             clinic,
+            clinicCode: registered.code,
             visitType: appointment ? "APPOINTMENT" : input.visitType,
             priority: input.priority,
             status: refillOnly ? "AWAITING_PHARMACY" : directWalkIn ? "AWAITING_CLINICIAN" : "AWAITING_TRIAGE",
@@ -331,7 +342,9 @@ export async function POST(request: Request) {
                   year,
                   invoiceSequence.nextValue - 1n,
                 ),
-                items: {
+                // A clinic that charges only on a clinician's request (Family Planning) opens
+                // the visit with no consultation fee.
+                items: !registered.consultationAtCheckIn ? undefined : {
                   create: {
                     serviceCode: consultationCode,
                     catalogItemId: consultationPrice ? consultationTariff!.id : undefined,
@@ -396,7 +409,11 @@ export async function POST(request: Request) {
         if (result.conflict) return privateJson({ error: "Patient already has an active visit", visit: result.visit, details: { activeVisit: result.visit } }, { status: 409 });
         return privateJson({ visit: result.visit }, { status: result.replayed ? 200 : 201, headers: { "Idempotency-Replayed": String(result.replayed) } });
       } catch (error) {
-        if (attempt >= 2 || !["P2034", "P2002"].includes((error as { code?: string }).code || "")) throw error;
+        // Known-aborted serialization conflicts (P2034 or SQLSTATE 40001/40P01) and concurrent
+        // unique inserts are safe to retry: the whole transaction rolled back. Busy worklist
+        // polling appends access audits, so allow a few attempts with a short jittered pause.
+        if (attempt >= 4 || !(isRetryableTransactionConflict(error) || (error as { code?: string }).code === "P2002")) throw error;
+        await new Promise(resolve => setTimeout(resolve, 15 + Math.floor(Math.random() * 40) * (attempt + 1)));
       }
     }
   } catch (error) {

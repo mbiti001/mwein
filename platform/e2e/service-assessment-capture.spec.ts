@@ -7,7 +7,7 @@ test("browser saves capture successive revisions and reload the persisted assess
   await page.getByLabel("Email", { exact: true }).fill("admin@mwein.local");
   await page.getByLabel("Password", { exact: true }).fill("Mwein-E2E-Password-2026!");
   await page.getByRole("button", { name: "Sign in securely" }).click();
-  await expect(page.getByRole("button", { name: "Service points", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Specialty clinics", exact: true }).first()).toBeVisible();
   // Let initial audited dashboard reads finish before synthetic setup writes.
   await page.waitForLoadState("networkidle");
   const familyName = `Browser-${randomUUID().slice(0, 8)}`;
@@ -23,8 +23,9 @@ test("browser saves capture successive revisions and reload the persisted assess
   }, familyName);
   const open = async () => {
     await page.reload();
-    await page.getByRole("button", { name: "Service points", exact: true }).click();
-    await page.locator(".careServiceCard").filter({ has: page.locator("strong", { hasText: /^Walk-in$/ }) }).click();
+    await page.getByRole("button", { name: "Specialty clinics", exact: true }).first().click();
+    await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /^Walk-in\b/ }).click();
+    await page.getByLabel("Find patient in this queue").fill(familyName);
     await page.getByRole("button", { name: new RegExp(familyName) }).click();
   };
   await open();

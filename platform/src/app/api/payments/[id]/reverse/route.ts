@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
 import { appendAudit } from "@/lib/audit";
+import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -26,6 +27,7 @@ export async function POST(
             include: {
               items: true,
               payments: { where: { status: "CONFIRMED" } },
+              discounts: ACTIVE_DISCOUNTS,
             },
           },
         },
@@ -35,7 +37,8 @@ export async function POST(
           status: 404,
         });
       const remaining =
-          payment.invoice.payments.reduce((s, p) => s + Number(p.amount), 0) -
+          payment.invoice.payments.reduce((s, p) => s + Number(p.amount), 0) +
+          discountTotal(payment.invoice.discounts) -
           Number(payment.amount),
         total = payment.invoice.items.reduce(
           (s, i) => s + Number(i.quantity) * Number(i.unitPrice),

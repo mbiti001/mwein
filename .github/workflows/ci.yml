@@ -9,6 +9,42 @@ permissions:
   contents: read
 
 jobs:
+  website:
+    name: Website verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sqlite3, mbstring, gd, fileinfo, openssl
+          coverage: none
+      - name: Verify generated assets are current
+        run: |
+          node website/tools/build-assets.mjs
+          git diff --exit-code -- website/site
+          test -z "$(git ls-files --others --exclude-standard website/site/assets)"
+      - name: Check website source and interactions
+        run: |
+          node website/tests/source_test.cjs
+          node website/tests/cookie_choices_test.cjs
+          node website/tests/interaction_states_test.cjs
+          node website/tests/deferred_content_test.cjs
+      - name: Check PHP syntax
+        run: find website -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Verify website backend with synthetic data
+        run: python website/tests/backend_test.py
+      - name: Check uploaded JPEG metadata handling
+        run: php website/tests/jpeg_metadata_test.php
+      - name: Verify authenticator reference vectors
+        run: php website/tests/admin_security_test.php
   platform:
     name: Platform verification
     runs-on: ubuntu-latest

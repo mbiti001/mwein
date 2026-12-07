@@ -276,7 +276,7 @@ Not in Gate 1 (record as known limitations): inpatient/ward, ANC/PNC/CWC/FP/NCD 
 | 0 | Human: D1–D8. Promote the baseline. Branch `codex/opd-phase1` from it. | — | — |
 | 1 | Next.js patch upgrade (D7). Full CI. **Done (d5e17ad)** | 0 | S |
 | 2 | **Allergy lifecycle** (schema, API, UI panel in triage and consultation, NKA assertion, medication-safety integration test) | 0 | M |
-| 3 | `ClinicService` table + backfill + explicit tariff mapping. Check-in uses `clinicCode`. No behaviour change for users. | 0 | M |
+| 3 | `ClinicService` table + backfill + explicit tariff mapping. Check-in uses `clinicCode`. No behaviour change for users. **Done (§12, branch `claude/clinic-registry`)** | 0 | M |
 | 4 | `VisitCoverage` at check-in + change endpoint + claim reads coverage. **Done (§9), built ahead of item 3 at the owner's request** | — | M |
 | 5 | Encounter `clinicCode`/`kind` + per-encounter signing lock + partial unique index + negative tests | 3 | M |
 | 6 | Structured history/ROS/exam sections (after D8 approves the wording); read-only legacy rendering | 5 | L |
@@ -338,3 +338,138 @@ The owner's document defines 8 phases: audit, OPD, ANC, PNC+CWC, FP, NCD, report
 | "Work independently; escalate clinical safety, destructive DB changes, significant architecture, uncertain regulation, production" (§20) | Consistent with AGENTS.md | D3 (multi-clinic encounters) is the one significant architecture change awaiting the owner |
 
 Phases 2–8 (ANC, PNC/CWC, FP, NCD, reporting, interoperability, readiness) start only after Gate 1 acceptance (§7). They follow the same rule: no schedules, reporting definitions or benefit rules are activated without a verified current source and clinical approval.
+
+---
+
+## 11. Reconciliation with the UX/UI brief (`Mwein_HMIS_Claude_UX_UI_Prompt.md`, received 2026-12-06)
+
+The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow reference only: Mwein keeps its own interface, and nothing from Slade360 is copied or integrated.
+
+| Brief requirement | Repository position | Backlog |
+|---|---|---|
+| One KES 500 consultation per eligible visit, unique in storage, stable across retries, transfers and payer changes | Done: the single-charge migration (`20261206130000_single_charge_per_service`) refuses a second consultation line per visit; the bootstrap tariff is KES 500. Native E2E `scripts/e2e-consultation-charge.mjs` (item 10c) proves one line across concurrent replayed and repeated check-ins, queue transfers (consultation → triage → consultation), and cash → SHA → cash, and that a direct second insert is refused in storage. | — |
+| Family Planning walk-ins: no consultation by default; a clinician may add one KES 500 charge with an audited reason; IUCD insertion KES 1,500, IUCD removal KES 500, implant removal KES 500 | Charging rule done (§15): per-clinic consultation rule; FP walk-ins open with no fee; a clinician adds the one KES 500 fee with an audited reason; the owner's FP prices are catalogue entries. FP clinical content (method records, follow-up schedules) is not built. | Phase 4: FP clinical module, after clinical approval |
+| Discounts optional, capped at 10% cumulative, server-side, audited, visible before posting | **Done** (item 10d, §13) | — |
+| Today & Queues: department queues with acuity, wait, stage, next action; anonymized public display | **Done** (item 10b, §14) | — |
+| Visit workspace with a pinned patient header and fixed sections | `encounter-workspace` exists for consultation | Review against the brief during item 6 |
+| Cash and SHA share the facility tariff; SHA live calls gated until activation | Done: payer cover (§9) keeps tariff, cover and patient share separate; SHA submission is preparation-only | — |
+| Catalogue: SKU/service records, KNC identifiers, pack vs unit pricing, import preview | Catalogue manager and data imports exist | Gap review in Phase 7 |
+| WCAG 2.2 AA, 390 px and 1440 px | Calm-blue UI work; Playwright phone-width checks on new screens | Every increment |
+
+## 12. Implemented: clinic registry (item 3)
+
+- `ClinicService` table per facility (migration `20261207090000_clinic_registry`, rollback in its `ROLLBACK.md`). The seed covers OPD, ANC, PNC, CWC, FP, NCD, DM and HTN (DM and HTN under NCD), plus the clinics check-in already offered. CWC, FP and NCD are inactive with no check-in name.
+- Check-in reads the registry: it uses the clinic's tariff code (the same code as before), records `Visit.clinicCode`, and refuses a closed clinic except for emergencies.
+- `GET /api/clinics` (`visit.read`) and `PATCH /api/clinics/{code}` (`admin.catalog`, audited, reason required). Emergency cannot be closed. A clinic without a built module cannot be opened.
+- Administration → Clinics tab. The check-in clinic list hides closed clinics.
+
+## 13. Implemented: invoice discounts (item 10d)
+
+- **Rule (owner, UX/UI brief):** optional, at most 10% cumulative of the invoice charges, server-side, precise money, actor, reason and amounts recorded, visible before posting.
+- **Scope decision:** cash visits only. With payer cover the payer's rules decide the patient share, so discounts are refused there.
+- **Storage:** `InvoiceDiscount` (migration `20261207120000_invoice_discounts`, ROLLBACK.md). Trigger locks the invoice and enforces the cap; details are immutable; one permanent reversal; no deletes.
+- **API:** `POST /api/invoices/[id]/discounts` (`billing.write`, idempotent, Serializable with retry) and `POST /api/invoices/[id]/discounts/[discountId]/reverse` (`billing.reverse`, reason required).
+- **Balances:** active discounts count like confirmed payments in every balance check (payments, payment reversal, lab and pharmacy prepayment, worklist, claims, completion, admin outstanding, billing and summary screens). Cash takings exclude them.
+- **UI:** Billing shows a Discount panel for cash visits: limit left, balance now, discount, balance after, review then post; history with who, when, why and reversal.
+- **Not yet:** a discount line in finance reports.
+
+## 14. Implemented: Today & Queues (item 10b)
+
+- **Scope:** MWEIN_HMIS §3 OPD dashboard plus the brief's queue list. No schema change; a read-only view.
+- **API:** `GET /api/today` (`visit.read`), the Nairobi calendar day plus visits still open from earlier (24-hour facility), at most 300 rows, access-audited, identity and workflow state only.
+- **Logic:** `src/lib/today-queues.ts`: state (waiting, being seen, done, cancelled), stage from open queue tasks, wait from the oldest waiting task, overdue using the existing thresholds, next action, department summary, anonymized tokens per clinic by arrival.
+- **UI:** "Today & Queues" under Home. Summary tiles, department filter with waiting and longest wait, search, clinic and status filters, table that stacks on phones, Open to the user's own department screen, 30-second refresh with a stale notice, and a waiting-room display with tokens only.
+- **Not yet:** wait-time trends over days (reporting phase); a kiosk-only login for the display (uses a signed-in staff session today).
+
+## 15. Implemented: Family Planning consultation exception (Phase 4 charging rule)
+
+- `ClinicService.consultationRule`: `AT_CHECK_IN` (every clinic until now) or `ON_CLINICIAN_REQUEST`. Migration `20261208090000_fp_consultation_rule` (rollback in its `ROLLBACK.md`) gives Family Planning its check-in name, tariff code `CONSULT-FAMILY PLANNING` and the clinician-request rule, and **opens it for check-in** (owner confirmed the prices and asked for it to open, 2026-12-06) wherever its consultation tariff is an active KES item. An administrator can close it in the clinic registry like any clinic.
+- Check-in to a clinician-request clinic posts no consultation fee. `POST /api/visits/[id]/consultation-charge` (needs `encounter.write`) adds the clinic's one fee with a reason of 10–300 characters, audited as `CONSULTATION_CHARGE_ADDED`. Asking again, or two clinicians at once, returns the fee already on the visit; storage keeps one consultation fee per visit.
+- Catalogue (owner's prices, KES): Family Planning consultation 500, IUCD insertion 1,500, IUCD removal 500, implant removal 500. Seeded once per facility; an existing code or price is never overwritten. The procedures are recorded through the existing procedure form.
+- Clinicians see a "Consultation fee" panel on the Procedures step of FP visits. Clinical users see only the consultation fee line of the invoice.
+- Not built: FP clinical content (method choice, follow-up schedules, MOH FP register). Those need verified MOH guidance and clinical approval.
+
+
+## 16. Implemented: ANC pregnancy episodes and register (Phase 2, first slice)
+
+- `PregnancyEpisode` and `AncContact` (migration `20261209090000_anc_pregnancy_episodes`, rollback in its `ROLLBACK.md`). One open pregnancy per patient (partial unique index). A closed episode cannot be changed or deleted, and contacts cannot be moved or deleted (database triggers).
+- The first ANC assessment saved for a patient with no open pregnancy registers it from that assessment: LNMP, EDD, dating method, gravida and parity. Audit event `ANC_PREGNANCY_REGISTERED`. Re-saving the opening visit's assessment updates the registration; later visits never change it. Each later ANC visit is linked as a contact. Contact numbers come from arrival order, and cancelled visits are left out.
+- If the open pregnancy is past its EDD and a different pregnancy is being assessed, the save is refused with a request to record the outcome first.
+- The ANC assessment screen shows a banner with the pregnancy, the contact number, the EDD, gestation today and G/P.
+- `GET /api/anc/register` (needs `clinical.summary.read`, and the read is audited) is the ANC register and pregnancy dashboard. Views:
+  - open pregnancies;
+  - high risk: the latest assessed contact was graded HIGH or EMERGENCY by the clinician;
+  - missed next contact: the latest contact's follow-up date has passed;
+  - past EDD, outcome needed;
+  - closed in the last 12 months.
+- `POST /api/anc/episodes/[id]` (needs `encounter.write`) closes a pregnancy with an outcome: delivered, pregnancy loss, transferred out, lost to follow-up, or opened in error. Delivered, loss and transfer need a date; lost-to-follow-up and opened-in-error need a note. Audit event `ANC_PREGNANCY_CLOSED`; the note is not written to the audit trail.
+- **Not built, and why:**
+  - **The ANC contact schedule** stays unconfigured. It needs the current Kenyan schedule verified and clinically approved (§12, §20). Until then, next-contact dates are the clinician's own follow-up dates.
+  - **Appointment reminders** for ANC: the existing appointment module and consent-gated reminders apply.
+  - **Ultrasound re-dating** with the original estimate retained.
+  - ~~Linkage to delivery and PNC records~~: built in §17.
+  - **The MOH ANC register export (MOH 405)** needs verified forms and KHIS mapping.
+  - **Investigation and preventive-care tracking** beyond the existing assessment text fields.
+
+## 17. Implemented: delivery record, newborn linkage and postnatal register (Phase 2, second slice)
+
+- Migration `20261210090000_delivery_pnc_linkage` (additive; rollback in its `ROLLBACK.md`):
+  - `PregnancyEpisode` gains mode of delivery, place of delivery, live births and stillbirths.
+  - New tables `PregnancyNewborn` (a baby's own patient record linked to the delivery) and `PncContact` (a postnatal visit linked to the delivery).
+- **Delivery details.** Closing a pregnancy as delivered now needs:
+  - the mode: spontaneous vaginal, assisted vaginal, caesarean, or not known;
+  - the place: this facility, another health facility, home, or before arrival;
+  - live births and stillbirths (0–10 each, at least one birth).
+  Other outcomes cannot carry delivery details. A database CHECK enforces the same rules.
+- **Mother and baby keep separate records** (MWEIN_HMIS §6). `POST /api/anc/episodes/[id]/newborns` (needs `encounter.write`) links a baby's existing patient record to the delivery and records the `MOTHER_OF` relationship. The link is refused when:
+  - the pregnancy is not delivered;
+  - the baby is the mother;
+  - the baby belongs to another facility;
+  - the baby's date of birth is more than a day from the delivery date;
+  - more babies would be linked than live births.
+  A repeat link is answered as already linked. Links cannot be changed or deleted. Audit event `NEWBORN_LINKED_TO_DELIVERY`.
+- **PNC contacts.** An MCH/PNC assessment whose review type is a mother, newborn, or mother-and-newborn postnatal review is linked to the latest delivery of that patient (as mother or as a linked baby). Audit event `PNC_CONTACT_LINKED`.
+  - Each person's contacts are numbered separately, so mother and baby are documented and billed at their own visits.
+  - Child-welfare reviews are not counted as postnatal contacts.
+  - The database refuses a contact for a person who is not the mother or a linked baby.
+- The MCH/PNC screen shows a delivery banner: date and day postpartum, mode, place, births, and the mother or linked babies. A new PNC assessment pre-fills the delivery date from it.
+- **Postnatal register.** `GET /api/pnc/register` (needs `clinical.summary.read`; reads are audited as `PNC_REGISTER`) is the dedicated postnatal register (§6). It has two views:
+  - deliveries in the last 12 months, with babies still to link, postnatal contacts and the next contact;
+  - every postnatal attendance, including those whose delivery date was only recorded at the visit.
+- **Not built, and why:**
+  - **The PNC contact schedule.** It needs the current Kenyan schedule verified and clinically approved (§12, §20). Until then, next-contact dates are the clinician's own follow-up dates.
+  - ~~Recording a delivery for a mother with no ANC record here~~: built in §19.
+  - **The MOH postnatal register export and KHIS mapping** need verified forms and approved indicators.
+  - **Immunization and child welfare (CWC)** with the KEPI schedule.
+  - **Labour and delivery (maternity) documentation** itself.
+
+## 18. Implemented: simpler specialty clinics screen (owner request)
+
+- The owner asked to replace the specialty clinic card format and chose the "tabs across the top" layout from two mock-ups (2026-12-06).
+- The coloured cards, icons and long descriptions are gone. The screen is now "Specialty clinics":
+  - one row of clinic tabs, each showing how many patients have an open visit there (Referral shows its waiting referrals);
+  - a plain table of those patients (patient, visit, arrival time, priority) with an Open button on each row;
+  - a search box;
+  - a one-line summary for today.
+  On a phone the tabs wrap and each table row becomes a stacked card.
+- Layout only: no clinic, record, register, permission or API changed. The assessment screen opened from a row is unchanged.
+
+## 19. Implemented: recording a delivery for a mother with no ANC pregnancy here
+
+- A mother who delivered elsewhere, or never attended ANC here, can now have her delivery recorded from her own MCH/PNC visit. The delivery banner offers **Record the delivery**, which asks for:
+  - the delivery date;
+  - mode and place of delivery;
+  - live births and stillbirths.
+  It uses the same delivery fields as the ANC register, through a shared `DeliveryFields` component.
+- Migration `20261211090000_delivery_without_anc` (additive; rollback in `ROLLBACK.md`, destructive once records exist).
+  - The delivery is stored as a `PregnancyEpisode` with `source = 'DELIVERY_RECORD'`, created closed as DELIVERED, so it is final.
+  - It has no EDD, LMP, gravida or parity. A database CHECK keeps ANC episodes fully dated and delivery records undated.
+  - The database allows one delivery per mother per date, however it was recorded. ANC contacts cannot join a delivery record (trigger).
+- After recording, the existing linkage applies: her postnatal reviews become numbered contacts, her baby is linked from the Postnatal register, and the register marks the row "Recorded at a postnatal visit (no ANC here)". The ANC register does not list these records.
+- `POST /api/pnc/deliveries` (needs `encounter.write`; audit event `DELIVERY_RECORDED_WITHOUT_ANC`). It refuses:
+  - visits outside MCH/PNC, and closed visits;
+  - male patients, and patients linked as a baby;
+  - a mother with an open ANC pregnancy here, whose outcome is recorded in the ANC register instead;
+  - future dates, and dates more than 365 days ago (the register's window);
+  - a second record for the same date.
+- **Not built:** gravida and parity for these mothers (not asked, so no history is implied); the MOH postnatal register export; CWC/immunization.

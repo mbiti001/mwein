@@ -125,6 +125,8 @@ enum CatalogCategory {
 }
 
 model Facility {
+  invoiceDiscounts        InvoiceDiscount[]
+  clinicServices          ClinicService[]
   paymentRequests         PaymentRequest[]
   clinicDocuments         ClinicDocument[]
   surveillanceRecords     SurveillanceRecord[]
@@ -166,6 +168,7 @@ model Facility {
   exchangeSubmissions     ExchangeSubmission[]
   identityReconciliations PatientIdentityReconciliation[]
   ancAdmissionEvidence    AncAdmissionEvidence[]
+  pregnancyEpisodes       PregnancyEpisode[]
   visitCancellations      VisitCancellation[]
   visitDispositions       VisitDisposition[]
   shaContractProfile      ShaContractProfile?
@@ -283,6 +286,9 @@ model ReferenceSequence {
 }
 
 model User {
+  invoiceDiscountsGiven         InvoiceDiscount[]               @relation("InvoiceDiscountCreatedBy")
+  invoiceDiscountsReversed      InvoiceDiscount[]               @relation("InvoiceDiscountReversedBy")
+  clinicServicesUpdated         ClinicService[]                 @relation("ClinicServiceUpdatedBy")
   draftedClinicDocuments        ClinicDocument[]                @relation("ClinicDocumentAuthor")
   signedClinicDocuments         ClinicDocument[]                @relation("ClinicDocumentSigner")
   measuredVitals                MeasuredVitals[]
@@ -367,8 +373,11 @@ model User {
   updatedAt                     DateTime                        @updatedAt
   createdDataSubjectRequests    DataSubjectRequest[]            @relation("DataSubjectRequestCreatedBy")
   updatedDataSubjectRequests    DataSubjectRequest[]            @relation("DataSubjectRequestUpdatedBy")
+  pregnancyEpisodesOpened       PregnancyEpisode[]              @relation("PregnancyEpisodeOpenedBy")
+  pregnancyEpisodesClosed       PregnancyEpisode[]              @relation("PregnancyEpisodeClosedBy")
 
   @@unique([facilityId, email])
+  pregnancyNewbornsLinked PregnancyNewborn[] @relation("PregnancyNewbornLinkedBy")
 }
 
 model Role {
@@ -484,6 +493,9 @@ model Patient {
   relationshipsFrom         PatientRelationship[]           @relation("PatientRelationshipSource")
   relationshipsTo           PatientRelationship[]           @relation("PatientRelationshipTarget")
   problems                  PatientProblem[]
+  pregnancyEpisodes         PregnancyEpisode[]
+  birthRecord               PregnancyNewborn?               @relation("PregnancyNewbornPatient")
+  pncContacts               PncContact[]
   rightsRequests            PatientRightsRequest[]
   exchangeSubmissions       ExchangeSubmission[]
   identityReconciliations   PatientIdentityReconciliation[] @relation("IdentityReconciliationPatient")
@@ -651,6 +663,8 @@ model Visit {
   checkInFingerprint    String?
   visitNumber           String
   clinic                String
+  /// Registry code of the clinic at check-in (ClinicService.code). Null on visits from before the registry or for unregistered names.
+  clinicCode            String?
   visitType             String
   priority              Priority               @default(ROUTINE)
   status                VisitStatus            @default(REGISTERED)
@@ -669,6 +683,9 @@ model Visit {
   referrals             Referral[]
   aiGenerations         AiGeneration[]
   ancAdmissionEvidence  AncAdmissionEvidence?
+  ancContact            AncContact?
+  pncContact            PncContact?
+  openedPregnancy       PregnancyEpisode?      @relation("PregnancyEpisodeOpenedVisit")
   cancellation          VisitCancellation?
   dispositionRecord     VisitDisposition?
   createdAt             DateTime               @default(now())
@@ -1608,20 +1625,21 @@ model DispensationItem {
 }
 
 model Invoice {
+  discounts       InvoiceDiscount[]
   paymentRequests PaymentRequest[]
-  id              String           @id @default(uuid()) @db.Uuid
-  patientId       String           @db.Uuid
-  visitId         String           @unique @db.Uuid
-  invoiceNumber   String           @unique
-  status          InvoiceStatus    @default(OPEN)
-  currency        String           @default("KES")
-  patient         Patient          @relation(fields: [patientId], references: [id])
-  visit           Visit            @relation(fields: [visitId], references: [id])
+  id              String            @id @default(uuid()) @db.Uuid
+  patientId       String            @db.Uuid
+  visitId         String            @unique @db.Uuid
+  invoiceNumber   String            @unique
+  status          InvoiceStatus     @default(OPEN)
+  currency        String            @default("KES")
+  patient         Patient           @relation(fields: [patientId], references: [id])
+  visit           Visit             @relation(fields: [visitId], references: [id])
   items           InvoiceItem[]
   payments        Payment[]
   claims          Claim[]
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 }
 
 model InvoiceItem {
@@ -2226,4 +2244,146 @@ model VisitCoverage {
 
   @@index([visitId, active])
   @@index([facilityId, payerId, recordedAt])
+}
+
+/// Facility clinic registry (MWEIN_HMIS §4). Configuration only: it names each clinic, its
+/// department and hours, the check-in name staff pick, and the consultation tariff code.
+/// It never decides SHA reimbursability. A clinic can be active only when it has a check-in
+/// name and a tariff code; clinics whose clinical module is not built have no check-in name.
+model ClinicService {
+  id               String   @id @default(uuid()) @db.Uuid
+  facilityId       String   @db.Uuid
+  code             String
+  name             String
+  department       String
+  description      String?
+  parentCode       String?
+  checkInName      String?
+  tariffCode       String?
+  /// AT_CHECK_IN or ON_CLINICIAN_REQUEST (Family Planning walk-ins)
+  consultationRule String   @default("AT_CHECK_IN")
+  operatingHours   String?
+  population       String?
+  active           Boolean  @default(false)
+  sortOrder        Int      @default(0)
+  updatedById      String?  @db.Uuid
+  facility         Facility @relation(fields: [facilityId], references: [id])
+  updatedBy        User?    @relation("ClinicServiceUpdatedBy", fields: [updatedById], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([facilityId, code])
+  @@unique([facilityId, checkInName])
+  @@index([facilityId, active])
+}
+
+/// Optional discount on a cash visit's bill (owner rule: at most 10% cumulative of the
+/// charges, enforced in storage). Never applied to visits with payer cover: the payer's
+/// rules govern the patient share there. Reversal keeps the row; it is never deleted.
+model InvoiceDiscount {
+  id             String    @id @default(uuid()) @db.Uuid
+  facilityId     String    @db.Uuid
+  invoiceId      String    @db.Uuid
+  amount         Decimal   @db.Decimal(14, 2)
+  /// Pre-discount charges when the discount was given, for the audit trail.
+  eligibleAmount Decimal   @db.Decimal(14, 2)
+  reason         String
+  idempotencyKey String    @unique @db.Uuid
+  createdById    String    @db.Uuid
+  createdAt      DateTime  @default(now())
+  reversedAt     DateTime?
+  reversedById   String?   @db.Uuid
+  reversalReason String?
+  facility       Facility  @relation(fields: [facilityId], references: [id])
+  invoice        Invoice   @relation(fields: [invoiceId], references: [id])
+  createdBy      User      @relation("InvoiceDiscountCreatedBy", fields: [createdById], references: [id])
+  reversedBy     User?     @relation("InvoiceDiscountReversedBy", fields: [reversedById], references: [id])
+
+  @@index([invoiceId])
+  @@index([facilityId, createdAt])
+}
+
+/// One pregnancy followed through ANC. Opened by the first ANC assessment saved for the
+/// patient while no episode is active; every later ANC visit is linked as a contact.
+/// Registration fields come from the opening visit's assessment only. At most one ACTIVE
+/// episode per patient (partial unique index PregnancyEpisode_one_active_key).
+model PregnancyEpisode {
+  id                    String       @id @default(uuid()) @db.Uuid
+  facilityId            String       @db.Uuid
+  patientId             String       @db.Uuid
+  status                String       @default("ACTIVE")
+  /// ANC (registered at an ANC assessment) or DELIVERY_RECORD (a delivery recorded at a postnatal visit, with no ANC pregnancy here).
+  source                String       @default("ANC")
+  openedVisitId         String       @unique @db.Uuid
+  openedById            String       @db.Uuid
+  openedAt              DateTime     @default(now())
+  lastMenstrualPeriod   DateTime?    @db.Date
+  estimatedDeliveryDate DateTime?    @db.Date
+  datingMethod          String?
+  gravida               Int?
+  para                  Int?
+  closedAt              DateTime?
+  closedById            String?      @db.Uuid
+  outcome               String?
+  outcomeDate           DateTime?    @db.Date
+  outcomeNote           String?
+  /// Delivery details, required when the outcome is DELIVERED and absent otherwise.
+  deliveryMode          String?
+  deliveryPlace         String?
+  liveBirths            Int?
+  stillbirths           Int?
+  facility              Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient               Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  openedVisit           Visit        @relation("PregnancyEpisodeOpenedVisit", fields: [openedVisitId], references: [id], onDelete: Restrict)
+  openedBy              User         @relation("PregnancyEpisodeOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  closedBy              User?        @relation("PregnancyEpisodeClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  contacts              AncContact[]
+  newborns              PregnancyNewborn[]
+  pncContacts           PncContact[]
+  updatedAt             DateTime     @updatedAt
+
+  @@index([facilityId, status, estimatedDeliveryDate])
+  @@index([patientId, status])
+}
+
+/// Links an ANC visit to its pregnancy episode. Contact numbers are derived (order of
+/// non-cancelled contact visits), never stored, so a cancelled visit cannot leave a gap.
+model AncContact {
+  id        String           @id @default(uuid()) @db.Uuid
+  episodeId String           @db.Uuid
+  visitId   String           @unique @db.Uuid
+  createdAt DateTime         @default(now())
+  episode   PregnancyEpisode @relation(fields: [episodeId], references: [id], onDelete: Restrict)
+  visit     Visit            @relation(fields: [visitId], references: [id], onDelete: Restrict)
+
+  @@index([episodeId])
+}
+
+/// A live-born baby's own patient record linked to the delivery that produced it. At most
+/// one delivery per baby; the number of links never exceeds the delivery's live births.
+model PregnancyNewborn {
+  id               String           @id @default(uuid()) @db.Uuid
+  episodeId        String           @db.Uuid
+  newbornPatientId String           @unique @db.Uuid
+  linkedById       String           @db.Uuid
+  createdAt        DateTime         @default(now())
+  episode          PregnancyEpisode @relation(fields: [episodeId], references: [id], onDelete: Restrict)
+  newborn          Patient          @relation("PregnancyNewbornPatient", fields: [newbornPatientId], references: [id], onDelete: Restrict)
+  linkedBy         User             @relation("PregnancyNewbornLinkedBy", fields: [linkedById], references: [id], onDelete: Restrict)
+
+  @@index([episodeId])
+}
+
+/// A postnatal (MCH / PNC) visit of the mother or of a linked baby, tied to the delivery.
+model PncContact {
+  id        String           @id @default(uuid()) @db.Uuid
+  episodeId String           @db.Uuid
+  visitId   String           @unique @db.Uuid
+  patientId String           @db.Uuid
+  createdAt DateTime         @default(now())
+  episode   PregnancyEpisode @relation(fields: [episodeId], references: [id], onDelete: Restrict)
+  visit     Visit            @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient   Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([episodeId])
 }

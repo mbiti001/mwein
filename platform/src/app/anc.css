@@ -1,0 +1,24 @@
+/* ANC pregnancy record banner and register: calm blue, readable at 390 px. */
+.ancEpisodeBanner { display: grid; gap: 8px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 8px; background: #eff6ff; }
+.ancEpisodeBanner.closed { border-color: #e5e7eb; background: #f8fafc; }
+.ancEpisodeBanner dl { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; }
+.ancEpisodeBanner dl div { display: grid; gap: 2px; }
+.ancEpisodeBanner dt { font-size: 12px; color: var(--muted); }
+.ancEpisodeBanner dd { margin: 0; font-weight: 600; }
+.ancEpisodeBanner small { color: var(--muted); }
+.ancFlags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.ancFlag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0f2fe; color: #075985; }
+.ancFlag.danger { background: #fee2e2; color: #991b1b; }
+.ancFlag.warning { background: #fef3c7; color: #92400e; }
+.ancOutcomeForm textarea { width: 100%; min-height: 64px; }
+.ancDeliveryFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); min-width: 0; gap: 8px 12px; margin: 0; padding: 10px 12px; border: 1px solid #bfdbfe; border-radius: 8px; }
+.ancDeliveryFields legend { padding: 0 4px; font-weight: 700; }
+.ancDeliveryFields small { grid-column: 1 / -1; color: var(--muted); }
+.ancDeliveryFields select, .ancDeliveryFields input { width: 100%; min-width: 0; }
+.pncBanner { border-color: #fbcfe8; background: #fdf2f8; }
+.pncLinkForm { display: grid; gap: 8px; margin-top: 8px; }
+.pncLinkResults { display: grid; gap: 4px; }
+.pncLinkResults button { justify-content: flex-start; text-align: left; }
+.pncSummaryNote { display: grid; align-content: start; gap: 4px; padding: 12px 14px; border: 1px dashed #cbd5e1; border-radius: 10px; color: var(--muted); }
+.pncSummaryNote strong { font-size: 20px; color: var(--ink); }
+.pncRecordDelivery { display: grid; gap: 8px; margin-top: 10px; max-width: 640px; }

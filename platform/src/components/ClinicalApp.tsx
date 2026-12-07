@@ -1,5 +1,7 @@
 "use client";
 
+import TodayQueues from "@/components/TodayQueues";
+import { discountTotal } from "@/lib/invoice-discounts";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { rolesSummary } from "@/lib/role-labels";
 import { departmentForScreen, departmentQueueCounts, FORMS_PERMISSION, homeWorkTiles, visibleDepartments } from "@/lib/department-modules";
@@ -44,6 +46,8 @@ const AppointmentWorkstation = dynamic(() => import("@/components/AppointmentWor
 const AdminCenter = dynamic(() => import("@/components/AdminCenter"), { loading: workspaceLoading });
 const ServicePointsWorkstation = dynamic(() => import("@/components/ServicePointsWorkstation"), { loading: workspaceLoading });
 const QueueOperationsPanel = dynamic(() => import("@/components/QueueOperationsPanel"), { loading: workspaceLoading });
+const PncRegister = dynamic(() => import("@/components/PncRegister"), { loading: workspaceLoading });
+const AncRegister = dynamic(() => import("@/components/AncRegister"), { loading: workspaceLoading });
 const FollowUpWorkstation = dynamic(() => import("@/components/FollowUpWorkstation"), { loading: workspaceLoading });
 const DiagnosticReviewWorkstation = dynamic(() => import("@/components/DiagnosticReviewWorkstation"), { loading: workspaceLoading });
 
@@ -146,16 +150,20 @@ export type Visit = {
     id: string; invoiceNumber: string; status: string; currency: string;
     items: { id: string; serviceCode: string; description: string; quantity: string; unitPrice: string }[];
     payments: { id: string; method: string; status: string; amount: string; externalReference?: string | null; receivedAt: string; reversalReason?: string | null; receipt?: { receiptNumber: string; issuedAt: string } | null }[];
+    discounts?: import("@/components/InvoiceDiscountPanel").InvoiceDiscountRow[];
     claims: { id: string; payer: string; memberNumber: string; claimNumber: string; amount: string; status: string; notes?: string | null; createdAt: string; lines?: { invoiceItemId: string; amount: string }[] }[];
   } | null;
 };
 type Screen =
   | "dashboard"
+  | "today"
   | "registration"
   | "appointments"
   | "visit"
   | "triage"
   | "servicePoints"
+  | "ancRegister"
+  | "pncRegister"
   | "consultation"
   | "diagnostics"
   | "diagnosticReviews"
@@ -263,7 +271,9 @@ export default function ClinicalApp() {
       appointments: "Appointments",
       visit: "Clinic check-in",
       triage: "Triage",
-      servicePoints: "Service points",
+      servicePoints: "Specialty clinics",
+      ancRegister: "ANC register",
+      pncRegister: "Postnatal register",
       consultation: "Consultation",
       diagnostics: "Laboratory",
       diagnosticReviews: "Diagnostic review work",
@@ -272,6 +282,7 @@ export default function ClinicalApp() {
       billing: "Billing",
       summaries: "Patient records",
       followUps: "Follow-up work",
+      today: "Today & Queues",
       reports: "Reports",
       surveillance: "Local IDSR",
       admin: "Administration",
@@ -572,6 +583,7 @@ export default function ClinicalApp() {
           {!encounterFocused && <VisitClosurePanel visits={visits} onUpdated={loadVisits} />}
           </>
         )}
+        {screen === "today" && <TodayQueues permissions={user.permissions} onOpen={(target, visitId) => { setFocusedVisitId(visitId); setContextVisitId(visitId); setNotice(""); if (target === "summaries") setRecordFocus(visitId); setScreen(target); }} />}
         {screen === "diagnosticReviews" && <DiagnosticReviewWorkstation />}
         {screen === "diagnostics" && (
           <LaboratoryWorkstation visits={visits} onUpdated={loadVisits} initialVisitId={focusedVisitId} onInitialVisitOpened={() => setFocusedVisitId(null)} />
@@ -589,6 +601,8 @@ export default function ClinicalApp() {
           onReferral={reference => { setReferralFocus(reference); setFocusedVisitId(null); setContextVisitId(null); setNotice(""); setScreen("servicePoints"); }}
           onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }}
         />}
+        {screen === "ancRegister" && <AncRegister permissions={user.permissions} onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
+        {screen === "pncRegister" && <PncRegister permissions={user.permissions} onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
         {screen === "surveillance" && <SurveillanceWorkstation permissions={user.permissions} />}
         {screen === "reports" && <ReportingWorkstation permissions={user.permissions} />}
         {screen === "security" && <MfaWorkstation enrolled={user.mfaEnrolled} required={false} onCompleted={async () => {
@@ -869,7 +883,7 @@ function PatientContextBar({ visit, permissions, showBalance, canCancel, onClear
   const point = active.map(task => servicePoints.find(item => item.code === task.point)?.label).join(" · ") || visit.status.replaceAll("_", " ");
   const pointPermission: Record<ServicePointCode, string> = { TRIAGE: permissions.includes("triage.write") ? "triage.write" : "vitals.write", CONSULTATION: "encounter.write", LABORATORY: "laboratory.write", IMAGING: "imaging.write", PHARMACY: "pharmacy.dispense", BILLING: "billing.read" };
   const targets: Partial<Record<ServicePointCode, Screen>> = { TRIAGE: "triage", CONSULTATION: careServiceForClinic(visit.clinic) ? "servicePoints" : "consultation", LABORATORY: "diagnostics", IMAGING: "imaging", PHARMACY: "pharmacy", BILLING: "billing" };
-  const balance = showBalance && visit.invoice ? visit.invoice.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0) - visit.invoice.payments.filter(item => item.status === "CONFIRMED").reduce((sum, item) => sum + Number(item.amount), 0) : 0;
+  const balance = showBalance && visit.invoice ? visit.invoice.items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitPrice), 0) - visit.invoice.payments.filter(item => item.status === "CONFIRMED").reduce((sum, item) => sum + Number(item.amount), 0) - discountTotal(visit.invoice.discounts) : 0;
   return <div className="patientContextGroup">
     <aside className="patientContext" aria-label="Current patient context">
       <div><strong>{visit.patient.fullName}</strong><span>{visit.patient.patientNumber} · {visit.visitNumber} · {visit.clinic}</span></div>
@@ -1152,6 +1166,9 @@ function StartVisit({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  // Closed clinics leave the list; names the registry does not know stay, as before.
+  const registry = useWorklist<{ clinics: { checkInName: string | null; active: boolean }[] }>("/api/clinics");
+  const checkInClinics = appointmentClinics.filter(name => name === appointment?.clinic || !registry.data || registry.data.clinics.every(item => item.checkInName !== name) || registry.data.clinics.some(item => item.checkInName === name && item.active));
   const attempt = useRef<{ body: string } | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [confirmedVisit, setConfirmedVisit] = useState<Visit | null>(null);
@@ -1262,7 +1279,7 @@ function StartVisit({
         <label>
           Clinic *
           <select name="clinic" value={appointment?.clinic || clinic} onChange={(event) => setClinic(event.target.value)} disabled={Boolean(appointment)}>
-            {appointmentClinics.map((x) => (
+            {checkInClinics.map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>
