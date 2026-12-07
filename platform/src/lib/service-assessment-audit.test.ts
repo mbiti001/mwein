@@ -249,10 +249,30 @@ describe("service assessment existing safety boundaries", () => {
   });
   it.each([
     { code: "P2034" }, { code: "P2010", meta: { code: "40001" } }, { code: "P2010", meta: { code: "40P01" } },
-  ])("does not silently retry an aborted assessment transaction: %j", async failure => {
-    vi.mocked(appendAudit).mockRejectedValue(failure);
+  ])("re-runs an aborted assessment transaction once, committing exactly one save: %j", async failure => {
+    vi.mocked(appendAudit).mockRejectedValueOnce(failure);
+    const response = await post();
+    expect(response.status).toBe(200);
+    expect(db.$transaction).toHaveBeenCalledTimes(2);
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+    expect(committed).toHaveLength(1); expect(revisions).toHaveLength(1);
+  });
+  it("returns a conflict without committing when every bounded attempt is aborted", async () => {
+    vi.mocked(appendAudit).mockRejectedValue({ code: "P2034" });
     expect((await post()).status).toBe(409);
-    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.$transaction).toHaveBeenCalledTimes(3);
+    expect(committed).toEqual([]); expect(revisions).toEqual([]);
+  });
+  it("a retry after a concurrent save still refuses the stale revision", async () => {
+    // Another clinician's save commits between this request's aborted attempt and its retry.
+    vi.mocked(appendAudit).mockImplementationOnce(async () => {
+      visit.encounters = [{ ...originalEncounter, updatedAt: new Date("2026-10-19T19:45:00Z") }];
+      throw { code: "P2034" };
+    });
+    const response = await post();
+    expect(response.status).toBe(409);
+    expect(JSON.stringify(await response.json())).toContain("ASSESSMENT_REVISION_CONFLICT");
+    expect(db.$transaction).toHaveBeenCalledTimes(2);
     expect(committed).toEqual([]);
   });
   it("withholds success on audit failure without a modeled commit", async () => {

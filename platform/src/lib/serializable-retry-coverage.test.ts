@@ -15,9 +15,8 @@ const SELF_RETRYING = new Set([
   "visits/[id]/refills/route.ts",
   "clinic-documents/route.ts",
 ]);
-// Deliberately not retried: an aborted assessment save is returned to the clinician
-// (see "does not silently retry an aborted assessment transaction").
-const NO_RETRY_BY_DESIGN = new Set(["service-points/route.ts"]);
+// Routes deliberately left without a retry. Keep empty unless an owner decides otherwise.
+const NO_RETRY_BY_DESIGN = new Set<string>();
 
 function routes(dir: string, base = dir): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {

@@ -322,7 +322,9 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
   - `appointments/[id]/status`, `supply` (main write), `visits/[id]/coverage` (both), `visits/[id]/refill-appointments`
 - **Retry safety:** every converted callback was checked for writes to outer variables and for non-database side effects. None were found: every mutable variable is declared inside the callback, so each attempt starts fresh.
 - **Left unchanged, already self-retrying:** addenda, discounts POST, payments, dispense, visits POST, refills, clinic-documents. Their loops also retry P2002 on purpose.
-- **Left unchanged by design:** `service-points` (assessment save). `src/lib/service-assessment-audit.test.ts` deliberately requires that an aborted save is returned as 409, not retried. The route re-checks `expectedRevision` inside the transaction, so a retry looks safe, but changing it is an owner/clinical decision.
+- **`service-points` (assessment save) now retries too, at the owner's request.** It previously had a deliberate no-retry test. Every attempt re-reads the visit and re-checks `expectedRevision`, so a real concurrent save still returns `ASSESSMENT_REVISION_CONFLICT` (409). Only aborts caused by unrelated writers are absorbed. `LINK_PATIENT` in the same transaction is an idempotent upsert.
+  - In `src/lib/service-assessment-audit.test.ts`, the "does not silently retry" cases are replaced by three tests: one abort, then success (exactly one commit); every attempt aborted (409, nothing committed); and a concurrent save between attempts (revision conflict, nothing committed).
+  - The guard's by-design exception list is now empty.
 - **Not converted:** transactions at the default isolation level. Under Read Committed, `FOR UPDATE` on the audit head waits for the lock instead of aborting.
 - **New guard:** `src/lib/serializable-retry-coverage.test.ts` fails if any route adds a bare Serializable transaction outside the self-retrying and by-design lists. Checked: restoring the old `payers` route makes it fail.
 - **Commands:**
@@ -330,14 +332,13 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
   | Command | Result |
   |---|---|
   | `npm run lint` | pass |
-  | `npm test` | 167 files / 1672 tests passed |
+  | `npm test` | 167 files / 1674 tests passed (after the service-points change) |
 
   The browser suite was not re-run for this follow-up.
-- **Audit review hashes:** 9 of the changed routes had pinned `sourceSha256` reviews and now show as `requires-classification`: mfa-recovery, appointments status, billing shifts, claims, identity-reconciliation, queues, referrals, supply, surveillance. As with `reports/local`, they were deliberately not re-pinned.
+- **Audit review hashes:** 10 of the changed routes had pinned `sourceSha256` reviews and now show as `requires-classification`: mfa-recovery, appointments status, billing shifts, claims, identity-reconciliation, queues, referrals, supply, surveillance, service-points. As with `reports/local`, they were deliberately not re-pinned.
 
 **Next:**
-- Independent review of the route changes, then re-pin the 10 affected hashes.
-- Owner decision: should the service-point assessment save also retry?
+- Independent review of the route changes, then re-pin the 11 affected hashes (including `reports/local`).
 ---
 
 ## 2026-12-06 — Claude — Payer slice implemented (SHA main cover, co-pay, cash, other insurers)

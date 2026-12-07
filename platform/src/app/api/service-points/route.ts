@@ -12,6 +12,7 @@ import {
   startOfDayInTimeZone,
 } from "@/lib/care-service-points";
 import { db } from "@/lib/db";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { apiError, privateJson } from "@/lib/http";
 import { applyLnmpDating, dateInTimeZone } from "@/lib/pregnancy-dating";
@@ -202,7 +203,11 @@ export async function POST(request: Request) {
     const input = inputSchema.parse(await request.json());
     if (input.action === "SAVE_ASSESSMENT" && input.expectedRevision === undefined)
       throw Object.assign(new Error("Reload the assessment before saving. This screen has no saved revision."), { status: 428 });
-    const result = await db.$transaction(async (tx) => {
+    // An aborted attempt committed nothing, so it re-runs in full. Every attempt re-reads the
+    // visit and re-checks expectedRevision, so a genuine concurrent edit still ends in the
+    // assessment conflict; only aborts caused by unrelated writers (e.g. the shared audit
+    // head) are absorbed. LINK_PATIENT is an idempotent upsert.
+    const result = await workflowTransaction(async (tx) => {
       const visit = await tx.visit.findFirst({
         where: { id: input.visitId, facilityId: user.facilityId },
         include: {
@@ -372,7 +377,7 @@ export async function POST(request: Request) {
       const ancEpisode = profile.code === "ANC" ? await ancEpisodeForVisit(tx, user.facilityId, visit.id, visit.patientId, today) : null;
       const pncContext = profile.code === "MCH_PNC" ? await pncContextForVisit(tx, user.facilityId, visit.id, visit.patientId, today) : null;
       return { record, capturedRevision, ancEpisode, pncContext, assessmentRevision: assessmentRevision(visit.id, encounter, record), warnings: validation.warnings.map((issue) => issue.message) };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson(result);
   } catch (error) {
     return apiError(error);
