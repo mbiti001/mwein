@@ -1,9 +1,8 @@
-import { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError, privateJson } from "@/lib/http";
 import { appendAudit } from "@/lib/audit";
 import { discountReversalSchema, discountTotal, eligibleCharges } from "@/lib/invoice-discounts";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const fail = (message: string, status: number) => Object.assign(new Error(message), { status });
 
@@ -13,7 +12,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const user = await requirePermission("billing.reverse");
     const { id, discountId } = await context.params;
     const { reason } = discountReversalSchema.parse(await request.json());
-    const body = await db.$transaction(async tx => {
+    const body = await workflowTransaction(async tx => {
       const discount = await tx.invoiceDiscount.findFirst({ where: { id: discountId, invoiceId: id, facilityId: user.facilityId } });
       if (!discount) throw fail("Discount not found", 404);
       if (discount.reversedAt) throw fail("This discount was already reversed.", 409);
@@ -30,7 +29,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         beforeHash: `${discount.id}:${Number(discount.amount).toFixed(2)}:active`, afterHash: `${discount.id}:reversed:balance:${balance.toFixed(2)}`, reason,
       });
       return { discount: reversed, balance };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson(JSON.parse(JSON.stringify(body)));
   } catch (error) { return apiError(error); }
 }

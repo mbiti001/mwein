@@ -314,10 +314,30 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 - The full browser suite and `npm run test:e2e` were not re-run.
 - The `sourceSha256` for `reports/local` in `certification/audit-route-review.json` was deliberately not re-pinned, so `ops:audit-coverage` reports the route as `requires-classification` until it is independently reviewed.
 
-**Next:**
-- Independent review of the route change, then re-pin its hash.
-- Consider moving the other bare Serializable audited writers to `workflowTransaction`: CI attempt 2 of the same run failed fixture setup with the same 40001→409 pattern (`1 of 60 parallel result verifications failed`).
+**Follow-up (same branch): retry fix applied to the other audited Serializable writers.**
+- **Converted to `workflowTransaction`:** 18 routes (19 call sites). Each one ran a bare Serializable `db.$transaction` with `appendAudit` and no retry:
+  - `admin/users/[id]/mfa-recovery`, `patients/[id]/identity-reconciliation`, `referrals`, `surveillance` (PATCH)
+  - `invoices/[id]/discounts/[discountId]/reverse`, `invoices/[id]/claims`, `invoices/[id]/shares`, `queues`
+  - `payers`, `payers/[id]`, `payers/[id]/rules`, `payers/[id]/rules/[ruleId]`, `clinics/[code]`, `billing/shifts`
+  - `appointments/[id]/status`, `supply` (main write), `visits/[id]/coverage` (both), `visits/[id]/refill-appointments`
+- **Retry safety:** every converted callback was checked for writes to outer variables and for non-database side effects. None were found: every mutable variable is declared inside the callback, so each attempt starts fresh.
+- **Left unchanged, already self-retrying:** addenda, discounts POST, payments, dispense, visits POST, refills, clinic-documents. Their loops also retry P2002 on purpose.
+- **Left unchanged by design:** `service-points` (assessment save). `src/lib/service-assessment-audit.test.ts` deliberately requires that an aborted save is returned as 409, not retried. The route re-checks `expectedRevision` inside the transaction, so a retry looks safe, but changing it is an owner/clinical decision.
+- **Not converted:** transactions at the default isolation level. Under Read Committed, `FOR UPDATE` on the audit head waits for the lock instead of aborting.
+- **New guard:** `src/lib/serializable-retry-coverage.test.ts` fails if any route adds a bare Serializable transaction outside the self-retrying and by-design lists. Checked: restoring the old `payers` route makes it fail.
+- **Commands:**
 
+  | Command | Result |
+  |---|---|
+  | `npm run lint` | pass |
+  | `npm test` | 167 files / 1672 tests passed |
+
+  The browser suite was not re-run for this follow-up.
+- **Audit review hashes:** 9 of the changed routes had pinned `sourceSha256` reviews and now show as `requires-classification`: mfa-recovery, appointments status, billing shifts, claims, identity-reconciliation, queues, referrals, supply, surveillance. As with `reports/local`, they were deliberately not re-pinned.
+
+**Next:**
+- Independent review of the route changes, then re-pin the 10 affected hashes.
+- Owner decision: should the service-point assessment save also retry?
 ---
 
 ## 2026-12-06 — Claude — Payer slice implemented (SHA main cover, co-pay, cash, other insurers)

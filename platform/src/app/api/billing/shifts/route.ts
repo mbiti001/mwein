@@ -7,6 +7,7 @@ import { requirePermission } from "@/lib/auth";
 import { cashierShiftTotals } from "@/lib/cashier-shifts";
 import { db } from "@/lib/db";
 import { apiError } from "@/lib/http";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("OPEN"), openingFloat: z.coerce.number().min(0).max(10000000) }),
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
   try {
     const user = await requirePermission("billing.write");
     const input = schema.parse(await request.json());
-    const shift = await db.$transaction(async tx => {
+    const shift = await workflowTransaction(async tx => {
       if (input.action === "OPEN") {
         const existing = await tx.cashierShift.findFirst({ where: { cashierId: user.id, status: { in: ["OPEN", "SUBMITTED"] } } });
         if (existing) throw Object.assign(new Error("Complete and obtain approval for the current cashier shift first"), { status: 409 });
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
       const updated = await tx.cashierShift.update({ where: { id: existing.id }, data: { status: "APPROVED", approvedById: user.id, approvedAt: new Date() }, include });
       await appendAudit(tx, { userId: user.id, sessionId: user.sessionId, action: "CASHIER_SHIFT_APPROVED", entityType: "CashierShift", entityId: updated.id, reason: input.reason, afterHash: `${updated.expectedCash}:${updated.countedCash}:${updated.variance}` });
       return updated;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return NextResponse.json({ shift: { ...shift, totals: cashierShiftTotals(shift.openingFloat, shift.payments) } });
   } catch (error) { return apiError(error); }
 }

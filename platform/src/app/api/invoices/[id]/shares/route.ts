@@ -1,9 +1,9 @@
 import { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError, privateJson } from "@/lib/http";
 import { appendAudit } from "@/lib/audit";
 import { invoiceSplit, lineTotal, shareDecisionProblem, shareDecisionSchema } from "@/lib/payer-coverage";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 /**
  * Records, per invoice line, how much the covering payer pays and how much the patient
@@ -16,7 +16,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const input = shareDecisionSchema.parse(await request.json());
     const ids = input.decisions.map((decision) => decision.invoiceItemId);
     if (new Set(ids).size !== ids.length) throw Object.assign(new Error("Each invoice line may appear only once"), { status: 422 });
-    const result = await db.$transaction(async (tx) => {
+    const result = await workflowTransaction(async (tx) => {
       const invoice = await tx.invoice.findFirst({
         where: { id, visit: { facilityId: user.facilityId }, status: { not: "VOID" } },
         include: {
@@ -48,7 +48,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       const items = await tx.invoiceItem.findMany({ where: { invoiceId: invoice.id } });
       return { split: invoiceSplit({ items, payments: invoice.payments, claims: invoice.claims }, true) };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson(result);
   } catch (error) {
     return apiError(error);

@@ -1,11 +1,10 @@
-import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requirePermission, SESSION_IDLE_MS } from "@/lib/auth";
 import { appendAudit } from "@/lib/audit";
-import { db } from "@/lib/db";
 import { apiError, privateJson } from "@/lib/http";
 import { hashPassword } from "@/lib/security";
 import { canManageStaff } from "@/lib/staff-access";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const inputSchema = z.object({
   identityCheckReference: z.string().trim().min(8).max(160),
@@ -20,7 +19,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const id = z.uuid().parse((await context.params).id);
     if (id === actor.id) throw Object.assign(new Error("A different authorized administrator must recover this account"), { status: 403 });
     const input = inputSchema.parse(await request.json());
-    await db.$transaction(async tx => {
+    await workflowTransaction(async tx => {
       const now = new Date();
       const session = await tx.session.findUnique({ where: { id: actor.sessionId }, include: { user: { include: { roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } } } } } });
       if (!session || session.userId !== actor.id || session.user.status !== "ACTIVE" || session.user.mustChangePassword || session.expiresAt <= now || session.lastSeenAt.getTime() <= now.getTime() - SESSION_IDLE_MS)
@@ -39,7 +38,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       await tx.user.update({ where: { id }, data: { passwordHash: hashPassword(input.temporaryPassword), mustChangePassword: true, passwordChangedAt: null } });
       await tx.session.deleteMany({ where: { userId: id } });
       await appendAudit(tx, { facilityId: actor.facilityId, userId: actor.id, sessionId: actor.sessionId, action: "MFA_ADMIN_RECOVERY", entityType: "User", entityId: id, reason: `Staff-attested identity check: ${input.identityCheckReference}` });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson({ ok: true, enrollmentRequired: true });
   } catch (error) { return apiError(error); }
 }

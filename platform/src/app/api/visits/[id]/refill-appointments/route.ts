@@ -7,6 +7,7 @@ import { appendAudit } from "@/lib/audit";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { appointmentCanBeBooked } from "@/lib/appointments";
 import { nairobiToday, REFILL_CLINIC, refillBookingWindow } from "@/lib/refills";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const inputSchema = z.object({
   prescriptionId: z.uuid(),
@@ -71,7 +72,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const user = await requirePermission("pharmacy.dispense");
     const { id } = await params;
     const input = inputSchema.parse(await request.json());
-    const appointment = await db.$transaction(async tx => {
+    const appointment = await workflowTransaction(async tx => {
       const { visit, originals } = await visitOriginals(tx, id, user.facilityId);
       const original = originals.find(item => item.id === input.prescriptionId);
       if (!original) fail("This medicine is not on this visit", 404);
@@ -92,7 +93,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
       await appendAudit(tx, { userId: user.id, sessionId: user.sessionId, facilityId: user.facilityId, action: "APPOINTMENT_BOOKED", entityType: "Appointment", entityId: created.id, reason: "Medicine refill booked by pharmacy", afterHash: `${created.scheduledAt.toISOString()}:${created.clinic}` });
       return created;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson({ appointment }, { status: 201 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")

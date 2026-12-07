@@ -1,3 +1,4 @@
+import { workflowTransaction } from "@/lib/workflow-transaction";
 import { auditedOperationalJson } from "@/lib/audited-json";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -137,7 +138,7 @@ export async function POST(request: Request) {
         return privateJson({ result: replay, replayed: true });
       }
     }
-    const result = await db.$transaction(async tx => {
+    const result = await workflowTransaction(async tx => {
       if (input.action === "SUPPLIER") {
         const record = await tx.supplier.create({ data: { facilityId: user.facilityId, code: input.code.toUpperCase(), name: input.name, phone: input.phone, email: input.email } });
         await appendAudit(tx, { userId: user.id, action: "SUPPLIER_CREATED", entityType: "Supplier", entityId: record.id }); return record;
@@ -199,7 +200,7 @@ export async function POST(request: Request) {
       if (input.action === "APPROVE_STOCKTAKE") return approveStocktake(tx, user, input);
       if (input.action === "CANCEL_STOCKTAKE") return cancelStocktake(tx, user, input);
       return transfer(tx, user, input);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     const safeResult = result && typeof result === "object" && "requestHash" in result
       ? (({ requestHash: _hash, ...safe }) => safe)(result) : result;
     return privateJson({ result: safeResult }, { status: 201 });

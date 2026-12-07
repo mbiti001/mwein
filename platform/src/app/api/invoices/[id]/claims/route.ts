@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { ACTIVE_DISCOUNTS, discountTotal } from "@/lib/invoice-discounts";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { apiError } from "@/lib/http";
 import { duplicateChargeMessage } from "@/lib/single-charge";
@@ -11,6 +10,7 @@ import { operationalReference } from "@/lib/domain";
 import { prepareShaDraftClaim, shaGatewayReadiness } from "@/lib/sha";
 import { shaClaimPreparationInputSchema } from "@/lib/sha-claim-preflight";
 import { lineTotal, roundMoney } from "@/lib/payer-coverage";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const schema = z.object({
   payer: z.enum(["SHA", "PRIVATE_INSURER", "EMPLOYER"]),
@@ -35,7 +35,7 @@ export async function POST(
     const user = await requirePermission("claims.write");
     const { id } = await context.params;
     const input = schema.parse(await request.json());
-    const result = await db.$transaction(async (tx) => {
+    const result = await workflowTransaction(async (tx) => {
       const invoice = await tx.invoice.findFirst({
         where: {
           id,
@@ -156,7 +156,7 @@ export async function POST(
         await appendAudit(tx, { userId: user.id, action: "VISIT_COMPLETED_AFTER_CLAIM_SUBMISSION", entityType: "Visit", entityId: invoice.visitId, afterHash: claim.claimNumber });
       }
       return { claim, visitCompleted };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (e) {
     const duplicateCharge = duplicateChargeMessage(e);

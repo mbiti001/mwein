@@ -1,3 +1,4 @@
+import { workflowTransaction } from "@/lib/workflow-transaction";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { appendAudit } from "@/lib/audit";
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
   try {
     const user = await requirePermission("visit.read");
     const input = inputSchema.parse(await request.json());
-    const result = await db.$transaction(async (tx) => {
+    const result = await workflowTransaction(async (tx) => {
       if (input.action === "SET_PAUSED") {
         assertPointAccess(user.permissions, input.servicePoint);
         if (input.paused && !input.reason) throw Object.assign(new Error("A pause reason is required"), { status: 422 });
@@ -135,7 +136,7 @@ export async function POST(request: Request) {
       await tx.visit.update({ where: { id: entry.visitId }, data: { status: servicePointVisitStatus[input.targetServicePoint] as never } });
       await appendAudit(tx, { userId: user.id, action: "QUEUE_PATIENT_TRANSFERRED", entityType: "Visit", entityId: entry.visitId, reason: input.reason, beforeHash: entry.servicePoint, afterHash: input.targetServicePoint });
       return { entry: transferred };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson(result);
   } catch (error) { return apiError(error); }
 }

@@ -1,11 +1,10 @@
-import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { appendAudit } from "@/lib/audit";
 import { requirePermission } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { apiError, privateJson } from "@/lib/http";
 import { appointmentCanBeBooked, appointmentClinics } from "@/lib/appointments";
 import { nairobiToday, REFILL_CLINIC, refillBookingWindow } from "@/lib/refills";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const schema = z.union([
   z.object({ action: z.literal("STATUS").optional(), status: z.enum(["CANCELLED", "NO_SHOW"]) }),
@@ -17,7 +16,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const user = await requirePermission("visit.create");
     const { id } = await context.params;
     const input = schema.parse(await request.json());
-    const appointment = await db.$transaction(async (tx) => {
+    const appointment = await workflowTransaction(async (tx) => {
       const existing = await tx.appointment.findFirst({ where: { id, facilityId: user.facilityId } });
       if (!existing) throw Object.assign(new Error("Appointment not found"), { status: 404 });
       if (!["SCHEDULED", "NO_SHOW"].includes(existing.status))
@@ -44,7 +43,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const updated = await tx.appointment.update({ where: { id }, data: { status: input.status } });
       await appendAudit(tx, { userId: user.id, action: `APPOINTMENT_${input.status}`, entityType: "Appointment", entityId: id, beforeHash: existing.status, afterHash: input.status });
       return updated;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson({ appointment });
   } catch (error) {
     return apiError(error);
