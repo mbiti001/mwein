@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { deliveryDetailsSchema } from "@/lib/anc-episodes";
 
 /**
  * Postnatal care linkage (MWEIN_HMIS §6). Mother and baby keep separate patient records,
@@ -21,10 +22,23 @@ export function daysBetween(from: string, to: string) {
 
 export const linkNewbornSchema = z.object({ newbornPatientId: z.uuid() }).strict();
 
+/** A delivery recorded at the mother's postnatal visit when she has no ANC pregnancy here. */
+export const recordDeliverySchema = z.object({
+  visitId: z.uuid(),
+  deliveryDate: z.iso.date(),
+  delivery: deliveryDetailsSchema,
+}).strict();
+export type RecordDeliveryInput = z.infer<typeof recordDeliverySchema>;
+
+/** How far back a delivery may be recorded: the postnatal register's 12-month window. */
+export const RECORD_DELIVERY_MAX_DAYS = 365;
+
 export type PncPerson = { id: string; patientNumber: string; fullName: string };
 
 export type PncContext = {
   episodeId: string;
+  /** ANC: closed from an ANC pregnancy here. DELIVERY_RECORD: recorded at a postnatal visit. */
+  source: "ANC" | "DELIVERY_RECORD";
   /** Whether this visit's patient is the mother or a linked baby of the delivery. */
   role: "MOTHER" | "NEWBORN";
   deliveryDate: string;

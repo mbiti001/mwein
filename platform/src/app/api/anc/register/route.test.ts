@@ -33,6 +33,8 @@ describe("ANC register", () => {
     expect(response.status).toBe(200);
     expect(mocks.permission).toHaveBeenCalledWith("clinical.summary.read");
     for (const [args] of mocks.findMany.mock.calls) expect(args.where.facilityId).toBe("facility-a");
+    // Deliveries recorded at a postnatal visit are not ANC pregnancies.
+    for (const [args] of mocks.findMany.mock.calls) expect(args.where.source).toBe("ANC");
     const active = mocks.findMany.mock.calls.find(([args]) => args.where.status === "ACTIVE")![0];
     expect(active.select.contacts.where).toEqual({ visit: { status: { not: "CANCELLED" } } });
     expect(response.headers.get("cache-control")).toBe("private, no-store");

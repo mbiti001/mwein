@@ -18,7 +18,7 @@ beforeEach(() => {
     { id: "d1", outcomeDate: new Date("2026-11-28"), deliveryMode: "CAESAREAN", deliveryPlace: "THIS_FACILITY", liveBirths: 2, stillbirths: 0, patient: person("m1", "Synthetic Mother One"),
       newborns: [{ newborn: person("b1", "Synthetic Baby One") }],
       pncContacts: [{ patientId: "b1", visit: { arrivedAt: new Date("2026-12-03T07:00:00Z"), encounters: [{ servicePointRecord: { followUpAt: null } }] } }, { patientId: "m1", visit: { arrivedAt: new Date("2026-12-01T07:00:00Z"), encounters: [{ servicePointRecord: { followUpAt: new Date("2026-12-05") } }] } }] },
-    { id: "d2", outcomeDate: new Date("2026-12-04"), deliveryMode: "SPONTANEOUS_VAGINAL", deliveryPlace: "HOME", liveBirths: 1, stillbirths: 0, patient: person("m2", "Synthetic Mother Two"), newborns: [], pncContacts: [] },
+    { id: "d2", source: "DELIVERY_RECORD", outcomeDate: new Date("2026-12-04"), deliveryMode: "SPONTANEOUS_VAGINAL", deliveryPlace: "HOME", liveBirths: 1, stillbirths: 0, patient: person("m2", "Synthetic Mother Two"), newborns: [], pncContacts: [] },
   ]);
   mocks.records.mockResolvedValue([
     { id: "r1", data: { reviewType: "Newborn review" }, riskLevel: "ROUTINE", followUpAt: new Date("2026-12-10"),
@@ -39,6 +39,10 @@ describe("postnatal register", () => {
     expect(body.deliveries[0]).toMatchObject({ id: "d1", daysSinceDelivery: 8, babiesToLink: 1, pncContacts: 2, lastContact: "2026-12-03", nextContact: "2026-12-05", overdue: true });
     expect(mocks.records).not.toHaveBeenCalled();
     expect(mocks.disclosure).toHaveBeenCalledWith(actor, "PNC_REGISTER", ["d1", "d2"]);
+  });
+  it("marks a delivery recorded at a postnatal visit", async () => {
+    const body = await (await get()).json();
+    expect(body.deliveries.find((row: { id: string }) => row.id === "d2")).toMatchObject({ source: "DELIVERY_RECORD" });
   });
   it("lists every postnatal attendance, linked or with the delivery date recorded at the visit", async () => {
     const body = await (await get("visits")).json();

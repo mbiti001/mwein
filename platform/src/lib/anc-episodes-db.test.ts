@@ -18,7 +18,7 @@ describe("linking an ANC assessment to its pregnancy", () => {
     tx.ancContact.findUnique.mockResolvedValue(null);
     tx.pregnancyEpisode.findFirst.mockResolvedValue(null);
     expect(await linkAncAssessment(tx as any, { ...base, data })).toEqual({ episodeId: "new-episode", registered: true });
-    expect(tx.pregnancyEpisode.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { facilityId: "facility", patientId: "patient", status: "ACTIVE" } }));
+    expect(tx.pregnancyEpisode.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { facilityId: "facility", patientId: "patient", status: "ACTIVE", source: "ANC" } }));
     expect(tx.pregnancyEpisode.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ facilityId: "facility", openedVisitId: "visit-2", gravida: 2, para: 1, estimatedDeliveryDate: new Date("2027-03-08") }) }));
     expect(tx.ancContact.create).toHaveBeenCalledWith({ data: { episodeId: "new-episode", visitId: "visit-2" } });
   });
@@ -72,6 +72,6 @@ describe("pregnancy summary for the ANC screen", () => {
     client.ancContact.findUnique.mockResolvedValue(null);
     client.pregnancyEpisode.findFirst.mockResolvedValue(episode([{ visitId: "visit-1", at: "2026-08-01T07:00:00Z" }]));
     expect(await ancEpisodeForVisit(client as any, "facility", "visit-3", "patient", "2026-12-06")).toMatchObject({ contactNumber: null, contactCount: 1 });
-    expect(client.pregnancyEpisode.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { facilityId: "facility", patientId: "patient", status: "ACTIVE" } }));
+    expect(client.pregnancyEpisode.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { facilityId: "facility", patientId: "patient", status: "ACTIVE", source: "ANC" } }));
   });
 });

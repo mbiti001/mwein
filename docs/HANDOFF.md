@@ -4,6 +4,42 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-07 — Claude — Delivery recorded for a mother with no ANC here (branch `claude/delivery-without-anc`)
+
+**What:** closes the BUILD_PLAN §17 / DHA I-9 gap. BUILD_PLAN §19, DHA matrix I-11. Migration `20261211090000_delivery_without_anc` is additive; its rollback is destructive once records exist (see `ROLLBACK.md`).
+- On a mother's MCH/PNC visit with no delivery recorded, the delivery banner offers **Record the delivery** (date, mode, place, live births, stillbirths).
+- The record is a closed, final `PregnancyEpisode` with `source = 'DELIVERY_RECORD'` and no EDD, LMP, gravida or parity. Her postnatal reviews, baby linking and the Postnatal register then work as for any delivery. The ANC register does not list it.
+- `POST /api/pnc/deliveries` (`encounter.write`, audit `DELIVERY_RECORDED_WITHOUT_ANC`) refuses:
+  - non-PNC or closed visits;
+  - male patients and linked babies;
+  - an open ANC pregnancy (record its outcome in the ANC register instead);
+  - future dates and dates over 365 days ago;
+  - a second record for the same date (also a database unique index).
+- The delivery fields are shared with the ANC register (`DeliveryFields`).
+
+**Tests:**
+- vitest 1669 passed (new route tests; ANC/PNC register and episode tests updated for the source filter); tsc clean.
+- `verify-migrations.mjs` passed with a new block. The database refuses a delivery record that:
+  - is dated, carries G/P, or is open;
+  - duplicates a same-day delivery;
+  - is edited or deleted;
+  - receives an ANC contact.
+  It also refuses an ANC episode without an EDD. Existing rows keep source ANC. The first run failed on the fixture (two open visits for one patient); the fixture was fixed.
+- Native E2E exit 0, new steps 201–202:
+  - reception 403, future date 422, record 201, repeat 409, audit;
+  - postnatal contact 1;
+  - baby linked;
+  - kept out of the ANC register;
+  - 409 while an ANC pregnancy is open.
+- Playwright: `pnc-register.spec.ts` (new: record from the banner on desktop and at 390 px; register label) and `anc-register.spec.ts`, 12 of 12. Full suite 232 passed on a rebuilt app and fresh database.
+- The local Postgres had stopped after the session restart and was restarted before testing.
+
+**Next:**
+- The ANC and PNC contact schedules, once clinically approved schedules are supplied.
+- MOH 405 / postnatal register exports, after the forms and KHIS mapping are verified.
+
+---
+
 ## 2026-12-06 — Claude — Menu item renamed "Specialty clinics"; ANC check-in date fixed to facility time (branch `claude/rename-specialty-clinics`)
 
 **What:** at the owner's request, the menu item, home tile and page title formerly "Specialty service points" / "Service points" are now "Specialty clinics". This is a wording change only; specs were updated to the new name. The home tile and the menu item now share the name, so specs use `.first()`.

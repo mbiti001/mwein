@@ -7,7 +7,7 @@ import { deliveryModeLabels, deliveryPlaceLabels, type DeliveryMode, type Delive
 
 type Person = { id: string; patientNumber: string; fullName: string };
 type DeliveryRow = {
-  id: string; mother: Person; deliveryDate: string; daysSinceDelivery: number; deliveryMode: string | null; deliveryPlace: string | null;
+  id: string; source?: string; mother: Person; deliveryDate: string; daysSinceDelivery: number; deliveryMode: string | null; deliveryPlace: string | null;
   liveBirths: number | null; stillbirths: number | null; newborns: Person[]; babiesToLink: number;
   pncContacts: number; lastContact: string | null; nextContact: string | null; overdue: boolean;
 };
@@ -57,6 +57,7 @@ export default function PncRegister({ permissions, onRecord }: { permissions: st
         <tbody role="rowgroup">{deliveries.map(row => <tr role="row" key={row.id}>
           <th scope="row" data-label="Mother"><strong>{row.mother.fullName}</strong><span className="workflowCellMeta">{row.mother.patientNumber}</span></th>
           <td data-label="Delivery"><strong>{displayDate(row.deliveryDate)}</strong>
+            {row.source === "DELIVERY_RECORD" && <span className="workflowCellMeta">Recorded at a postnatal visit (no ANC here)</span>}
             <span className="workflowCellMeta">Day {row.daysSinceDelivery} · {row.deliveryMode ? deliveryModeLabels[row.deliveryMode as DeliveryMode] ?? row.deliveryMode : "Mode not recorded"}{row.deliveryPlace ? ` · ${deliveryPlaceLabels[row.deliveryPlace as DeliveryPlace] ?? row.deliveryPlace}` : ""}</span></td>
           <td data-label="Babies"><strong>{row.liveBirths ?? "?"} live{row.stillbirths ? ` · ${row.stillbirths} stillbirth${row.stillbirths === 1 ? "" : "s"}` : ""}</strong>
             {row.newborns.map(baby => <span className="workflowCellMeta" key={baby.id}>{baby.fullName} · {baby.patientNumber}</span>)}

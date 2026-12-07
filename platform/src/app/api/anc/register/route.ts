@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const closedSince = new Date(Date.now() - 365 * 86_400_000);
     const [active, closed] = await Promise.all([
       db.pregnancyEpisode.findMany({
-        where: { facilityId: user.facilityId, status: "ACTIVE" },
+        where: { facilityId: user.facilityId, status: "ACTIVE", source: "ANC" },
         orderBy: [{ estimatedDeliveryDate: "asc" }, { id: "asc" }],
         select: {
           id: true, openedAt: true, estimatedDeliveryDate: true, gravida: true, para: true,
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
         },
       }),
       db.pregnancyEpisode.findMany({
-        where: { facilityId: user.facilityId, status: "CLOSED", closedAt: { gte: closedSince } },
+        where: { facilityId: user.facilityId, status: "CLOSED", source: "ANC", closedAt: { gte: closedSince } },
         orderBy: [{ closedAt: "desc" }, { id: "asc" }],
         take: view === "closed" ? LIMIT + 1 : 0,
         select: {
@@ -73,7 +73,7 @@ export async function GET(request: Request) {
       const latest = contacts.at(-1)!;
       return [{
         id: episode.id, patient: episode.patient, registeredOn: dateInTimeZone(episode.openedAt, user.facility.timezone),
-        estimatedDeliveryDate: edd, gestationToday: gestationOn(edd, today), gravida: episode.gravida, para: episode.para,
+        estimatedDeliveryDate: edd, gestationToday: gestationOn(edd, today), gravida: episode.gravida!, para: episode.para!,
         contacts: contacts.length, lastContact: latest.date, lastVisitId: latest.visitId, latestRisk: [...contacts].reverse().find(item => item.riskLevel)?.riskLevel ?? null,
         nextContact: latest.followUpAt, flags,
       }];
@@ -87,7 +87,7 @@ export async function GET(request: Request) {
     const listed = view === "closed" ? [] : rows.filter(row => inRegisterView(view, row.flags));
     const closedRows = closed.slice(0, LIMIT).map(episode => ({
       id: episode.id, patient: episode.patient, registeredOn: dateInTimeZone(episode.openedAt, user.facility.timezone),
-      estimatedDeliveryDate: day(episode.estimatedDeliveryDate)!, gravida: episode.gravida, para: episode.para,
+      estimatedDeliveryDate: day(episode.estimatedDeliveryDate)!, gravida: episode.gravida!, para: episode.para!,
       outcome: episode.outcome!, outcomeDate: day(episode.outcomeDate), closedOn: dateInTimeZone(episode.closedAt!, user.facility.timezone),
       contacts: episode._count.contacts,
     }));

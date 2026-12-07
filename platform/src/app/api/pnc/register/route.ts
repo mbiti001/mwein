@@ -28,7 +28,7 @@ export async function GET(request: Request) {
       orderBy: [{ outcomeDate: "desc" }, { id: "asc" }],
       take: LIMIT + 1,
       select: {
-        id: true, outcomeDate: true, deliveryMode: true, deliveryPlace: true, liveBirths: true, stillbirths: true,
+        id: true, source: true, outcomeDate: true, deliveryMode: true, deliveryPlace: true, liveBirths: true, stillbirths: true,
         patient: person,
         newborns: { orderBy: { createdAt: "asc" }, select: { newborn: person } },
         pncContacts: {
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
       const followUps = latestPerPerson.map(contact => contact.followUpAt).filter((date): date is string => Boolean(date)).sort();
       const deliveryDate = day(delivery.outcomeDate)!;
       return {
-        id: delivery.id, mother: delivery.patient, deliveryDate, daysSinceDelivery: daysBetween(deliveryDate, today),
+        id: delivery.id, source: delivery.source, mother: delivery.patient, deliveryDate, daysSinceDelivery: daysBetween(deliveryDate, today),
         deliveryMode: delivery.deliveryMode, deliveryPlace: delivery.deliveryPlace, liveBirths: delivery.liveBirths, stillbirths: delivery.stillbirths,
         newborns: delivery.newborns.map(item => item.newborn),
         babiesToLink: Math.max(0, (delivery.liveBirths ?? 0) - delivery.newborns.length),

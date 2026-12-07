@@ -147,7 +147,7 @@ Legend:
 | Dedicated postnatal register (§6) | Functionality | Deliveries (babies to link, contacts, next contact) and all postnatal attendances. The next contact comes only from clinicians' follow-up dates. | `api/pnc/register`, `PncRegister.tsx` | route tests; native E2E; Playwright `pnc-register.spec.ts` (including 390 px) | Done |
 | Least privilege, audit and data minimization | Security | Linking needs `encounter.write` (so reception gets 403). The register needs `clinical.summary.read` and every read is a `SENSITIVE_DATA_ACCESSED` disclosure (`PNC_REGISTER`). Audit events: `NEWBORN_LINKED_TO_DELIVERY` and `PNC_CONTACT_LINKED`. Register rows show only names, numbers, dates and counts. | routes | route tests; native E2E | Done |
 | PNC contact schedule | Functionality, Clinical safety | Not configured and not invented. Needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
-| Delivery for mothers with no ANC record here | Functionality | Not built. Such mothers appear under attendances, using the delivery date recorded at the visit. | — | — | Gap |
+| Delivery for mothers with no ANC record here | Functionality | Built in I-11. | — | — | Done (I-11) |
 | MOH postnatal register export and KHIS indicators | Reporting | Not built. Needs verified forms and approved mapping (D5). | — | — | Gap |
 | Immunization / CWC (KEPI schedule); labour and delivery documentation | Functionality | Not built. The schedule needs validation before activation. | — | — | Gap |
 
@@ -158,6 +158,16 @@ Legend:
 | Simple, usable interface for low-skilled users | Functionality, Usability | Owner-chosen layout: clinic tabs and a plain patient table with explicit "Open" buttons. Counts on the tabs match the table. Accessible names on tabs and buttons; works at 390 px. | `ServicePointsWorkstation.tsx`, `service-points.css` | Playwright full suite (service-assessment, authenticated-workflows, pnc-register specs drive the new layout) | Done |
 | No change to data, permissions or audit | Security, Integrity | Presentation only. The same APIs, permission checks and audited reads are used. | diff limited to the component, its CSS and specs | vitest; Playwright | Done |
 | Clinical dates judged in facility time | Integrity, Clinical safety | ANC check-in accepts a pregnancy test dated the facility's current calendar day at any hour (previously refused 00:00–03:00 Nairobi) and refuses impossible dates. | `lib/clinic-admission.ts`, `api/visits` | unit (01:00 Nairobi case); native E2E | Done |
+
+### I-11 Delivery recorded for a mother with no ANC pregnancy here (MWEIN_HMIS §6; BUILD_PLAN §19; branch `claude/delivery-without-anc`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Record a delivery for a mother first seen at PNC | Functionality | Recorded from her own MCH/PNC visit with date, mode, place and births. Postnatal contacts, newborn linking and the postnatal register then work as for any delivery. | `api/pnc/deliveries`, `lib/pnc-db.ts`, `PncBanner.tsx` | route tests; native E2E; Playwright (desktop and 390 px) | Done |
+| Record integrity (§16) | Integrity | Created closed and final (trigger). A CHECK keeps delivery records undated and ANC episodes dated. One delivery per mother per date (unique index). No ANC contacts on a delivery record (trigger). Created in a serializable transaction. | migration `20261211090000_delivery_without_anc` | verify-migrations (direct SQL bypasses refused); native E2E (repeat 409) | Done |
+| No implied clinical history | Clinical safety | No EDD, LMP, gravida or parity is stored or shown for these mothers; the ANC register does not list them. | lib, `api/anc/register` | unit; native E2E | Done |
+| Least privilege, audit, minimization | Security | `encounter.write` is required (reception gets 403). Audit event `DELIVERY_RECORDED_WITHOUT_ANC` with ids only, no free text. A mother with an open ANC pregnancy is sent to the ANC register instead. | route, lib | route tests; native E2E | Done |
+| Gravida/parity for these mothers; MOH postnatal register export | Functionality, Reporting | Not built. | — | — | Gap |
 
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
