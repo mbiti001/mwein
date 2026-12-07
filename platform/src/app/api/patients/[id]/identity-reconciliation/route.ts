@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { apiError } from "@/lib/http";
 import { normalizeName, hashToken } from "@/lib/security";
 import { identityInput, identitySnapshot, canReverseIdentity, type IdentityDemographics } from "@/lib/patient-identity";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 async function actor() {
   const user = await requirePermission("patient.create");
@@ -27,7 +28,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const user = await actor(); const { id } = await context.params; const body = await request.json();
     const reversal = body.action === "REVERSE" ? z.object({ recordId: z.uuid(), reason: z.string().trim().min(10).max(1000) }).parse(body) : null;
     const input = reversal ? null : identityInput.parse(body);
-    const result = await db.$transaction(async tx => {
+    const result = await workflowTransaction(async tx => {
       const current = await tx.patient.findFirst({ where: { id, facilityId: user.facilityId, active: true } });
       if (!current) throw Object.assign(new Error("Patient not found"), { status: 404 });
       if (reversal) {
@@ -56,7 +57,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         previousData: identitySnapshot(current), resultingData: { demographics: identitySnapshot(patient), addedIdentifierId: duplicate ? null : identifier.id, identifier: { type: identifier.type, value: identifier.value, issuer: identifier.issuer } } } });
       await appendAudit(tx, { facilityId: user.facilityId, userId: user.id, sessionId: user.sessionId, action: "PATIENT_IDENTITY_RECONCILED", entityType: "Patient", entityId: id, reason: value.reason, beforeHash: hashToken(JSON.stringify(identitySnapshot(current))), afterHash: hashToken(JSON.stringify(identitySnapshot(patient))) });
       return { patient, reconciliation };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return NextResponse.json(result);
   } catch (error) { return apiError(error); }
 }

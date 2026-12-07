@@ -12,12 +12,15 @@ async function api(page: Page, method: string, body?: unknown) {
   }, { method, body });
 }
 test("local reports preserve review, frozen approval and correction history", async ({ page, browser }) => {
+  // Unique per run so the spec stays repeatable against one fixture database (--repeat-each).
+  const source = `Synthetic September register ${Date.now().toString(36)}`;
+  const row = new RegExp(`^${source} · Revision 1`);
   await login(page, "facility.admin@example.test");
   await page.getByRole("button", { name: "Reports", exact: true }).click();
   const panel = page.locator(".localReporting");
   await expect(panel.getByRole("heading", { name: "Local reporting drafts" })).toBeVisible();
   await panel.getByLabel("Local reporting month").fill("2026-09");
-  await panel.getByLabel("Source reference", { exact: true }).fill("Synthetic September register");
+  await panel.getByLabel("Source reference", { exact: true }).fill(source);
   await panel.getByLabel("Indicator 1", { exact: true }).fill("Local visit count");
   await panel.getByRole("button", { name: "Save local draft", exact: true }).click();
   await expect(panel.getByRole("heading", { name: "Revision 1 · DRAFT" })).toBeVisible();
@@ -33,7 +36,7 @@ test("local reports preserve review, frozen approval and correction history", as
   await expect(panel.getByLabel("Count 1", { exact: true })).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "Saved aggregate worksheet" })).toBeVisible();
   await expect(panel.locator(".recordFields")).toContainText("8");
-  let record = (await api(page, "GET")).data.reports.find((r: any) => r.payload.sourceReference === "Synthetic September register");
+  let record = (await api(page, "GET")).data.reports.find((r: any) => r.payload.sourceReference === source);
   expect((await api(page, "PATCH", { id: record.id, version: record.version, action: "APPROVE", reason: "Cannot approve as preparer" })).status).toBe(403);
 
   const context = await browser.newContext(); const reviewer = await context.newPage();
@@ -41,7 +44,7 @@ test("local reports preserve review, frozen approval and correction history", as
   await reviewer.getByRole("button", { name: "Reports", exact: true }).click();
   const reviewPanel = reviewer.locator(".localReporting");
   await reviewPanel.getByLabel("Local reporting month").fill("2026-09");
-  await reviewPanel.getByRole("button", { name: /Synthetic September register · Revision 1/ }).click();
+  await reviewPanel.getByRole("button", { name: row }).click();
   await reviewPanel.getByLabel("Reason or review note").fill("Recheck source reference");
   await reviewPanel.getByRole("button", { name: "Return for correction", exact: true }).click();
   await expect(reviewPanel.getByRole("heading", { name: "Revision 1 · DRAFT" })).toBeVisible();
@@ -52,7 +55,7 @@ test("local reports preserve review, frozen approval and correction history", as
   record = concurrent.find(r => r.status === 200)!.data.report;
   record = (await api(page, "PATCH", { id: record.id, version: record.version, action: "REQUEST_REVIEW", reason: "Ready again" })).data.report;
   await reviewPanel.getByRole("button", { name: "Refresh reports", exact: true }).click();
-  await reviewPanel.getByRole("button", { name: /Synthetic September register · Revision 1/ }).click();
+  await reviewPanel.getByRole("button", { name: row }).click();
   await reviewPanel.getByLabel("Reason or review note").fill("Independently reconciled eight visits");
   await reviewPanel.getByRole("button", { name: "Approve local revision", exact: true }).click();
   await expect(reviewPanel.getByRole("heading", { name: "Revision 1 · APPROVED" })).toBeVisible();

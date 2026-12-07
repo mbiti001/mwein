@@ -1,10 +1,9 @@
-import { Prisma } from "@prisma/client";
 import { requirePermission } from "@/lib/auth";
 import { appendAudit, auditValueFingerprint } from "@/lib/audit";
-import { db } from "@/lib/db";
 import { apiError, privateJson } from "@/lib/http";
 import { activationProblem, clinicUpdateSchema } from "@/lib/clinic-registry";
 import { facilityClinics } from "@/lib/clinic-registry-db";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const fail = (message: string, status = 422): never => { throw Object.assign(new Error(message), { status }); };
 
@@ -17,7 +16,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
     const user = await requirePermission("admin.catalog");
     const { code } = await params;
     const input = clinicUpdateSchema.parse(await request.json());
-    const clinic = await db.$transaction(async tx => {
+    const clinic = await workflowTransaction(async tx => {
       const current = (await facilityClinics(tx, user.facilityId)).find(item => item.code === code) ?? fail("Clinic not found", 404);
       const { reason, ...changes } = input;
       const next = { ...current, ...Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)) };
@@ -35,7 +34,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         afterHash: auditValueFingerprint({ name: updated.name, department: updated.department, description: updated.description, operatingHours: updated.operatingHours, population: updated.population, tariffCode: updated.tariffCode, active: updated.active }),
       });
       return updated;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson({ clinic: { code: clinic.code, name: clinic.name, active: clinic.active, tariffCode: clinic.tariffCode, updatedAt: clinic.updatedAt } });
   } catch (error) {
     return apiError(error);

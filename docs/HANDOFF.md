@@ -284,6 +284,63 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 - New vs follow-up definition for the OPD register.
 - Whether the stale PRs #1, #4, #8, #11 and #12 should be closed or rebased.
 
+---
+
+## 2026-12-06 — Claude — Two intermittent Playwright failures fixed (one app bug, one test race)
+
+**Branch:** `claude/hopeful-wozniak-haux4o` (from `main` @ 1122754).
+
+**1. `e2e/local-reports.spec.ts:14`: app bug.**
+- **Cause:** `PATCH`/`POST /api/reports/local` ran a bare Serializable `db.$transaction` with no retry. After "Save draft changes", the workstation refreshes the month list. That `GET` writes a `SENSITIVE_DATA_ACCESSED` disclosure event to the same facility `AuditChainHead`. When the following "Request review" PATCH overlapped it, PostgreSQL aborted the PATCH at `appendAudit`'s `SELECT … FROM "AuditChainHead" … FOR UPDATE` with 40001. `apiError` mapped that to 409 "The record changed while it was being saved", so the heading stayed DRAFT.
+- **Evidence:** In CI run 47667770326 attempt 1 (commit 95304a1), test 95 failed at about 15:39:45–52. The Postgres service log shows `could not serialize access due to concurrent update` on that audit-head statement at 15:39:46.323. The race did not reproduce locally (the original route passed 20 of 20 here), so the CI log is the evidence.
+- **Fix:** Both writers now use the existing `workflowTransaction` (Serializable, 3 attempts with backoff on P2034/40001/40P01). A real concurrent edit is still a 409: on retry, the version check fails explicitly, and the spec's `[200, 409]` concurrent-SAVE assertion still passes.
+- **New unit test:** a P2034 is re-run, not returned.
+- **Spec change:** the spec now uses a unique synthetic source reference per run. Before this, `--repeat-each` failed on iteration 2+ with a strict-mode violation, because the reports from earlier runs for 2026-09 shared the same row name. This was a repeatability problem only, not the CI flake.
+
+**2. `e2e/triage-consolidation.spec.ts:60`: test race.**
+- **Cause:** `expect(bodies).toHaveLength(2)` ran synchronously right after `click()`. The retry POST reaches the `page.route` handler asynchronously, after the click resolves.
+- **Fix:** `await expect.poll(() => bodies.length).toBe(2)`. The UI was already correct.
+
+**Commands (from `platform/`, local Postgres 16, synthetic fixture data, production build, `E2E_PRODUCTION=1 E2E_HOLD=1 node scripts/e2e-outpatient.mjs`, Playwright against the held fixture with `--workers=1 --trace off`):**
+
+| Command | Result |
+|---|---|
+| `npx playwright test e2e/local-reports.spec.ts:14 --repeat-each=20` | 20 passed |
+| `npx playwright test e2e/triage-consolidation.spec.ts:60 --repeat-each=20` | 20 passed |
+| `npm run lint` | pass |
+| `npm test` | 148 files / 1501 tests passed |
+
+**Not done:**
+- The full browser suite and `npm run test:e2e` were not re-run.
+- The `sourceSha256` for `reports/local` in `certification/audit-route-review.json` was deliberately not re-pinned, so `ops:audit-coverage` reports the route as `requires-classification` until it is independently reviewed.
+
+**Follow-up (same branch): retry fix applied to the other audited Serializable writers.**
+- **Converted to `workflowTransaction`:** 18 routes (19 call sites). Each one ran a bare Serializable `db.$transaction` with `appendAudit` and no retry:
+  - `admin/users/[id]/mfa-recovery`, `patients/[id]/identity-reconciliation`, `referrals`, `surveillance` (PATCH)
+  - `invoices/[id]/discounts/[discountId]/reverse`, `invoices/[id]/claims`, `invoices/[id]/shares`, `queues`
+  - `payers`, `payers/[id]`, `payers/[id]/rules`, `payers/[id]/rules/[ruleId]`, `clinics/[code]`, `billing/shifts`
+  - `appointments/[id]/status`, `supply` (main write), `visits/[id]/coverage` (both), `visits/[id]/refill-appointments`
+- **Retry safety:** every converted callback was checked for writes to outer variables and for non-database side effects. None were found: every mutable variable is declared inside the callback, so each attempt starts fresh.
+- **Left unchanged, already self-retrying:** addenda, discounts POST, payments, dispense, visits POST, refills, clinic-documents. Their loops also retry P2002 on purpose.
+- **`service-points` (assessment save) now retries too, at the owner's request.** It previously had a deliberate no-retry test. Every attempt re-reads the visit and re-checks `expectedRevision`, so a real concurrent save still returns `ASSESSMENT_REVISION_CONFLICT` (409). Only aborts caused by unrelated writers are absorbed. `LINK_PATIENT` in the same transaction is an idempotent upsert.
+  - In `src/lib/service-assessment-audit.test.ts`, the "does not silently retry" cases are replaced by three tests: one abort, then success (exactly one commit); every attempt aborted (409, nothing committed); and a concurrent save between attempts (revision conflict, nothing committed).
+  - The guard's by-design exception list is now empty.
+- **Not converted:** transactions at the default isolation level. Under Read Committed, `FOR UPDATE` on the audit head waits for the lock instead of aborting.
+- **New guard:** `src/lib/serializable-retry-coverage.test.ts` fails if any route adds a bare Serializable transaction outside the self-retrying and by-design lists. Checked: restoring the old `payers` route makes it fail.
+- **Commands:**
+
+  | Command | Result |
+  |---|---|
+  | `npm run lint` | pass |
+  | `npm test` | 167 files / 1674 tests passed (after the service-points change) |
+
+  The browser suite was not re-run for this follow-up.
+- **Audit review hashes:** 10 of the changed routes had pinned `sourceSha256` reviews and now show as `requires-classification`: mfa-recovery, appointments status, billing shifts, claims, identity-reconciliation, queues, referrals, supply, surveillance, service-points. As with `reports/local`, they were deliberately not re-pinned.
+
+**Next:**
+- Independent review of the route changes, then re-pin the 11 affected hashes (including `reports/local`).
+---
+
 ## 2026-12-06 — Claude — Payer slice implemented (SHA main cover, co-pay, cash, other insurers)
 
 **Assignment:** owner instruction to implement payer handling, plus a DHA compliance step for every increment. The owner's master requirements (`MWEIN_HMIS.docx`) were received and reconciled in BUILD_PLAN §10.

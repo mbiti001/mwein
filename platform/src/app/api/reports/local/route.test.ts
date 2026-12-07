@@ -35,4 +35,11 @@ describe("local reporting boundaries", () => {
     const response = await PATCH(new Request("http://localhost/api/reports/local", { method: "PATCH", body: JSON.stringify({ id: "11111111-1111-4111-8111-111111111111", version: 1, action: "REQUEST_REVIEW", reason: "Ready" }) }));
     expect(response.status).toBe(404); expect(findFirst).toHaveBeenCalledWith({ where: { id: "11111111-1111-4111-8111-111111111111", facilityId: user.facilityId } });
   });
+  it("re-runs a review request aborted by a concurrent audited read instead of reporting a conflict", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    vi.mocked(db.$transaction).mockRejectedValueOnce({ code: "P2034" }).mockImplementation(async (fn: any) => fn({ localReportRevision: { findFirst } }));
+    const response = await PATCH(new Request("http://localhost/api/reports/local", { method: "PATCH", body: JSON.stringify({ id: "11111111-1111-4111-8111-111111111111", version: 1, action: "REQUEST_REVIEW", reason: "Ready" }) }));
+    expect(response.status).toBe(404); expect(db.$transaction).toHaveBeenCalledTimes(2);
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+  });
 });

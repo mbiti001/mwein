@@ -6,6 +6,7 @@ import { appendAudit } from "@/lib/audit";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { coverageChangeSchema, eligibilityUpdateSchema, invoiceSplit } from "@/lib/payer-coverage";
 import { assertCoverageChangeable, recordVisitCoverage } from "@/lib/visit-coverage-store";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 type Params = { params: Promise<{ id: string }> };
 const notFound = () => Object.assign(new Error("Visit not found"), { status: 404 });
@@ -48,7 +49,7 @@ export async function PUT(request: Request, context: Params) {
     const user = await requirePermission("billing.write");
     const { id } = await context.params;
     const input = coverageChangeSchema.parse(await request.json());
-    const result = await db.$transaction(async (tx) => {
+    const result = await workflowTransaction(async (tx) => {
       const visit = await tx.visit.findFirst({ where: { id, facilityId: user.facilityId }, select: { id: true, patientId: true, status: true, coverages: { where: { active: true }, select: { id: true } } } });
       if (!visit) throw notFound();
       if (closedStatuses.includes(visit.status)) throw Object.assign(new Error("This visit is closed; its payer cannot change"), { status: 409 });
@@ -66,7 +67,7 @@ export async function PUT(request: Request, context: Params) {
       const coverage = input.coverage ? await recordVisitCoverage(tx, user, visit, input.coverage) : null;
       if (!coverage) await appendAudit(tx, { userId: user.id, sessionId: user.sessionId, action: "VISIT_SET_TO_CASH", entityType: "Visit", entityId: visit.id, reason: input.reason });
       return { mode: coverage ? coverage.payer.type : "CASH", coverage };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson(result);
   } catch (error) {
     return apiError(error);
@@ -79,7 +80,7 @@ export async function PATCH(request: Request, context: Params) {
     const user = await requirePermission("billing.write");
     const { id } = await context.params;
     const input = eligibilityUpdateSchema.parse(await request.json());
-    const result = await db.$transaction(async (tx) => {
+    const result = await workflowTransaction(async (tx) => {
       const coverage = await tx.visitCoverage.findFirst({ where: { visitId: id, facilityId: user.facilityId, active: true }, select: { id: true, payer: { select: { code: true } } } });
       if (!coverage) throw Object.assign(new Error("This visit has no active payer cover"), { status: 404 });
       const verified = input.eligibilityStatus === "VERIFIED_BY_STAFF";
@@ -96,7 +97,7 @@ export async function PATCH(request: Request, context: Params) {
       });
       await appendAudit(tx, { userId: user.id, sessionId: user.sessionId, action: "VISIT_COVERAGE_ELIGIBILITY_RECORDED", entityType: "VisitCoverage", entityId: coverage.id, afterHash: `${coverage.payer.code}:${input.eligibilityStatus}` });
       return { coverage: updated };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson(result);
   } catch (error) {
     return apiError(error);

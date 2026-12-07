@@ -1,3 +1,4 @@
+import { workflowTransaction } from "@/lib/workflow-transaction";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
   try {
     const user = await requirePermission("encounter.write");
     const input = referralInput.parse(await request.json());
-    const result = await db.$transaction(async (tx) => {
+    const result = await workflowTransaction(async (tx) => {
       const replay = await tx.referral.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
         include: referralInclude,
@@ -201,7 +202,7 @@ export async function POST(request: Request) {
         afterHash: `${referral.referralNumber}:${referral.type}:${referral.urgency}:attachments=${attachmentCreates.length}`,
       });
       return serializeReferral(referral);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson({ referral: result }, { status: 201 });
   } catch (error) {
     return apiError(error);

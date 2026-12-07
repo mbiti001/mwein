@@ -69,7 +69,8 @@ test("measurement retry retains the exact request and confirmed save survives hi
   await page.getByLabel("Temperature °C").fill("37.3"); await page.getByRole("button", { name: "Save measured vitals" }).click();
   await expect(page.getByRole("button", { name: "Retry same measurement save" })).toBeVisible(); await expect(page.getByLabel("Temperature °C")).toBeDisabled();
   await page.getByRole("button", { name: "Retry same measurement save" }).click();
-  expect(bodies).toHaveLength(2); expect(bodies[1]).toBe(bodies[0]); expect(JSON.parse(bodies[0]).requestKey).toMatch(/^[\da-f-]{36}$/);
+  // The click resolves before the retry POST reaches the route handler; wait for the capture.
+  await expect.poll(() => bodies.length).toBe(2); expect(bodies[1]).toBe(bodies[0]); expect(JSON.parse(bodies[0]).requestKey).toMatch(/^[\da-f-]{36}$/);
   await expect(page.getByRole("status").filter({ hasText: "Vitals saved" })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "history could not refresh" })).toBeVisible();
   await expect(page.locator(".measurementSet").first()).toContainText("37.3");

@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { apiError, privateJson } from "@/lib/http";
 import { assertSurveillanceAction, surveillanceChange, surveillanceDescriptor, surveillanceDetails, surveillanceHash, manualNotification } from "@/lib/surveillance";
+import { workflowTransaction } from "@/lib/workflow-transaction";
 
 const createSchema = z.object({ details: surveillanceDetails }).strict();
 const selection = { id: true, version: true, status: true, priority: true, details: true, duplicateOfId: true, createdAt: true, updatedAt: true };
@@ -56,7 +57,7 @@ export async function PATCH(request: Request) {
     await requirePermission("surveillance.read");
     const input = surveillanceChange.parse(await request.json());
     const user = await requirePermission(["REVIEW", "CLOSE", "REOPEN", "DUPLICATE"].includes(input.action) ? "surveillance.review" : "surveillance.record");
-    const record = await db.$transaction(async tx => {
+    const record = await workflowTransaction(async tx => {
       const previous = await tx.surveillanceRecord.findFirst({ where: { id: input.id, facilityId: user.facilityId } });
       if (!previous) throw Object.assign(new Error("Record not found"), { status: 404 });
       if (previous.version !== input.version) throw Object.assign(new Error("Record changed. Refresh before continuing."), { status: 409 });
@@ -94,7 +95,7 @@ export async function PATCH(request: Request) {
       await tx.surveillanceEntry.create({ data: { recordId: record.id, version: record.version, actorId: user.id, action: input.action, reason: input.reason, snapshot: snapshot as Prisma.InputJsonObject, ...(evidence ? { evidence } : {}), snapshotHash: hash } });
       await appendAudit(tx, { facilityId: user.facilityId, userId: user.id, sessionId: user.sessionId, action: `SURVEILLANCE_${input.action}`, entityType: "SurveillanceRecord", entityId: record.id, beforeHash: surveillanceHash(previous.details), afterHash: hash });
       return record;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
     return privateJson({ ...surveillanceDescriptor, record });
   } catch (error) { return apiError(error); }
 }
