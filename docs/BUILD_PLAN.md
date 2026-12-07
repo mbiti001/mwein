@@ -438,7 +438,7 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
   - every postnatal attendance, including those whose delivery date was only recorded at the visit.
 - **Not built, and why:**
   - **The PNC contact schedule.** It needs the current Kenyan schedule verified and clinically approved (§12, §20). Until then, next-contact dates are the clinician's own follow-up dates.
-  - **Recording a delivery for a mother with no ANC record here.** Today a delivery is recorded only by closing an ANC pregnancy. A mother who comes only for PNC is listed under attendances using the delivery date recorded at the visit.
+  - ~~Recording a delivery for a mother with no ANC record here~~: built in §19.
   - **The MOH postnatal register export and KHIS mapping** need verified forms and approved indicators.
   - **Immunization and child welfare (CWC)** with the KEPI schedule.
   - **Labour and delivery (maternity) documentation** itself.
@@ -453,3 +453,23 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
   - a one-line summary for today.
   On a phone the tabs wrap and each table row becomes a stacked card.
 - Layout only: no clinic, record, register, permission or API changed. The assessment screen opened from a row is unchanged.
+
+## 19. Implemented: recording a delivery for a mother with no ANC pregnancy here
+
+- A mother who delivered elsewhere, or never attended ANC here, can now have her delivery recorded from her own MCH/PNC visit. The delivery banner offers **Record the delivery**, which asks for:
+  - the delivery date;
+  - mode and place of delivery;
+  - live births and stillbirths.
+  It uses the same delivery fields as the ANC register, through a shared `DeliveryFields` component.
+- Migration `20261211090000_delivery_without_anc` (additive; rollback in `ROLLBACK.md`, destructive once records exist).
+  - The delivery is stored as a `PregnancyEpisode` with `source = 'DELIVERY_RECORD'`, created closed as DELIVERED, so it is final.
+  - It has no EDD, LMP, gravida or parity. A database CHECK keeps ANC episodes fully dated and delivery records undated.
+  - The database allows one delivery per mother per date, however it was recorded. ANC contacts cannot join a delivery record (trigger).
+- After recording, the existing linkage applies: her postnatal reviews become numbered contacts, her baby is linked from the Postnatal register, and the register marks the row "Recorded at a postnatal visit (no ANC here)". The ANC register does not list these records.
+- `POST /api/pnc/deliveries` (needs `encounter.write`; audit event `DELIVERY_RECORDED_WITHOUT_ANC`). It refuses:
+  - visits outside MCH/PNC, and closed visits;
+  - male patients, and patients linked as a baby;
+  - a mother with an open ANC pregnancy here, whose outcome is recorded in the ANC register instead;
+  - future dates, and dates more than 365 days ago (the register's window);
+  - a second record for the same date.
+- **Not built:** gravida and parity for these mothers (not asked, so no history is implied); the MOH postnatal register export; CWC/immunization.

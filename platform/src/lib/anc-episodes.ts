@@ -45,16 +45,19 @@ export const deliveryPlaceLabels: Record<DeliveryPlace, string> = {
 
 const birthCount = z.number().int().min(0).max(10);
 
+/** Mode, place and births of a delivery, however the delivery is recorded. */
+export const deliveryDetailsSchema = z.object({
+  mode: z.enum(DELIVERY_MODES),
+  place: z.enum(DELIVERY_PLACES),
+  liveBirths: birthCount,
+  stillbirths: birthCount,
+}).strict().refine(value => value.liveBirths + value.stillbirths >= 1, { path: ["liveBirths"], message: "A delivery has at least one live birth or stillbirth." });
+
 export const closeEpisodeSchema = z.object({
   outcome: z.enum(EPISODE_OUTCOMES),
   outcomeDate: z.iso.date().optional(),
   note: z.string().trim().max(500).optional(),
-  delivery: z.object({
-    mode: z.enum(DELIVERY_MODES),
-    place: z.enum(DELIVERY_PLACES),
-    liveBirths: birthCount,
-    stillbirths: birthCount,
-  }).strict().optional(),
+  delivery: deliveryDetailsSchema.optional(),
 }).strict().superRefine((value, context) => {
   if (DATED_OUTCOMES.has(value.outcome) && !value.outcomeDate)
     context.addIssue({ code: "custom", path: ["outcomeDate"], message: `Enter the date of the outcome (${episodeOutcomeLabels[value.outcome].toLowerCase()}).` });
@@ -62,8 +65,6 @@ export const closeEpisodeSchema = z.object({
     context.addIssue({ code: "custom", path: ["note"], message: "Explain the outcome in at least 10 characters." });
   if (value.outcome === "DELIVERED" && !value.delivery)
     context.addIssue({ code: "custom", path: ["delivery"], message: "Enter the mode and place of delivery and the number of live births and stillbirths." });
-  if (value.outcome === "DELIVERED" && value.delivery && value.delivery.liveBirths + value.delivery.stillbirths < 1)
-    context.addIssue({ code: "custom", path: ["delivery", "liveBirths"], message: "A delivery has at least one live birth or stillbirth." });
   if (value.outcome !== "DELIVERED" && value.delivery)
     context.addIssue({ code: "custom", path: ["delivery"], message: "Delivery details belong only to a delivered pregnancy." });
 });

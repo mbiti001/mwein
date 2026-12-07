@@ -473,7 +473,14 @@ function AssessmentWorkspace({
         <span>{visit.ancAdmissionEvidence.method.replaceAll("_", " ").toLowerCase()} · tested {new Date(visit.ancAdmissionEvidence.testedAt).toLocaleDateString()} · reference {visit.ancAdmissionEvidence.evidenceReference}.{visit.ancAdmissionEvidence.safeguardingReviewRequired ? " Provide a private, non-judgemental safeguarding assessment now; do not delay ANC." : " Continue WHO-aligned ANC assessment."}</span>
       </section>}
       {profile.code === "ANC" && loaded && <AncEpisodeBanner episode={ancEpisode} />}
-      {profile.code === "MCH_PNC" && loaded && <PncBanner context={pncContext} />}
+      {profile.code === "MCH_PNC" && loaded && <PncBanner context={pncContext} record={readOnly ? undefined : {
+        visitId: visit.id, today: facilityToday,
+        onRecorded: (context) => {
+          setPncContext(context);
+          setValues(current => current.deliveryDate ? current : { ...current, deliveryDate: context.deliveryDate });
+          setNotice(`Delivery recorded for ${visit.patient.fullName}. Her postnatal reviews will link to it.`);
+        },
+      }} />}
       {profile.code === "MCH_PNC" && loaded && !readOnly && <PatientLinkPanel visit={visit} relationships={relationships} onLinked={() => load(true)} />}
       <form className="serviceAssessment" onSubmit={submit}>
         {error && <div className="alert">{error}</div>}

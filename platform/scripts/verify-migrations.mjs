@@ -630,5 +630,31 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   await refused(`DELETE FROM "PncContact"`, "A postnatal contact was deleted");
   await refused(`UPDATE "PregnancyEpisode" SET "liveBirths" = 3 WHERE "id" = '${episode}'`, "Closed delivery details were edited");
   console.log("verified delivery details, newborn links within live births, and postnatal contacts of the mother or her linked babies only");
+
+  // Deliveries recorded at a postnatal visit for a mother with no ANC pregnancy here.
+  const m2 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd31", v2 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd32", v3 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd33";
+  await db.exec(`
+    INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt") VALUES
+      ('${m2}', '${f}', 'PNC-SMOKE-M2', 'Synthetic Elsewhere Mother', 'synthetic elsewhere mother', 'FEMALE', CURRENT_TIMESTAMP);
+    INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "status", "updatedAt") VALUES
+      ('${v2}', '${f}', '${m2}', 'PNC-SMOKE-M2-1', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'COMPLETED', CURRENT_TIMESTAMP),
+      ('${v3}', '${f}', '${m2}', 'PNC-SMOKE-M2-2', 'MCH / PNC', 'OUTPATIENT', 'Synthetic PNC', 'REGISTERED', CURRENT_TIMESTAMP);
+  `);
+  const record = (patient, visit, extra = "", values = "") => `INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "source", "status", "closedAt", "closedById", "outcome", "outcomeDate", "deliveryMode", "deliveryPlace", "liveBirths", "stillbirths", "updatedAt"${extra})
+    VALUES (gen_random_uuid(), '${f}', '${patient}', '${visit}', '${u}', 'DELIVERY_RECORD', 'CLOSED', CURRENT_TIMESTAMP, '${u}', 'DELIVERED', DATE '2026-11-20', 'NOT_KNOWN', 'HOME', 1, 0, CURRENT_TIMESTAMP${values})`;
+  await refused(record(m2, v2, `, "estimatedDeliveryDate"`, `, DATE '2026-11-20'`), "A delivery record carried pregnancy dating");
+  await refused(record(m2, v2, `, "gravida", "para"`, `, 2, 1`), "A delivery record carried an obstetric history");
+  await refused(`INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "source", "updatedAt") VALUES (gen_random_uuid(), '${f}', '${m2}', '${v2}', '${u}', 'DELIVERY_RECORD', CURRENT_TIMESTAMP)`, "An open delivery record was accepted");
+  await refused(`INSERT INTO "PregnancyEpisode" ("id", "facilityId", "patientId", "openedVisitId", "openedById", "updatedAt") VALUES (gen_random_uuid(), '${f}', '${m2}', '${v2}', '${u}', CURRENT_TIMESTAMP)`, "An ANC pregnancy without an EDD was accepted");
+  await refused(record(mother, "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd13").replace("DATE '2026-11-20'", "DATE '2026-12-01'"), "A second delivery on the same date was accepted");
+  await db.exec(record(m2, v2));
+  const recorded = (await db.query(`SELECT "id" FROM "PregnancyEpisode" WHERE "patientId" = '${m2}'`)).rows[0].id;
+  await refused(`INSERT INTO "AncContact" ("id", "episodeId", "visitId") VALUES (gen_random_uuid(), '${recorded}', '${v3}')`, "An ANC contact joined a delivery record");
+  await db.exec(`INSERT INTO "PncContact" ("id", "episodeId", "visitId", "patientId") VALUES (gen_random_uuid(), '${recorded}', '${v3}', '${m2}')`);
+  await refused(`UPDATE "PregnancyEpisode" SET "liveBirths" = 2 WHERE "id" = '${recorded}'`, "A delivery record was edited");
+  await refused(`DELETE FROM "PregnancyEpisode" WHERE "id" = '${recorded}'`, "A delivery record was deleted");
+  const ancSource = (await db.query(`SELECT "source" FROM "PregnancyEpisode" WHERE "id" = '${episode}'`)).rows[0].source;
+  if (ancSource !== "ANC") throw new Error("An ANC pregnancy did not keep source ANC");
+  console.log("verified deliveries recorded without ANC: closed, undated, one per date, never ANC contacts, final");
 }
 await db.close();

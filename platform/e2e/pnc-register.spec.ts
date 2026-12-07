@@ -128,3 +128,56 @@ test("recording a delivery asks for mode, place and births", async ({ page }) =>
   await expect(page.getByRole("status").filter({ hasText: "Outcome recorded" })).toBeVisible();
   expect(closes).toEqual([{ outcome: "DELIVERED", outcomeDate: "2026-12-03", delivery: { mode: "CAESAREAN", place: "THIS_FACILITY", liveBirths: 2, stillbirths: 0 } }]);
 });
+
+for (const phone of [false, true]) test(`a mother with no ANC here has her delivery recorded from her postnatal visit${phone ? " on a phone" : ""}`, async ({ page }) => {
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  const visit = {
+    id: "cdcd0000-3333-4333-8333-000000000019", visitNumber: "V-PNC-2", clinic: "MCH / PNC", clinicCode: "PNC", status: "AWAITING_CLINICIAN", arrivedAt: "2026-12-06T07:00:00Z", priority: "ROUTINE",
+    patient: { ...person("21", "Synthetic Elsewhere Mother"), estimatedAgeYears: 27, sexAtBirth: "FEMALE", allergies: [] }, triage: null, encounters: [], orders: [], invoice: null,
+  };
+  const posts: unknown[] = [];
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: {
+    displayName: "Synthetic clinician", facility: { name: "Test clinic", timezone: "Africa/Nairobi" }, permissions: ["visit.read", "encounter.write"], roles: ["CLINICIAN"], mustChangePassword: false,
+  } } }));
+  await page.route("**/api/visits", route => route.fulfill({ json: { visits: [visit] } }));
+  await page.route("**/api/queues", route => route.fulfill({ json: { entries: [], controls: [], history: [] } }));
+  await page.route("**/api/service-points", route => route.fulfill({ json: { metrics: {} } }));
+  await page.route("**/api/service-points?visitId=*", route => route.fulfill({ json: {
+    record: null, addenda: { items: [], hasMore: false, limit: 20 }, assessmentRevision: null, relationships: [], encounterStatus: null, readOnly: false, visitStatus: "AWAITING_CLINICIAN", pncContext: null,
+  } }));
+  await page.route("**/api/pnc/deliveries", route => {
+    posts.push(JSON.parse(route.request().postData() || "{}"));
+    return route.fulfill({ status: 201, json: { episodeId: "e9", pncContext: { episodeId: "e9", source: "DELIVERY_RECORD", role: "MOTHER", deliveryDate: "2026-11-30", daysSinceDelivery: 6,
+      deliveryMode: "SPONTANEOUS_VAGINAL", deliveryPlace: "HOME", liveBirths: 1, stillbirths: 0, mother: person("21", "Synthetic Elsewhere Mother"), newborns: [], contactNumber: null, contactCount: 0 } } });
+  });
+  await page.goto("/");
+  if (phone) await page.getByRole("button", { name: "☰ Menu" }).click();
+  await page.getByRole("button", { name: "Specialty clinics", exact: true }).first().click();
+  await page.getByRole("region", { name: "Clinical service points" }).getByRole("button", { name: /MCH \/ PNC/ }).first().click();
+  await page.getByRole("button", { name: /Synthetic Elsewhere Mother/ }).click();
+  const banner = page.getByRole("region", { name: "Delivery record" });
+  await expect(banner).toContainText("No delivery recorded here");
+  await banner.getByRole("button", { name: "Record the delivery" }).click();
+  const form = banner.getByRole("form", { name: "Record the delivery" });
+  await form.getByLabel("Delivery date *").fill("2026-11-30");
+  await form.getByLabel("Mode of delivery *").selectOption("SPONTANEOUS_VAGINAL");
+  await form.getByLabel("Place of delivery *").selectOption("HOME");
+  if (phone) expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await form.getByRole("button", { name: "Save delivery" }).click();
+  await expect(banner).toContainText("Will be postnatal contact 1 when a postnatal review is saved");
+  await expect(banner).toContainText("day 6");
+  await expect(banner).toContainText("Spontaneous vaginal");
+  expect(posts).toEqual([{ visitId: visit.id, deliveryDate: "2026-11-30", delivery: { mode: "SPONTANEOUS_VAGINAL", place: "HOME", liveBirths: 1, stillbirths: 0 } }]);
+  await expect(page.getByRole("status").filter({ hasText: "Delivery recorded for Synthetic Elsewhere Mother" })).toBeVisible();
+  await expect(page.getByLabel("Delivery date", { exact: true })).toHaveValue("2026-11-30");
+});
+
+test("a delivery recorded at a postnatal visit is marked in the register", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRegister(page);
+  // Routes registered later take precedence over openRegister's.
+  await page.route("**/api/pnc/register?*", route => route.fulfill({ json: { ...register("deliveries"), deliveries: register("deliveries").deliveries.map((row, index) => index === 1 ? { ...row, source: "DELIVERY_RECORD" } : row) } }));
+  await page.getByRole("button", { name: "Refresh register" }).click();
+  await expect(page.getByRole("row", { name: /Synthetic Akinyi Mother/ })).toContainText("Recorded at a postnatal visit (no ANC here)");
+  await expect(page.getByRole("row", { name: /Synthetic Wanjiru Mother/ })).not.toContainText("Recorded at a postnatal visit");
+});

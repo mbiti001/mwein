@@ -16,6 +16,7 @@ const episodeSelect = {
 type EpisodeRow = Prisma.PregnancyEpisodeGetPayload<{ select: typeof episodeSelect }>;
 
 
+/** ANC episodes always carry dating and history (database check PregnancyEpisode_source_check). */
 function summarise(episode: EpisodeRow, visitId: string, today: string): AncEpisodeSummary {
   const ordered = [...episode.contacts].sort((a, b) => a.visit.arrivedAt.getTime() - b.visit.arrivedAt.getTime() || a.visitId.localeCompare(b.visitId));
   const position = ordered.findIndex(contact => contact.visitId === visitId);
@@ -23,7 +24,7 @@ function summarise(episode: EpisodeRow, visitId: string, today: string): AncEpis
   return {
     id: episode.id, status: episode.status, openedAt: episode.openedAt.toISOString(), openedHere: episode.openedVisitId === visitId,
     lastMenstrualPeriod: day(episode.lastMenstrualPeriod), estimatedDeliveryDate: edd, datingMethod: episode.datingMethod,
-    gravida: episode.gravida, para: episode.para, outcome: episode.outcome, outcomeDate: day(episode.outcomeDate),
+    gravida: episode.gravida!, para: episode.para!, outcome: episode.outcome, outcomeDate: day(episode.outcomeDate),
     contactNumber: position >= 0 ? position + 1 : null, contactCount: ordered.length,
     gestationToday: episode.status === "ACTIVE" ? gestationOn(edd, today) : null,
   };
@@ -33,7 +34,7 @@ function summarise(episode: EpisodeRow, visitId: string, today: string): AncEpis
 export async function ancEpisodeForVisit(client: Client, facilityId: string, visitId: string, patientId: string, today: string) {
   const linked = await client.ancContact.findUnique({ where: { visitId }, select: { episode: { select: episodeSelect } } });
   if (linked) return summarise(linked.episode, visitId, today);
-  const open = await client.pregnancyEpisode.findFirst({ where: { facilityId, patientId, status: "ACTIVE" }, select: episodeSelect });
+  const open = await client.pregnancyEpisode.findFirst({ where: { facilityId, patientId, status: "ACTIVE", source: "ANC" }, select: episodeSelect });
   return open ? summarise(open, visitId, today) : null;
 }
 
@@ -63,7 +64,7 @@ export async function linkAncAssessment(
     return { episodeId: linked.episode.id, registered: false };
   }
   const open = await tx.pregnancyEpisode.findFirst({
-    where: { facilityId: input.facilityId, patientId: input.patientId, status: "ACTIVE" },
+    where: { facilityId: input.facilityId, patientId: input.patientId, status: "ACTIVE", source: "ANC" },
     select: { id: true, estimatedDeliveryDate: true },
   });
   if (open) {
