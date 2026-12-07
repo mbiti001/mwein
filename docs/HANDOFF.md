@@ -4,6 +4,41 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-07 — Claude — Audit route review hashes re-pinned for the 11 routes changed by PR #50
+
+**Branch:** `claude/hopeful-wozniak-haux4o`, restarted from `main` @ 6ed2014. Done at the owner's request.
+
+**What a pin means here:** `certification/audit-route-review.json` declares itself "Engineering classification; not independent assurance". These pins are Claude's classification of its own and adjacent changes. They are not an independent review.
+
+**Re-pinned (11):** `reports/local`, `service-points`, `admin/users/[id]/mfa-recovery`, `appointments/[id]/status`, `billing/shifts`, `invoices/[id]/claims`, `patients/[id]/identity-reconciliation`, `queues`, `referrals`, `supply`, `surveillance`.
+- **8 routes:** the old pin matched the source just before #50, so the only unreviewed change was the `workflowTransaction` wrapper. Every method still calls `appendAudit` or `recordDisclosure` inside its transaction.
+- **3 routes whose pins were already stale before #50.** The diffs since each pinned version were reviewed for audit coverage:
+  - `service-points` (pinned at e7bd5fb; changed by de91807 and b2f716b): ANC/PNC linking is written in the same transaction as `SERVICE_POINT_ASSESSMENT_SAVED`. Registration and PNC linking each also get their own audit event, and the GET disclosure now includes the returned episode ids.
+  - `appointments/[id]/status` (pinned at 40401ed; changed by 622d35d): adds refill-window validation only, before the existing audited write.
+  - `invoices/[id]/claims` (pinned at 40401ed; changed by f16b3f9, 367c3e2, 420d23c and 8ced9df): the claim insert is still audited in the same transaction.
+    - Observation: the audit `afterHash` does not include the new `coverageId` or the per-line patient share.
+    - Retry note: the callback sets `input.shaPreparation.eligibilityReference`. The assignment is idempotent, so a retry cannot change the result.
+
+**Commands (from `platform/`):**
+
+| Command | Result |
+|---|---|
+| `node scripts/audit-coverage.mjs` | unclassified 55 → 44; gaps 2 (unchanged) |
+| `npx vitest run scripts/audit-coverage.test.mjs` | 5 passed |
+| `npm test` | 167 files / 1674 tests passed |
+
+**Still open (not touched):**
+- **44 unclassified routes:** stale or missing pins from other merged branches.
+- **2 audit gaps:**
+  - `clinics` GET has no audit call and no exception.
+  - `pnc/deliveries` POST has no audit call detected in the route.
+- `ENFORCE_AUDIT_COVERAGE=true` would still fail.
+
+**Next:**
+- Classify the 44 routes and resolve the 2 gaps: either add audit calls or record reviewed exceptions.
+
+---
+
 ## 2026-12-07 — Claude — Delivery recorded for a mother with no ANC here (branch `claude/delivery-without-anc`)
 
 **What:** closes the BUILD_PLAN §17 / DHA I-9 gap. BUILD_PLAN §19, DHA matrix I-11. Migration `20261211090000_delivery_without_anc` is additive; its rollback is destructive once records exist (see `ROLLBACK.md`).
