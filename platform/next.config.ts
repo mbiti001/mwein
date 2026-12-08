@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   typedRoutes: true,
+  // Load exceljs with Node's require instead of bundling it. unzipper (an exceljs dependency)
+  // has an optional S3 helper that requires @aws-sdk/client-s3, which is not installed and
+  // which the workbook import never calls; bundling fails on that unresolved require.
+  serverExternalPackages: ["exceljs"],
   deploymentId: process.env.VERCEL_DEPLOYMENT_ID || process.env.DEPLOYMENT_VERSION,
   async headers() {
     const securityHeaders = [
