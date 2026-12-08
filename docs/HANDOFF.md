@@ -519,3 +519,10 @@ All 44 routes passed. No route code needed to change.
 2. Human promotes `codex/encounter-workspace` to `main` (D1) and pushes `claude/opd-phase1-plan` (or merges these docs into `main`).
 3. Human starts Codex with `CODEX_PROMPT.md`, pointing it at BUILD_PLAN §8 items 1–3, on branch `codex/opd-phase1` from the new `main`.
 4. Codex appends an entry here per PR with SHA, diff summary and the exact command output for each §7 check. Claude then reviews using the severity scale in BUILD_PLAN §8.
+
+## 2026-12-08 — Release checklist for the next production release (Claude)
+
+- Added `platform/certification/releases/RELEASE_CHECKLIST_1.9.0.md`, a draft and not executed. It covers releasing `main` (1b20dd1 or later) over live 1.8.0 (`e24baeaf`): 14 migrations, backup and restore check, payer permission provisioning, staged deploy, verification, promotion, evidence and rollback.
+- **Blocking finding:** no migration creates the `CatalogItem` `CONSULT-MEDICINE REFILL` (only `scripts/bootstrap.mjs` creates it). `POST /api/visits` returns 409 for any non-emergency check-in without an active KES tariff, so refill check-ins would fail in production until a finance manager creates the tariff (KES 0.00) or a seeding migration ships.
+- `20261206130000_single_charge_per_service` aborts if production already has duplicate order or consultation charges. The checklist includes the read-only pre-check queries.
+- Next: the owner answers the checklist's open questions (version number, how the refill tariff is created, FP tariffs, who runs the production steps). Production steps need credentials that this agent session does not have.
