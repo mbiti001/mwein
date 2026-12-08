@@ -45,7 +45,7 @@
       "methodExceptions": {}
     },
     "admin/overview": {
-      "sourceSha256": "45bafd7d5ad0474f939ce3f41dadf6d39294305459ebb8d3f99f973222ef029f",
+      "sourceSha256": "488a908d71b0776f01ab1db864613b7f425081026ecb38739cbc64d4d732647c",
       "methodExceptions": {}
     },
     "admin/patient-rights": {
@@ -64,11 +64,11 @@
       "methodExceptions": {}
     },
     "admin/users": {
-      "sourceSha256": "76c13e7785e98b386ced56d727c7b531b4fc29c81560cf53b22167aba653a3a0",
+      "sourceSha256": "8703f7ec964fd5b633854c349258ba35be0919bd9fe0e485e7f9d40deb81350d",
       "methodExceptions": {}
     },
     "appointments/[id]/reminder": {
-      "sourceSha256": "f79afdfd25b1329186cf8a9efdd8a1b59f989c45a57ed76f564701db9f5e275f",
+      "sourceSha256": "d222ff0835033fad08c4a68cc719fd5dd0d0802bc8aa4bd01b2124e999ed9795",
       "methodExceptions": {}
     },
     "appointments/[id]/status": {
@@ -76,11 +76,11 @@
       "methodExceptions": {}
     },
     "appointments": {
-      "sourceSha256": "2637ad5607219c0a9e913ee7ccbd372790b6694d0623bc500d1d439ecb033f05",
+      "sourceSha256": "d40778b31aa75fc33496170cf81b73f68df7fe5c4f743d8ef610a0596f349d00",
       "methodExceptions": {}
     },
     "auth/login": {
-      "sourceSha256": "353e3877ee0f27abef3e2ac5dadd36029512244e4e0660309c17246a5d1d69d6",
+      "sourceSha256": "a1c4ac082bd5ef8da0cc7c5bbd8ddaab2ef493beffc886dc793f04b091d2b984",
       "methodExceptions": {}
     },
     "auth/logout": {
@@ -112,7 +112,7 @@
       "methodExceptions": {}
     },
     "claims/[id]/status": {
-      "sourceSha256": "cce951bab6199817db29783fbfbd2db5641c868e38bedf3f461bcd01716d4b9e",
+      "sourceSha256": "439ad94229a791fd13a69521b753703ca2d4ba90c8e0ab5399dce8b3674b4a3d",
       "methodExceptions": {}
     },
     "clinical-results/[kind]/[id]": {
@@ -128,7 +128,7 @@
       "methodExceptions": {}
     },
     "follow-ups": {
-      "sourceSha256": "a7e716bdf4d826f8b87cc7a61f024a9a2762880d7b34bcfc6ad116a14d76f344",
+      "sourceSha256": "3c7ed08549d4ea8cd640b3e9119ef973554ee020651f07662afc4025d17aeffd",
       "methodExceptions": {}
     },
     "health": {
@@ -160,23 +160,23 @@
       "methodExceptions": {}
     },
     "invoices/[id]/payments": {
-      "sourceSha256": "43359fd9246b80f117fc7baa08ba70553f99195d8cca685ec3c38664b80b95f7",
+      "sourceSha256": "b12d04f8de12e9bd4858fd840dfd94a5efe3a85243459a964fed0adf0dcbb39d",
       "methodExceptions": {}
     },
     "orders/[id]/dispense": {
-      "sourceSha256": "8b71c6d761c2207a4840f0a6c82a5abd19b8068fb6e3ac940bd28a225bc59fa2",
+      "sourceSha256": "f0e3a31e2874e7c73a69e53fbafe4ac1481435262215fb4c15d64c3cc1c95e6d",
       "methodExceptions": {}
     },
     "orders/[id]/imaging-result": {
-      "sourceSha256": "eb4f20afea63bfcb9097f5f815c0ae7e54c42970f4ec7aedcf4d0c1ae3d45954",
+      "sourceSha256": "12d160744476c7ab96d9a57d4b1aee96ad7859734cb5fc211697d6e562722444",
       "methodExceptions": {}
     },
     "orders/[id]/laboratory-result": {
-      "sourceSha256": "07d57387f50ade71b60154ea136e937c3ee9d4ae0e63847b244f04512243b9d2",
+      "sourceSha256": "499704d5ae2b0f265bdc619d017d5cb57a7f3b7884314e0a5a8f72219e9e60cd",
       "methodExceptions": {}
     },
     "orders/[id]/specimen": {
-      "sourceSha256": "e996246aeb7b45e7969a7f4656f8fdaf3f40616d4730b6b1e665f66c3ef4a73d",
+      "sourceSha256": "6ec4ca6763acb9f0eeafe53e159b8ab7b60f993775f29387942c068527627f1d",
       "methodExceptions": {}
     },
     "patients/[id]/consents": {
@@ -208,11 +208,11 @@
       "methodExceptions": {}
     },
     "patients": {
-      "sourceSha256": "752948e8a7d92dd00543093f51879313299c8f1d8bbd228aa021bcf97430f15e",
+      "sourceSha256": "6c2d52cd9e22e23d466036834574aeaccb698421cf3af327d1b7ff8296b2106f",
       "methodExceptions": {}
     },
     "payments/[id]/reverse": {
-      "sourceSha256": "2960303190f6ca1db7a3ac3cee6fb9d1c3f28eab6143c70814791149454eda84",
+      "sourceSha256": "06371d727abda4fcce859058affa9c7c2828f049c5a7ff11d02f77990bbd3232",
       "methodExceptions": {}
     },
     "queues": {
@@ -258,19 +258,19 @@
       "methodExceptions": {}
     },
     "visit-summaries": {
-      "sourceSha256": "aa88f3e738f3728103a2b94412d58cd313b0c54c5cc4e58b27267c1d8f9b4716",
+      "sourceSha256": "817b3cd39466dd82cd2917c9e1c262b9d81005bd123e6ffd5ccb87d37a20c024",
       "methodExceptions": {}
     },
     "visits/[id]/cancel": {
-      "sourceSha256": "b2c3295df4320c793c0e9d1d7b2f5494fb16e516c28b1ce1916d59228a751c04",
+      "sourceSha256": "0af868e71117277c32b49078b3a5f3a4d55ffb69daa54d402b386bdc7ba1478f",
       "methodExceptions": {}
     },
     "visits/[id]/complete": {
-      "sourceSha256": "81982bb033466e6d40abe9ae41a232e7495bd254b36dc49277fa764fdc0ee7da",
+      "sourceSha256": "5c752474612784beaf12d5c39ffb8b34c32566406048667010c5d799e02272c1",
       "methodExceptions": {}
     },
     "visits/[id]/consultation": {
-      "sourceSha256": "dc3787caf06fcaadebe34e080ce2a5997ce7d1aa6a0b9b4caf4c1f2691ad98e1",
+      "sourceSha256": "e9b728e351718b49068b8741e038fae65bd4fc645e66b8f5c2a5141ef8fcd84d",
       "methodExceptions": {}
     },
     "visits/[id]/discharge": {
@@ -286,11 +286,11 @@
       "methodExceptions": {}
     },
     "visits": {
-      "sourceSha256": "6a9715e475c8362f6cd20184060e89f24785425ab93a9f5df3c2845294db6c5e",
+      "sourceSha256": "c5004071fab4956c420a7ab2130ec36049ad8353ce9352dd6908a5fbc56b122b",
       "methodExceptions": {}
     },
     "clinic-documents": {
-      "sourceSha256": "e1019b480b5393b01bb94ebe1d0a6a985a976ee9c7dc8fbb376a91337ce15383",
+      "sourceSha256": "df1919096af6664983233bd1bd3833598ae5107066b67c12614fd29d386338b5",
       "methodExceptions": {}
     },
     "diagnostic-reviews": {
@@ -311,6 +311,104 @@
     },
     "service-points/history": {
       "sourceSha256": "eab4083bc2824a19527a3a89eac90eafbd99f6d425a59bd224b788641f036c1c",
+      "methodExceptions": {}
+    },
+    "anc/episodes/[id]/newborns": {
+      "sourceSha256": "fff1f94ec6a83426dba750667105ba49efc1df00e5566b9830342f133b3933e8",
+      "methodExceptions": {}
+    },
+    "anc/episodes/[id]": {
+      "sourceSha256": "4f28e81fcd5beeb8d7dd015a9633c1a1e579309589cb4daa9772d7569b025fbe",
+      "methodExceptions": {}
+    },
+    "anc/register": {
+      "sourceSha256": "86a60e1836b3813c24d834f9af69cc1c34d2cf0b9081b3d06696ce28d6265f1a",
+      "methodExceptions": {}
+    },
+    "clinics/[code]": {
+      "sourceSha256": "1bd6c49df3cc72a2980bd4741bd6a4bd72ed00f72fa3e5afd2e2a03072748d97",
+      "methodExceptions": {}
+    },
+    "clinics": {
+      "sourceSha256": "2e7c4fc48b519042647f52d705f377d7c093b20466686c9e645308a36314b508",
+      "methodExceptions": {
+        "GET": "Facility clinic registry configuration (names, hours, tariff codes, check-in state); no patient or clinical data is returned."
+      }
+    },
+    "invoices/[id]/discounts/[discountId]/reverse": {
+      "sourceSha256": "1b2c17acf1b88b94b289dd8c582ff71309c04c84c0e1649263ca6adf203d171f",
+      "methodExceptions": {}
+    },
+    "invoices/[id]/discounts": {
+      "sourceSha256": "9dd0bb4874c766c755910e12c0c5b3700da2bb589edc3e6fe5a7783d1ef828db",
+      "methodExceptions": {}
+    },
+    "invoices/[id]/shares": {
+      "sourceSha256": "975737297e7376c105a17ec7fba1f2f597c715ec61fc55123dbf116acba8a57f",
+      "methodExceptions": {}
+    },
+    "patients/[id]/allergies/[allergyId]": {
+      "sourceSha256": "d25b24cf93e0bf0cfd401a380c7a1432f35fb6300810960fb3d1ca3f93d25667",
+      "methodExceptions": {}
+    },
+    "patients/[id]/allergies": {
+      "sourceSha256": "35b48a52796452556d208078a64985dc151f195dfb18fa21fad223a799dc88ca",
+      "methodExceptions": {}
+    },
+    "patients/[id]/allergies/status": {
+      "sourceSha256": "9374d36cb44067807a3bac971237d5a7d378aab3312dc39f557062cbfafc92d6",
+      "methodExceptions": {}
+    },
+    "patients/[id]/refill-history": {
+      "sourceSha256": "f02e89c03175a73b63051705c49c2149dc4a6c0e64e8560f4da672773d63405f",
+      "methodExceptions": {}
+    },
+    "payers/[id]": {
+      "sourceSha256": "a1e63778840a6b1100e82df283d6c95f12fff6279637720d8f1551d09809577c",
+      "methodExceptions": {}
+    },
+    "payers/[id]/rules/[ruleId]": {
+      "sourceSha256": "d45d74ec49f60f42ae4d6563976b8c3e09675aeeb274c4b22e07349fc4fbdec7",
+      "methodExceptions": {}
+    },
+    "payers/[id]/rules": {
+      "sourceSha256": "288bfd18a3873faa08bef09a3a974977e446517db73966cec388f9dd0ce5b2e3",
+      "methodExceptions": {}
+    },
+    "payers": {
+      "sourceSha256": "9a3103204c9e86bf05b08a21886691606949f9b8aff585b10b1357ba4fae1e56",
+      "methodExceptions": {}
+    },
+    "pnc/deliveries": {
+      "sourceSha256": "3ffa3c797c38c6515e42b65a9c57204e977b42d00ff4875afa17b1f3b8497f7d",
+      "methodExceptions": {}
+    },
+    "pnc/register": {
+      "sourceSha256": "170bbef7d906045407bd6ccc8b890e55c204491cd079423dc06d5eced6b19a79",
+      "methodExceptions": {}
+    },
+    "today": {
+      "sourceSha256": "b7150ef4f97baad996786c3d229dbedec9288fb691392d9650f72d329376602a",
+      "methodExceptions": {}
+    },
+    "visits/[id]/consultation-charge": {
+      "sourceSha256": "31e6f486ce44ce610a1e5e4b8ae25078211c8f91debc551a355a0a2a70b6fe47",
+      "methodExceptions": {}
+    },
+    "visits/[id]/coverage": {
+      "sourceSha256": "4af6908c67024d37de43bfd6293662ad0e9cb56b80e4a6f317813bffae999449",
+      "methodExceptions": {}
+    },
+    "visits/[id]/refill-appointments": {
+      "sourceSha256": "c582d652c399e20ba5e7c1b673ef5d889a29d73b6118d7d6c85ac946c5af9bb0",
+      "methodExceptions": {}
+    },
+    "visits/[id]/refill-history": {
+      "sourceSha256": "20750b95b0f3334f8e5533e1115c1a4b96e6884d4daae860d8f4d05dd278102e",
+      "methodExceptions": {}
+    },
+    "visits/[id]/refills": {
+      "sourceSha256": "3497fc658ae8dd742820a783bbc57f9aa3a299dd9b1b58096f3d076fd767c547",
       "methodExceptions": {}
     }
   }
