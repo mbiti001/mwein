@@ -10,7 +10,7 @@ The general rules are in [README.md](README.md) and [OPERATIONS.md](../../OPERAT
 |---|---|
 | Live baseline (per ledger) | 1.8.0, source `e24baeafc2b312649c116c70538acb7f273d4e95`, deployment `dpl_GqyVZE2MoifC7Gdyg13vr5SAw6Bz`, migration `20261109183000_order_price_handoff` |
 | Candidate source | `main` at `1b20dd1` or later; freeze an exact full SHA in step 1 |
-| Scope | 215 commits and about 280 platform files since 1.8.0, including **14 schema migrations** (1.8.0 had none) |
+| Scope | 215 commits and about 280 platform files since 1.8.0, including **15 schema migrations** (1.8.0 had none) |
 | Patient-use status | 1.8.0 is an "engineering pilot, patient use on hold". This release does not change that. Patient use still requires `ops:patient-use-verify` and owner approval. |
 
 ## 1. Freeze and allocate
@@ -54,7 +54,8 @@ The general rules are in [README.md](README.md) and [OPERATIONS.md](../../OPERAT
 | `20261208090000_fp_consultation_rule` | **Seeds the FP consultation `CatalogItem` and price version** |
 | `20261209090000_anc_pregnancy_episodes` | |
 | `20261210090000_delivery_pnc_linkage` | |
-| `20261211090000_delivery_without_anc` | Final migration: `EXPECTED_MIGRATION` |
+| `20261211090000_delivery_without_anc` | |
+| `20261212090000_medicine_refill_tariff` | **Seeds `CONSULT-MEDICINE REFILL` (KES 0.00) per facility**, never overwriting an existing item. Final migration: `EXPECTED_MIGRATION` |
 
 - [ ] Pre-check for duplicates on production (read-only). Both queries must return 0 rows:
   ```sql
@@ -62,20 +63,20 @@ The general rules are in [README.md](README.md) and [OPERATIONS.md](../../OPERAT
   SELECT "invoiceId" FROM "InvoiceItem" WHERE "serviceCode" LIKE 'CONSULT-%' GROUP BY "invoiceId" HAVING COUNT(*) > 1;
   ```
 - [ ] Before running, the release owner reads each migration's `ROLLBACK.md`, and rehearses the full sequence against a restored copy of the step 3 backup.
-- [ ] Afterwards, `_prisma_migrations` shows all 14 rows as finished, none rolled back.
+- [ ] Afterwards, `_prisma_migrations` shows all 15 rows as finished, none rolled back.
 
 ## 5. Data provisioning (owner-approved)
 
 - [ ] **Payer permission.** Run `APPROVE_PAYER_ROLE_MAP=true node scripts/release-payer-permissions.mjs`. It grants `payers.manage` to FINANCE_MANAGER only. This is the only new permission since 1.8.0; the migrations insert none.
-- [ ] **Medicine-refill tariff: blocking gap.** No migration creates the `CatalogItem` `CONSULT-MEDICINE REFILL`, which only `scripts/bootstrap.mjs` creates. `POST /api/visits` rejects any non-emergency check-in without an active KES consultation tariff (409 "Configure an active KES consultation tariff for Medicine refill…"). **So every refill check-in would fail in production.** A finance manager must create it in Services & pricing as a PROCEDURE `CONSULT-MEDICINE REFILL`, KES, price **0.00** (the bootstrap value), active. Alternatively, ship a seeding migration before freezing. Confirm with a synthetic refill check-in on the staged deployment (step 6).
-- [ ] **Other bootstrap catalogue items.** Bootstrap now also defines FP-IUCD-INSERTION 1500, FP-IUCD-REMOVAL 500 and FP-IMPLANT-REMOVAL 500. They are not required for check-in, but the owner should decide whether to add them now through Services & pricing. Do not run `bootstrap.mjs` against production.
+- [ ] **Medicine-refill tariff.** Formerly a blocking gap: only `scripts/bootstrap.mjs` created `CONSULT-MEDICINE REFILL`, and `POST /api/visits` refuses non-emergency check-in without an active KES tariff, so every refill check-in would have failed. Migration `20261212090000_medicine_refill_tariff` now seeds it. Afterwards confirm the item exists, active, KES 0.00, for each facility. If an item with that code already existed, the migration leaves it untouched: check it is active and KES. Then confirm a synthetic refill check-in on the staged deployment (step 6).
+- [ ] **Family Planning tariffs.** `20261208090000_fp_consultation_rule` seeds CONSULT-FAMILY PLANNING 500, FP-IUCD-INSERTION 1500, FP-IUCD-REMOVAL 500 and FP-IMPLANT-REMOVAL 500, without overwriting existing codes. Confirm those prices are what the owner wants live. Do not run `bootstrap.mjs` against production.
 - [ ] Check that every `ClinicService` row's `tariffCode` has an active KES `CatalogItem`. Any missing tariff blocks check-in for that clinic, except Emergency.
 
 ## 6. Deploy staged, not promoted
 
 - [ ] Run `vercel deploy --prod --skip-domain` from the frozen SHA. Record the deployment ID.
 - [ ] On the deployment URL, `/api/health` returns 200 with version `1.9.0` and the frozen SHA, and `/api/ready` returns 200.
-- [ ] Run `RELEASE_ORIGIN=<deployment url> EXPECTED_RELEASE_SHA=<sha> EXPECTED_MIGRATION=20261211090000_delivery_without_anc EXPECTED_RELEASE_VERSION=1.9.0 npm run ops:release-verify`, and it passes.
+- [ ] Run `RELEASE_ORIGIN=<deployment url> EXPECTED_RELEASE_SHA=<sha> EXPECTED_MIGRATION=20261212090000_medicine_refill_tariff EXPECTED_RELEASE_VERSION=1.9.0 npm run ops:release-verify`, and it passes.
 - [ ] Synthetic smoke tests, using only synthetic patients, clearly labelled and reversed or voided afterwards:
   - log in with MFA;
   - outpatient check-in, triage, consultation and order;
@@ -107,6 +108,5 @@ The general rules are in [README.md](README.md) and [OPERATIONS.md](../../OPERAT
 ## Open questions for the owner
 
 1. Is the version 1.9.0, or a different number?
-2. Should the refill tariff be created by hand (step 5), or by a seeding migration before freezing? A migration is reproducible and is preferred.
-3. Which FP procedure tariffs should be live at release?
-4. Who holds the production credentials and runs steps 3–7? This cannot be done from an agent session.
+2. Are the seeded Family Planning prices the ones to go live with?
+3. Who holds the production credentials and runs steps 3–7? This cannot be done from an agent session.

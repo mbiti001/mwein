@@ -557,6 +557,28 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
     throw new Error("Family Planning prices differ from the owner's tariff");
   console.log("verified Family Planning consultation rule, opening only with a usable tariff, and once-only owner tariff");
 }
+// Medicine refill tariff: every facility gets the KES 0.00 consultation item the REFILL clinic
+// points at, with one price version, and an existing item is never overwritten.
+{
+  const facility = "11111111-1111-4111-8111-111111111111";
+  const refillSql = await readFile(path.join(migrationsRoot, "20261212090000_medicine_refill_tariff", "migration.sql"), "utf8");
+  const refillItem = async () => (await db.query(`SELECT c."unitPrice"::text AS price, c."currency", c."active", count(v."id")::int AS versions
+    FROM "CatalogItem" c LEFT JOIN "CatalogPriceVersion" v ON v."catalogItemId" = c."id"
+    WHERE c."facilityId" = '${facility}' AND c."code" = 'CONSULT-MEDICINE REFILL' GROUP BY c."id"`)).rows;
+  await db.exec(`DELETE FROM "CatalogPriceVersion" WHERE "catalogItemId" IN (SELECT "id" FROM "CatalogItem" WHERE "code" = 'CONSULT-MEDICINE REFILL' AND "facilityId" = '${facility}')`);
+  await db.exec(`DELETE FROM "CatalogItem" WHERE "code" = 'CONSULT-MEDICINE REFILL' AND "facilityId" = '${facility}'`);
+  await db.exec(refillSql);
+  let rows = await refillItem();
+  if (rows.length !== 1 || rows[0].price !== "0.00" || rows[0].currency !== "KES" || !rows[0].active || rows[0].versions !== 1)
+    throw new Error("Medicine refill tariff was not seeded as one active KES 0.00 item with one price version");
+  const tariffCode = (await db.query(`SELECT "tariffCode", "active" FROM "ClinicService" WHERE "code" = 'REFILL' AND "facilityId" = '${facility}'`)).rows[0];
+  if (!tariffCode || tariffCode.tariffCode !== "CONSULT-MEDICINE REFILL") throw new Error("The REFILL clinic does not point at the seeded tariff");
+  await db.exec(`UPDATE "CatalogItem" SET "unitPrice" = 50 WHERE "code" = 'CONSULT-MEDICINE REFILL' AND "facilityId" = '${facility}'`);
+  await db.exec(refillSql);
+  rows = await refillItem();
+  if (rows.length !== 1 || rows[0].price !== "50.00" || rows[0].versions !== 1) throw new Error("Re-running the refill tariff seed overwrote or duplicated an existing item");
+  console.log("verified Medicine refill tariff seeded once per facility without overwriting");
+}
 // ANC pregnancy episodes: one open pregnancy per patient, closure is final, contacts are fixed.
 {
   const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
