@@ -50,9 +50,14 @@ function content_body(string $text): string {
         else $html.='<p>'.nl2br(inline_text($para)).'</p>';
     }return $html;
 }
+// Formats a stored post date. Returns '' for a missing or unreadable date, so it is never shown as 1 January 1970.
+function post_date(?string $value,string $format): string {
+    $time=is_string($value)&&trim($value)!==''?strtotime($value):false;
+    return $time===false?'':date($format,$time);
+}
 function render_article(array $p,bool $preview=false): string {
     $html='<article class="wrap prose" itemscope itemtype="https://schema.org/BlogPosting"><p class="eyebrow">'.h($p['category']).'</p><h1 itemprop="headline">'.h($p['title']).'</h1><p class="lead" itemprop="description">'.h($p['summary']).'</p>';
-    if(!empty($p['date_published']))$html.='<p>Published <time itemprop="datePublished" datetime="'.h($p['date_published']).'">'.h(date('j F Y',strtotime($p['date_published']))).'</time></p>';
+    $shown=post_date($p['date_published']??null,'j F Y');if($shown!=='')$html.='<p>Published <time itemprop="datePublished" datetime="'.h($p['date_published']).'">'.h($shown).'</time></p>';
     $html.='<p itemprop="author" itemscope itemtype="https://schema.org/Organization">By <a itemprop="url" href="/"><span itemprop="name">Mwein Medical Services</span></a></p>';
     $html.='<div itemprop="publisher" itemscope itemtype="https://schema.org/Organization"><meta itemprop="name" content="Mwein Medical Services"><link itemprop="url" href="https://mweinmedical.co.ke/"></div>';
     if(!empty($p['id']))$html.='<link itemprop="mainEntityOfPage" href="'.h(config()['origin'].'/blog.php?id='.(int)$p['id']).'">';
