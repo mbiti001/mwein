@@ -325,8 +325,10 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(json.loads(sent[0].read_text(encoding='utf-8'))['from'],'admin@mweinmedical.co.ke')
     def test_contact_hierarchy_and_whatsapp(self):
         for page in (ROOT/'site').glob('*.html'):
-            self.assertNotIn('tel:',page.read_text(encoding='utf-8'),str(page))
+            self.assertEqual(set(re.findall(r'href="(tel:[^"]*)"',page.read_text(encoding='utf-8')))-{'tel:+254707711888'},set(),str(page))
         text=(ROOT/'site/contact.html').read_text(encoding='utf-8')
+        self.assertIn('href="tel:+254707711888"',text)
+        self.assertNotIn('call line is not yet available',text)
         self.assertLess(text.index('id="send-message"'),text.index('id="email-options"'))
         self.assertLess(text.index('id="email-options"'),text.index('ALTERNATIVE CONTACT'))
         self.assertIn('WhatsApp follow-up',text)
@@ -437,6 +439,19 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(self.req('/manage/feedback.php',{**decision,'version':2,'status':'hidden','note':'Withdrawn at author request'})[0],303)
         self.assertEqual(json.loads(self.req('/api/review-summary.php')[1]),{'count':0,'average':None})
         self.assertEqual(self.store.execute('SELECT COUNT(*) FROM feedback_moderation WHERE feedback_id=?',(fid,)).fetchone()[0],2)
+    def test_post_without_published_date_is_not_shown_as_1970(self):
+        import json
+        self.req('/blog.php')
+        post={'title':'Undated test article','summary':'No date stored','body':'Body.','category':'News','links':'','media_ids':[]}
+        for stored in ('',None):
+            self.store.execute('INSERT INTO posts(title,published,published_at,updated_at) VALUES(?,?,?,?)',(post['title'],json.dumps(post),stored,'2026-09-27'))
+            pid=self.store.execute('SELECT last_insert_rowid()').fetchone()[0];self.store.commit()
+            listing=self.req('/blog.php')[1];single=self.req('/blog.php?id='+str(pid))[1]
+            self.assertIn('Undated test article',listing)
+            for text in (listing,single):
+                self.assertNotIn('1970',text)
+            self.assertNotIn('datePublished',single)
+            self.store.execute('DELETE FROM posts WHERE id=?',(pid,));self.store.commit()
     def test_feedback_comment_isolation_unpublished_and_rate_limit(self):
         import json
         self.req('/reviews.php')

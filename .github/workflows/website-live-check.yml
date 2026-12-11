@@ -1,0 +1,39 @@
+name: Live website check
+
+# Visits every page of mweinmedical.co.ke at phone size and fails on broken
+# pages or links, script errors, sideways scrolling or missing page basics.
+on:
+  schedule:
+    - cron: '0 4 * * 1' # Mondays 07:00 Nairobi time
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Site to check
+        default: https://mweinmedical.co.ke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-live-check
+  cancel-in-progress: true
+
+jobs:
+  crawl:
+    name: Crawl the live website
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-package-lock playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Crawl the site
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          LIVE_SITE_URL: ${{ inputs.url || 'https://mweinmedical.co.ke' }}
+        run: node website/tests/live_crawl.cjs
