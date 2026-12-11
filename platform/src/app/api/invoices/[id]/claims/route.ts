@@ -90,6 +90,8 @@ export async function POST(
       if (duplicate) throw Object.assign(new Error(`${duplicate.description} is already allocated to an active claim`), { status: 409 });
       const payerLines = selected.map(item => {
         const total = lineTotal(item);
+        // A no-charge line (an Emergency or Medicine refill consultation at KES 0.00) has nothing to claim.
+        if (total <= 0) throw Object.assign(new Error(`${item.description} has no charge and cannot be claimed. Untick it.`), { status: 422 });
         if (!coverage) return { item, payerAmount: total, patientShare: 0 };
         if (item.patientShareAmount === null) throw Object.assign(new Error(`Record the payer/patient split for ${item.description} before claiming it`), { status: 409 });
         const patientShare = roundMoney(Number(item.patientShareAmount));

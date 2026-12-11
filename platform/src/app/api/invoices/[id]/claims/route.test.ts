@@ -79,6 +79,17 @@ describe("claims against recorded visit cover", () => {
     expect(Number(mocks.create.mock.calls[0][0].data.amount)).toBe(600);
   });
 
+  it("refuses a no-charge line with a clear message instead of a database error, with or without cover", async () => {
+    const free = [{ id: consult, description: "Emergency consultation", quantity: 1, unitPrice: 0, patientShareAmount: 0 }, items(null, 0)[1]];
+    for (const coverage of [null, insurerCover]) {
+      mocks.invoice.mockResolvedValue(invoice(coverage, free));
+      const response = await request({ payer: "PRIVATE_INSURER", memberNumber: "INS-SYN-9", coveredItemIds: [consult, lab] });
+      expect(response.status).toBe(422);
+      expect((await response.json()).error).toContain("Emergency consultation has no charge and cannot be claimed");
+    }
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it("requires claims.write", async () => {
     mocks.permission.mockRejectedValue(Object.assign(new Error("Denied"), { status: 403 }));
     expect((await request({ payer: "PRIVATE_INSURER", memberNumber: "INS-SYN-9", coveredItemIds: [lab] })).status).toBe(403);

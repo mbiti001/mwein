@@ -62,6 +62,7 @@ The general rules are in [README.md](README.md) and [OPERATIONS.md](../../OPERAT
   SELECT "orderId" FROM "InvoiceItem" WHERE "orderId" IS NOT NULL AND "serviceCode" NOT LIKE 'MED-%' GROUP BY "orderId" HAVING COUNT(*) > 1;
   SELECT "invoiceId" FROM "InvoiceItem" WHERE "serviceCode" LIKE 'CONSULT-%' GROUP BY "invoiceId" HAVING COUNT(*) > 1;
   ```
+- [ ] For information, run this read-only query: `SELECT count(*) FROM "ClaimLine" WHERE "amount" <= 0;`. Any 0.00 claim lines from 1.8.0 (for example a claimed Emergency consultation) are kept: `ClaimLine_amounts_check` is added `NOT VALID`, so it checks only new or changed lines. Record the count in the evidence.
 - [ ] Before running, the release owner reads each migration's `ROLLBACK.md`, and rehearses the full sequence against a restored copy of the step 3 backup.
 - [ ] Afterwards, `_prisma_migrations` shows all 15 rows as finished, none rolled back.
 

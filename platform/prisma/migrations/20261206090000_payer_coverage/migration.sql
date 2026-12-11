@@ -170,8 +170,12 @@ ALTER TABLE "InvoiceItem" ADD CONSTRAINT "InvoiceItem_patient_share_check"
       AND ("patientShareReason" IS NULL OR "patientShareReason" IN ('NOT_COVERED', 'PATIENT_ELECTED', 'SCHEME_COPAY', 'ABOVE_BENEFIT_LIMIT'))
     )
   );
+-- NOT VALID: earlier releases could claim a KES 0.00 line (an Emergency consultation ticked
+-- into a claim), and validating those historical rows would stop this migration on a live
+-- database. Every new or changed claim line is still checked; existing lines are kept as
+-- submitted. A later migration may VALIDATE once such rows are reviewed.
 ALTER TABLE "ClaimLine" ADD CONSTRAINT "ClaimLine_amounts_check"
-  CHECK ("amount" > 0 AND "patientShareAmount" >= 0);
+  CHECK ("amount" > 0 AND "patientShareAmount" >= 0) NOT VALID;
 
 -- The payer/patient split of a line is fixed once the line is on a live claim.
 CREATE FUNCTION "invoice_item_share_locked"() RETURNS trigger AS $$

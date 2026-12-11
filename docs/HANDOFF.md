@@ -555,3 +555,12 @@ The retest of frozen candidate `31e10f7` did not pass, so no tag was created.
     - incomplete ROLLBACK.md notes;
     - the `InvoiceDiscount_reversedById` FK differs from the schema (RESTRICT vs SET NULL).
 - **Passed on 31e10f7, locally:** lint, types, unit (1,675), migrations (75 applied, 17 checks), audit coverage (0 gaps), assessment history store, build, and E2E. The dependency audit shows no high-severity issues (5 moderate, via exceljs → glob). The authorization and facility-isolation review passed.
+
+## 2026-12-11 — Zero-amount claim lines (Claude)
+
+- **Migration reviewer's blocker, confirmed:** `20261206090000_payer_coverage` added `ClaimLine_amounts_check (amount > 0)` as a validated constraint. 1.8.0 could store 0.00 claim lines (an Emergency consultation ticked into a claim), so `migrate deploy` would have failed on such a database ("violated by some row"). The new `test:migrations` legacy check reproduced it.
+- **Fix:**
+  - The constraint is added `NOT VALID`: existing lines are kept, and new or changed lines are checked. This is an edit to an unreleased migration that production has not applied.
+  - `test:migrations` now seeds a 0.00 claim line at the 1.8.0 head (`20261109183000_order_price_handoff`), applies every later migration, and checks that the line is kept and that a new 0.00 line is refused.
+  - The claims route returns 422 "… has no charge and cannot be claimed" instead of a database error, with or without cover. The billing claim form no longer ticks or allows no-charge lines.
+  - Notes added to the payer_coverage ROLLBACK.md and the release checklist.
