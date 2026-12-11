@@ -35,6 +35,7 @@ const transaction = {
 const request = (entry: typeof cases[number]) => entry.handler(new Request("https://test/api/orders/order", { method: "POST", body: JSON.stringify(entry.payload) }), context);
 
 beforeEach(() => {
+  vi.useRealTimers();
   vi.resetAllMocks();
   mocks.permission.mockResolvedValue({ id: "actor", facilityId: "facility-a" });
   mocks.order.mockResolvedValue(activeOrder());
@@ -77,7 +78,12 @@ describe("diagnostic mutations cannot revive cancelled visits", () => {
       // PostgreSQL rejects the commit if cancellation invalidated this snapshot.
       throw Object.assign(new Error("Concurrent transaction conflict"), { code: "P2034" });
     });
-    const response = await request(entry);
+    // Result routes retry conflicts with real backoff waits; run them on fake time.
+    vi.useFakeTimers();
+    const pending = request(entry);
+    await vi.runAllTimersAsync();
+    const response = await pending;
+    vi.useRealTimers();
     expect(response.status).toBe(409);
     const body = await response.json();
     expect(body.reason).toContain("Refresh and review the current record");
