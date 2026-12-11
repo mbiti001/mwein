@@ -1104,8 +1104,17 @@ try {
   const summaryAccess = (await pg.query(`SELECT "reason" FROM "AuditEvent" WHERE "action" = 'CLINICAL_RECORDS_ACCESSED' AND "reason" LIKE '%"VISIT_SUMMARIES"%' ORDER BY "occurredAt" DESC LIMIT 1`)).rows[0];
   assert(summaryAccess && JSON.parse(summaryAccess.reason).resources.some(item => item.type === "ClinicalOrder" && item.id === refillOrderId), "Visit summary access did not audit the refill orders it disclosed");
   steps.push("show the refill history of a visit's medicines in the visit summary for the prescribing and the refill visit, with the refill orders audited");
-  // Close the synthetic refill visit so later isolated steps start from the same patient state.
-  await pg.query(`UPDATE "Visit" SET "status" = 'COMPLETED' WHERE "id" = $1`, [refillVisit.id]);
+  // A refill served by pharmacy alone has no consultation: billing closes it once it is paid,
+  // without a clinician signing or discharging anything.
+  const refillComplete = await requestWithCookie(`/api/visits/${refillVisit.id}/complete`, sessionCookie, { method: "POST" });
+  assert(refillComplete.response.ok && refillComplete.body.visit.status === "COMPLETED", `A paid refill-only visit could not be completed: ${refillComplete.response.status} ${JSON.stringify(refillComplete.body)}`);
+  const closedRefill = (await pg.query(`SELECT v."status", v."clinicallyClosedAt", (SELECT COUNT(*)::int FROM "Encounter" e WHERE e."visitId" = v."id") AS encounters,
+      (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')) AS open,
+      (SELECT COUNT(*)::int FROM "AuditEvent" a WHERE a."entityId" = v."id" AND a."action" = 'VISIT_COMPLETED' AND a."afterHash" LIKE 'REFILL_ONLY:%') AS audited
+    FROM "Visit" v WHERE v."id" = $1`, [refillVisit.id])).rows[0];
+  assert(closedRefill.status === "COMPLETED" && closedRefill.clinicallyClosedAt === null && closedRefill.encounters === 0 && closedRefill.open === 0 && closedRefill.audited === 1,
+    `Refill completion left the wrong state (${JSON.stringify(closedRefill)})`);
+  steps.push("complete a paid refill-only visit from billing without inventing a consultation, closing its queues and auditing it once");
   steps.push("check in a medicine refill, issue the authorised refill once under concurrent retries, supply it through pharmacy, route to billing and stop further refills");
   for (const outcome of ["RECOVERED", "OUTPATIENT", "DECEASED", "REFERRED", "AGAINST_MEDICAL_ADVICE", "OTHER"]) {
     const closureId = randomUUID(); const encounterId = randomUUID();

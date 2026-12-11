@@ -13,6 +13,7 @@ import VisitCoveragePanel, { type VisitCoverageView } from "@/components/VisitCo
 import PayerRegisterPanel from "@/components/PayerRegisterPanel";
 import InvoiceDiscountPanel, { type InvoiceDiscountRow } from "@/components/InvoiceDiscountPanel";
 import { discountTotal } from "@/lib/invoice-discounts";
+import { REFILL_CLINIC } from "@/lib/refills";
 type Visit = {
   /** Present for cash, non-emergency visits: what must be paid before laboratory or pharmacy service. */
   prepayment?: { dueBeforeService: number; medicineAdvance: number };
@@ -22,6 +23,7 @@ type Visit = {
   status: string;
   priority: string;
   clinicallyClosedAt?: string | null;
+  clinic?: string;
   facility?: { name: string; code: string };
   patient: { fullName: string; patientNumber: string };
   invoice?: {
@@ -201,6 +203,8 @@ export default function BillingWorkstation({
   // Active discounts reduce what the patient owes, like a payment, but are never cash received.
   const discounted = discountTotal(invoice?.discounts);
   const balance = Math.max(0, Math.round((total - paid - discounted - claimed) * 100) / 100);
+  // A refill pharmacy served alone reaches billing without a consultation; the server re-checks it.
+  const refillReady = active?.clinic === REFILL_CLINIC && active.status === "AWAITING_PAYMENT" && !active.clinicallyClosedAt;
   // Payer cover for the open visit. With cover, only the decided patient share is collectible.
   const [coverageView, setCoverageView] = useState<VisitCoverageView | null>(null);
   const onCoverageLoaded = useCallback((view: VisitCoverageView | null) => setCoverageView(view), []);
@@ -590,7 +594,7 @@ export default function BillingWorkstation({
           onChanged={async message => { setDiscountNotice(message); await onUpdated(); }} />
       )}
       {(permissions.includes("billing.read") || permissions.includes("billing.write")) && <VisitCoveragePanel key={active.id} visitId={active.id} invoiceId={invoice.id} lines={invoice.items} currency={invoice.currency} canWrite={permissions.includes("billing.write")} onLoaded={onCoverageLoaded} />}
-      {permissions.includes("billing.write") && balance <= 0.001 && <section className="card noPrint visitClosure"><div><h2>Finish this visit</h2><p>Completion removes the patient from active queues. The system checks clinical closure, orders and financial cover before completing the visit.</p></div>{!active.clinicallyClosedAt && <p role="status">Awaiting clinician discharge and follow-up plan. Payment is recorded independently.</p>}<Button variant="primary" type="button" disabled={busy || !active.clinicallyClosedAt} onClick={() => void completeVisit()}>{busy ? "Checking…" : "Complete visit"}</Button></section>}
+      {permissions.includes("billing.write") && balance <= 0.001 && <section className="card noPrint visitClosure"><div><h2>Finish this visit</h2><p>Completion removes the patient from active queues. The system checks clinical closure, orders and financial cover before completing the visit.</p></div>{!active.clinicallyClosedAt && !refillReady && <p role="status">Awaiting clinician discharge and follow-up plan. Payment is recorded independently.</p>}{refillReady && <p role="status">Medicine refill served by pharmacy. No consultation to close.</p>}<Button variant="primary" type="button" disabled={busy || (!active.clinicallyClosedAt && !refillReady)} onClick={() => void completeVisit()}>{busy ? "Checking…" : "Complete visit"}</Button></section>}
       {permissions.includes("billing.write") && <form className="card dataForm noPrint" onSubmit={submit}>
         <div className="wide">
           <h2>Receive payment</h2>
