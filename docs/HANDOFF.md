@@ -527,3 +527,8 @@ All 44 routes passed. No route code needed to change.
 - `20261206130000_single_charge_per_service` aborts if production already has duplicate order or consultation charges. The checklist includes the read-only pre-check queries.
 - Next: the owner answers the checklist's open questions (version number, how the refill tariff is created, FP tariffs, who runs the production steps). Production steps need credentials that this agent session does not have.
 - Follow-up (same day): added migration `20261212090000_medicine_refill_tariff` (additive, with ROLLBACK.md). It seeds `CONSULT-MEDICINE REFILL` as KES 0.00, the bootstrap value, with one price version per facility, using `ON CONFLICT DO NOTHING`. `npm run test:migrations` now verifies it is seeded once, the REFILL clinic points at it, and re-running neither overwrites nor duplicates the item. Checklist updated: 15 migrations, and `EXPECTED_MIGRATION=20261212090000_medicine_refill_tariff`.
+
+## 2026-12-11 — 1.9.0 reserved (Claude)
+
+- The owner chose version **1.9.0** and approved the seeded Family Planning prices. 1.9.0 is reserved in `platform/certification/releases/versions.json` (status `reserved`, like 1.8.0 was), and `package.json`/`package-lock.json` are bumped. `src/lib/release.test.ts` passes.
+- Next: after this merges, the merge commit on `main` is the candidate to freeze (checklist step 1). Then CI, the all-agent test/retest gate, and the tag `mwein-v1.9.0`. Steps 3–7 need the production credential holder.

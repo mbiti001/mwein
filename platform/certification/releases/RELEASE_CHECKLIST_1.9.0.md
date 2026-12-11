@@ -1,4 +1,4 @@
-# Release checklist: next release after 1.8.0 (proposed 1.9.0)
+# Release checklist: 1.9.0
 
 Status: **draft, not executed.** Nothing in this file has been run against production. The release owner fills in each `[ ]` with evidence (who, when, output) and copies the results into the dated evidence JSON.
 
@@ -105,8 +105,11 @@ The general rules are in [README.md](README.md) and [OPERATIONS.md](../../OPERAT
 - **Schema:** follow each migration's `ROLLBACK.md` in reverse order (newest first). If any rollback is lossy, restore the step 3 backup instead. A restore discards everything written after the backup, so decide this early and record it.
 - Record any rollback in the evidence JSON, with the reason.
 
-## Open questions for the owner
+## Owner decisions
 
-1. Is the version 1.9.0, or a different number?
-2. Are the seeded Family Planning prices the ones to go live with?
-3. Who holds the production credentials and runs steps 3–7? This cannot be done from an agent session.
+1. Version: **1.9.0** (owner, 2026-12-11). Reserved in `versions.json`; `package.json` bumped.
+2. Family Planning prices as seeded by `20261208090000_fp_consultation_rule` are approved (owner, 2026-12-11).
+
+## Open question
+
+- Who holds the production credentials and runs steps 3–7? This cannot be done from an agent session.
