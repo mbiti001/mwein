@@ -199,3 +199,55 @@ input,select,textarea{border-radius:12px}
 .brand img,.header .brand img,.clinic-home .header .brand img{width:128px;height:56px;object-fit:contain;margin:0;border-radius:0}
 .footer-grid .brand img,.clinic-home footer .brand img,.clinic-home .footer-grid .brand img{width:224px;height:126px;margin:0 0 6px}
 @media(max-width:440px){.header .brand img,.clinic-home .header .brand img{width:110px;height:48px}}
+
+/* Kenyan touch (K3 "Mulembe sunrise"): warm sunrise colours, beadwork dots and Swahili greetings,
+   layered on the signage blue and red theme. Loaded last in both bundles. */
+:root{--gold:#f2b33d;--leaf:#1e8a4c;--sunrise:#ffe7b8;--sand:#fff6e6;--bead-line:#e4c9a2}
+.beads{display:block;height:14px;background:url(/assets/beads.svg) center/150px 14px repeat-x}
+.greeting{margin:0 0 6px;font-weight:800;font-size:17px;color:var(--red)}
+.sw{color:var(--red)}
+.eyebrow .en{color:var(--muted);font-weight:600}
+
+/* Homepage hero: sunrise instead of a blue card. */
+.clinic-home .home-hero{background:linear-gradient(180deg,var(--sunrise) 0%,var(--sand) 62%,#fff 100%)}
+.hero-story{background:transparent;color:var(--ink);padding:36px 0 0;border-radius:0;overflow:visible}
+.hero-story .eyebrow{color:var(--deep)}
+.clinic-home .hero-story h1{color:var(--deep)}
+.hero-story h1 em{color:var(--red)}
+.hero-story .hero-description{color:var(--muted)}
+.hero-story .hero-secondary{color:var(--deep)}
+.hero-story .button.ghost{background:#fff;color:var(--deep);border:1px solid var(--line)}
+.hero-story .hero-assurances{color:var(--muted)}
+.hero-story .hero-assurances b{background:var(--deep);color:#fff}
+.hero-story .beads{margin-top:22px;max-width:300px}
+.pay-chips{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0;padding:0;list-style:none}
+.pay-chips li{padding:8px 12px;border-radius:12px;font-weight:800;font-size:14px;background:var(--tint);color:var(--deep)}
+.pay-chips .sha{background:#e7f6ec;color:#146b39}
+.pay-chips .mpesa{background:#e9f7e4;color:#2e6b1f}
+.hero-photo{position:relative;margin:28px 0 0;min-height:240px}
+.hero-photo img{border-radius:140px 28px 28px 28px}
+.hero-photo figcaption{position:absolute;right:18px;bottom:-16px;padding:10px 16px;border-radius:16px;background:var(--red);color:#fff;font-weight:800;font-size:15px;box-shadow:0 6px 18px #c6283959}
+.care-board{box-shadow:18px 18px 0 var(--sunrise)}
+.board-schedule strong .en{display:block;font-weight:500;font-size:12px;opacity:.75}
+
+/* Promise card and gallery shapes. */
+.promise{margin:56px auto 0;padding:28px;border-radius:28px;background:var(--deep);color:#fff}
+.promise .eyebrow{color:var(--gold);margin:0 0 8px}
+.promise p:last-child{margin:0;font-size:clamp(19px,2.4vw,26px);line-height:1.4;font-weight:600;max-width:34em}
+.gallery-grid li:nth-child(odd) img{border-radius:24px 24px 24px 72px}
+.gallery-grid li:nth-child(even) img{border-radius:24px 72px 24px 24px}
+
+/* Inner pages: a softer sunrise behind the page heading. */
+main>.page-head:first-child{background:linear-gradient(180deg,var(--sand),#fff);border-radius:0 0 32px 32px}
+
+/* Beadwork strip above the footer and the phone action bar. */
+footer{position:relative}
+footer::before{content:"";position:absolute;left:0;right:0;top:-7px;height:14px;background:url(/assets/beads.svg) center/150px 14px repeat-x}
+.patient-actions::before{content:"";position:absolute;left:18px;right:18px;top:-7px;height:14px;background:url(/assets/beads.svg) center/150px 14px repeat-x;pointer-events:none}
+
+@media(max-width:760px){
+ .hero-story{padding:24px 0 0}
+ .hero-photo{margin:22px 0 0}
+ .hero-photo img{border-radius:100px 24px 24px 24px}
+ .promise{margin:40px 16px 0;padding:22px}
+}
