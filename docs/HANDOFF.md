@@ -533,6 +533,29 @@ All 44 routes passed. No route code needed to change.
 - The owner chose version **1.9.0** and approved the seeded Family Planning prices. 1.9.0 is reserved in `platform/certification/releases/versions.json` (status `reserved`, like 1.8.0 was), and `package.json`/`package-lock.json` are bumped. `src/lib/release.test.ts` passes.
 - Next: after this merges, the merge commit on `main` is the candidate to freeze (checklist step 1). Then CI, the all-agent test/retest gate, and the tag `mwein-v1.9.0`. Steps 3–7 need the production credential holder.
 
+## 2026-12-11 — 1.9.0 retest findings and fixes (Claude)
+
+The retest of frozen candidate `31e10f7` did not pass, so no tag was created.
+
+- **Hosted CI failed on `main` at 31e10f7.** In `verifyConcurrentResultHandoff`, 1 of 60 parallel lab/imaging verifications got a 409 after using up its retries (`HANDOFF_TRANSACTION_ATTEMPTS = 8`, about 3.8 s window). The identical tree (`340b762`) had passed twice, so the failure is intermittent. All 60 writers serialise on the facility `AuditChainHead`, so the last one needs about 60 transaction-lengths of retry window. **Fix:** 10 attempts, about 6.4 s worst case, inside `maxDuration` 30 s. The unit test now bounds the worst-case wait to 6–7 s.
+- **Major (workflow reviewer, confirmed): Medicine refill visits could never be closed.** After pharmacy, `advanceAfterService` treats a refill-only visit as signed and sends it to billing. But billing completion (`visitCompletionBlockers`) and payment auto-completion required a signed encounter, a disposition and `clinicallyClosedAt`, which a refill-only visit never has. The visit stayed active, and the patient's next check-in was refused ("already has an active visit"). The E2E hid this by closing the visit with a direct SQL UPDATE.
+  - **Fix:** `isRefillOnlyVisit` (Medicine refill clinic with no encounters) completes once pharmacy has handed the visit to billing (AWAITING_PAYMENT), its orders are resolved and the invoice is covered. A refill escalated to a clinician follows normal closure. The billing "Complete visit" button is enabled for it. The audit `afterHash` is `REFILL_ONLY:<time>`. The E2E now completes the refill visit through `/api/visits/[id]/complete` and checks the state and audit.
+- **Other reviewer findings, not fixed here (need an owner decision):**
+  - **Possible migration blocker:** `20261206090000_payer_coverage` adds `ClaimLine_amounts_check (amount > 0)` as a validated constraint. 1.8.0 could store 0.00 claim lines (for example an Emergency 0.00 consultation ticked into a claim), so `migrate deploy` would fail on production if any exist.
+    - Read-only preflight: `SELECT count(*) FROM "ClaimLine" WHERE "amount" <= 0;`
+    - The same constraint makes a 1.9.0 claim that includes a 0.00 line (Emergency or refill consultation) fail with a database error instead of a 422.
+  - **Minor:**
+    - coverage PATCH after closure or claim;
+    - a discount surviving a switch to payer cover;
+    - a discount refused on a PAID invoice that gained new lines;
+    - a discount reversal reopening a completed visit;
+    - a delivery without ANC de-duplicated only by exact date;
+    - legacy allergies with an old severity value cannot be ended;
+    - the payer-share lock ignoring REJECTED claims;
+    - incomplete ROLLBACK.md notes;
+    - the `InvoiceDiscount_reversedById` FK differs from the schema (RESTRICT vs SET NULL).
+- **Passed on 31e10f7, locally:** lint, types, unit (1,675), migrations (75 applied, 17 checks), audit coverage (0 gaps), assessment history store, build, and E2E. The dependency audit shows no high-severity issues (5 moderate, via exceljs → glob). The authorization and facility-isolation review passed.
+
 ## 2026-12-11 — Zero-amount claim lines (Claude)
 
 - **Migration reviewer's blocker, confirmed:** `20261206090000_payer_coverage` added `ClaimLine_amounts_check (amount > 0)` as a validated constraint. 1.8.0 could store 0.00 claim lines (an Emergency consultation ticked into a claim), so `migrate deploy` would have failed on such a database ("violated by some row"). The new `test:migrations` legacy check reproduced it.

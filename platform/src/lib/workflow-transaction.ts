@@ -12,8 +12,13 @@ export const WORKFLOW_TRANSACTION_ATTEMPTS = 3;
  * same visit at once, PostgreSQL aborts all but one of them (40001). Each loser must
  * run again as a complete new transaction, so the budget has to outlast a realistic
  * burst. https://www.postgresql.org/docs/current/mvcc-serialization-failure-handling.html
+ *
+ * Every writer also serialises on the audit head, so a burst of N writers needs roughly
+ * N transaction-lengths of retry window for the last one to win. Eight attempts gave about
+ * 3.8 s; a 60-request burst on a CI runner exhausted it for 1 request in 60 (main 31e10f7).
+ * Ten attempts give about 6.4 s worst case, inside the 30 s function limit (vercel.json).
  */
-export const HANDOFF_TRANSACTION_ATTEMPTS = 8;
+export const HANDOFF_TRANSACTION_ATTEMPTS = 10;
 
 const BASE_DELAY_MS = 20;
 const MAX_BASE_DELAY_MS = 640;

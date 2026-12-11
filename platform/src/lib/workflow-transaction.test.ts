@@ -131,6 +131,8 @@ describe("whole workflow transaction retry", () => {
     expect([0, 1, 2, 3, 4, 5, 6].map(attempt => workflowRetryDelay(attempt, 0))).toEqual([20, 40, 80, 160, 320, 640, 640]);
     expect(workflowRetryDelay(0, 0.999999)).toBe(40);
     const worst = Array.from({ length: HANDOFF_TRANSACTION_ATTEMPTS - 1 }, (_, attempt) => workflowRetryDelay(attempt, 0.999999)).reduce((sum, delay) => sum + delay, 0);
-    expect(worst).toBeLessThanOrEqual(4000);
+    // Long enough for a 60-writer burst to drain, short of the 30 s function limit.
+    expect(worst).toBeGreaterThanOrEqual(6000);
+    expect(worst).toBeLessThanOrEqual(7000);
   });
 });
