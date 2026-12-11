@@ -25,7 +25,7 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
       const completedAt = new Date();
       await tx.queueEntry.updateMany({ where: { visitId: id, status: { in: ["WAITING", "CALLED", "IN_PROGRESS"] } }, data: { status: "COMPLETED", completedAt } });
       const completed = await tx.visit.update({ where: { id }, data: { status: "COMPLETED", completedAt } });
-      await appendAudit(tx, { facilityId: user.facilityId, userId: user.id, sessionId: user.sessionId, action: "VISIT_COMPLETED", entityType: "Visit", entityId: id, beforeHash: visit.status, afterHash: `${visit.dispositionRecord!.outcome}:${completedAt.toISOString()}` });
+      await appendAudit(tx, { facilityId: user.facilityId, userId: user.id, sessionId: user.sessionId, action: "VISIT_COMPLETED", entityType: "Visit", entityId: id, beforeHash: visit.status, afterHash: `${visit.dispositionRecord?.outcome ?? "REFILL_ONLY"}:${completedAt.toISOString()}` });
       return completed;
     });
     return privateJson({ visit: result });

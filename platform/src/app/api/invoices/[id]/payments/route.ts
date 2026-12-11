@@ -11,6 +11,7 @@ import { invoiceTotals, paymentFitsBalance } from "@/lib/billing";
 import { invoiceSplit } from "@/lib/payer-coverage";
 import { ACTIVE_DISCOUNTS } from "@/lib/invoice-discounts";
 import { isRetryableTransactionConflict } from "@/lib/transaction-conflict";
+import { isRefillOnlyVisit } from "@/lib/visit-completion";
 
 const schema = z.object({
   idempotencyKey: z.uuid(),
@@ -87,7 +88,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (newPaid + submittedCover >= total - 0.001) {
         const outstandingOrders = invoice.visit.orders.some(order => ["DRAFT", "REQUESTED", "IN_PROGRESS"].includes(order.status));
         const signed = invoice.visit.encounters.some(encounter => encounter.status === "SIGNED");
-        if (!outstandingOrders && signed && invoice.visit.clinicallyClosedAt && invoice.visit.status === "DISCHARGED") {
+        // A refill served by pharmacy alone has no consultation to sign or discharge.
+        const clinicallyDone = isRefillOnlyVisit(invoice.visit)
+          ? invoice.visit.status === "AWAITING_PAYMENT"
+          : signed && invoice.visit.clinicallyClosedAt && invoice.visit.status === "DISCHARGED";
+        if (!outstandingOrders && clinicallyDone) {
           await tx.queueEntry.updateMany({ where: { visitId: invoice.visitId, status: { in: ["WAITING", "CALLED", "IN_PROGRESS"] } }, data: { status: "COMPLETED", completedAt: new Date() } });
           await tx.visit.update({ where: { id: invoice.visitId }, data: { status: "COMPLETED", completedAt: new Date() } });
           visitCompleted = true;
