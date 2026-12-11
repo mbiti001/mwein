@@ -1,0 +1,77 @@
+/* Signage theme (2026-12): the blue and red of the clinic's own sign, Figtree type, rounder shapes. Loaded last in both bundles. */
+@font-face{font-family:Figtree;font-style:normal;font-weight:400 800;font-display:swap;src:url(/assets/fonts/figtree-latin.woff2) format("woff2")}
+body,button,input,select,textarea{font-family:Figtree,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+h1,h2,h3,.hero h1{font-family:Figtree,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+h1,.hero h1{font-weight:800;letter-spacing:-.03em}
+h2{font-weight:800;letter-spacing:-.025em}
+h3{font-weight:700;letter-spacing:-.01em}
+.eyebrow{color:var(--red);font-weight:800;letter-spacing:.12em}
+em{color:var(--deep)}
+
+/* Header and top strip */
+.top,.clinic-home .top{background:var(--navy)}
+.header nav a[aria-current=page]{color:var(--deep)}
+
+/* Buttons: pills; red is reserved for calling the clinic */
+.button,.clinic-home .button{border-radius:999px;background:var(--deep);color:#fff;font-weight:700}
+.button:hover,.clinic-home .button:hover{background:var(--navy)}
+.button.call,.clinic-home .button.call{background:var(--red)}
+.button.call:hover,.clinic-home .button.call:hover{background:var(--red-deep)}
+.button.ghost,.clinic-home .button.ghost{background:#fff;color:var(--deep);border:1px solid #fff}
+.button.ghost:hover,.clinic-home .button.ghost:hover{background:var(--tint)}
+.button.light{background:#fff;color:var(--deep)}
+
+/* Softer, rounder surfaces */
+.contact-card,.care-card,.service,.arrangement-card,.sha-panel,.payment-panel,.feedback-card{border-radius:20px}
+.note{border-radius:24px;background:var(--tint)}
+.urgent-note{border-radius:20px;background:#fce8ea}
+.urgent-symbol{color:var(--red)}
+.insurance-banner,.access-banner{border-radius:28px}
+input,select,textarea{border-radius:12px}
+
+/* Homepage hero: a blue card with the clinic photo, like the sign outside */
+.home-hero{background:#fff;border-top:0}
+.clinic-home .hero-layout{align-items:stretch}
+.hero-story{display:flex;flex-direction:column;background:var(--deep);color:#fff;border-radius:32px;padding:44px 44px 0;overflow:hidden}
+.hero-story .eyebrow{color:#cfe0f7}
+.clinic-home .hero-story h1{color:#fff}
+.hero-story h1 em{color:#cfe0f7}
+.hero-story .hero-description{color:#dbe7f7}
+.hero-story .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.hero-story .hero-secondary{color:#fff}
+.hero-story .hero-assurances{color:#dbe7f7}
+.hero-story .hero-assurances b{background:#fff;color:var(--deep)}
+.hero-photo{margin:32px -44px 0;flex:1;min-height:220px}
+.hero-photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:40% 30%}
+.care-board{background:var(--ink);box-shadow:18px 18px 0 var(--tint)}
+.walk-in-tag{background:#fff;border-color:var(--line);color:var(--ink)}
+
+/* Inside the clinic */
+.clinic-gallery{padding-block:72px 8px}
+.gallery-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:0;padding:0;list-style:none}
+.gallery-grid figure{margin:0}
+.gallery-grid img{display:block;width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:24px;background:var(--tint)}
+.gallery-grid figcaption{margin-top:10px;font-size:14px;font-weight:600;color:var(--muted)}
+
+/* Phone quick actions: call first */
+@media(max-width:760px){
+ body:has(.patient-actions){padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+ .patient-actions{grid-template-columns:1.35fr 1fr 1fr;gap:6px;inset:auto 10px calc(10px + env(safe-area-inset-bottom,0px));padding:6px;border:1px solid var(--line);border-radius:22px;box-shadow:0 8px 28px #13284a38}
+ .patient-actions a,.patient-actions a:last-child{min-height:50px;border:0;border-radius:16px;background:var(--tint);color:var(--deep);font-weight:700}
+ .patient-actions a.call{background:var(--red);color:#fff}
+ .hero-story{border-radius:28px;padding:28px 22px 0}
+ .hero-photo{margin:24px -22px 0;min-height:0}
+ .hero-photo img{aspect-ratio:16/10;height:auto}
+ .hero-story .actions .button{flex:1 1 100%;justify-content:center}
+ .clinic-gallery{padding-block:48px 0}
+ .gallery-grid{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:72%;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+ .gallery-grid figure{scroll-snap-align:start}
+}
+
+/* Footer headings stay modest */
+.footer-grid h2{font-size:22px;letter-spacing:-.01em;margin-bottom:14px}
+
+/* 1D logo: compact lockup (no tagline) in the header, full lockup with tagline in the footer. */
+.brand img,.header .brand img,.clinic-home .header .brand img{width:128px;height:56px;object-fit:contain;margin:0;border-radius:0}
+.footer-grid .brand img,.clinic-home footer .brand img,.clinic-home .footer-grid .brand img{width:224px;height:126px;margin:0 0 6px}
+@media(max-width:440px){.header .brand img,.clinic-home .header .brand img{width:110px;height:48px}}

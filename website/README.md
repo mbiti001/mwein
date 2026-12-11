@@ -53,6 +53,10 @@ The homepage reads only totals and the reporting date from `/api/care-summary.ph
 
 See `UX-REVIEW-20260928.md` for the interaction audit, verified workflows and performance measurements. Shared interaction styles live in `assets/experience.css`; directional SVG icons are original Mwein assets in `assets/icons.svg`.
 
+## Visual theme
+
+The December 2026 redesign follows the clinic's own signage: blue `#1a4f96` with red `#c62839` reserved for calling the clinic. `assets/theme.css` is loaded last in both CSS bundles and carries the theme (Figtree type, self-hosted in `assets/fonts/` under the SIL Open Font License, pill buttons, the homepage hero card and the phone quick-action bar). Clinic photos live in `assets/photos/`; they are cropped, resized WebP files with camera metadata removed. Only publish photos of identifiable staff or patients with their consent.
+
 ## Administrator security
 
 See [ADMIN-SECURITY.md](ADMIN-SECURITY.md) for private sessions, revocation, event history, authenticator setup, recovery and the live-source reconciliation. MFA is activated by the owner after confirming an authenticator code; deployment alone does not enable it.

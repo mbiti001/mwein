@@ -226,7 +226,7 @@ class WebsiteTests(unittest.TestCase):
             receipt=self.req(headers['Location'])[1]
             self.assertIn('mailto:'+email+'?subject=',receipt)
             self.assertNotIn('admin@mweinmedical.co.ke',receipt)
-            self.assertIn('favicon-16.png?v=mwein-tab02',receipt)
+            self.assertIn('favicon-16.png?v=mwein-tab03',receipt)
         result=subprocess.run([PHP,'-r',"require $argv[1]; echo content_body(\"- One point\\nKeep this sentence intact.\");",str(ROOT/'site/api/content.php')],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('Keep this sentence intact.',result.stdout)

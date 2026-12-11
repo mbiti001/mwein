@@ -1,3 +1,4 @@
+AddType font/woff2 .woff2
 # Mwein public website hardening — 23 September 2026.
 Options -Indexes
 DirectoryIndex index.html index.php
@@ -41,7 +42,7 @@ DirectoryIndex index.html index.php
   <FilesMatch "^(?:common|home)\.[a-f0-9]{12}\.css$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
-  <FilesMatch "\.(?:webp|png|ico|svg)$">
+  <FilesMatch "\.(?:webp|png|ico|svg|woff2)$">
     Header set Cache-Control "public, max-age=604800"
   </FilesMatch>
 </IfModule>
