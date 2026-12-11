@@ -330,7 +330,8 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn('href="tel:+254707711888"',text)
         self.assertNotIn('call line is not yet available',text)
         self.assertLess(text.index('id="send-message"'),text.index('id="email-options"'))
-        self.assertLess(text.index('id="email-options"'),text.index('ALTERNATIVE CONTACT'))
+        others=text[text.index('id="email-options"'):]
+        for link in ('mailto:info@mweinmedical.co.ke','tel:+254707711888','https://wa.me/254707711888'):self.assertIn(link,others)
         self.assertIn('WhatsApp follow-up',text)
         self.assertNotIn('Call-back request',text)
         self.assertEqual(self.req('/api/message.php',self.payload()|{'contact':'0707711888','category':'WhatsApp follow-up'})[0],303)
