@@ -9,6 +9,11 @@ new tables and columns. Visits checked in with cover will then behave as before
 (claims drafted manually; no patient-share gate on payments). Review open covered visits
 before rolling back.
 
+One behaviour does change under the old code: `ClaimLine_amounts_check` refuses a new
+claim line of KES 0.00. The old claim form ticks every unclaimed line by default, so
+untick no-charge lines (Emergency or Medicine refill consultations) before saving a claim.
+Lines already stored at 0.00 are not checked (the constraint is NOT VALID).
+
 Schema rollback (only with approval, after a verified backup). This discards payer,
 cover and patient-share records:
 

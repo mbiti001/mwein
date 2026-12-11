@@ -532,3 +532,12 @@ All 44 routes passed. No route code needed to change.
 
 - The owner chose version **1.9.0** and approved the seeded Family Planning prices. 1.9.0 is reserved in `platform/certification/releases/versions.json` (status `reserved`, like 1.8.0 was), and `package.json`/`package-lock.json` are bumped. `src/lib/release.test.ts` passes.
 - Next: after this merges, the merge commit on `main` is the candidate to freeze (checklist step 1). Then CI, the all-agent test/retest gate, and the tag `mwein-v1.9.0`. Steps 3–7 need the production credential holder.
+
+## 2026-12-11 — Zero-amount claim lines (Claude)
+
+- **Migration reviewer's blocker, confirmed:** `20261206090000_payer_coverage` added `ClaimLine_amounts_check (amount > 0)` as a validated constraint. 1.8.0 could store 0.00 claim lines (an Emergency consultation ticked into a claim), so `migrate deploy` would have failed on such a database ("violated by some row"). The new `test:migrations` legacy check reproduced it.
+- **Fix:**
+  - The constraint is added `NOT VALID`: existing lines are kept, and new or changed lines are checked. This is an edit to an unreleased migration that production has not applied.
+  - `test:migrations` now seeds a 0.00 claim line at the 1.8.0 head (`20261109183000_order_price_handoff`), applies every later migration, and checks that the line is kept and that a new 0.00 line is refused.
+  - The claims route returns 422 "… has no charge and cannot be claimed" instead of a database error, with or without cover. The billing claim form no longer ticks or allows no-charge lines.
+  - Notes added to the payer_coverage ROLLBACK.md and the release checklist.

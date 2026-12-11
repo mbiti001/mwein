@@ -21,6 +21,47 @@ for (const migration of migrations) {
   console.log(`applied ${migration}`);
 }
 
+// A database upgraded from 1.8.0 may already hold KES 0.00 claim lines (an Emergency
+// consultation claimed with the rest of the visit). Every later migration must apply over
+// them, and new zero lines must still be refused.
+{
+  const legacy = new PGlite();
+  await legacy.waitReady;
+  const baseline = "20261109183000_order_price_handoff";
+  for (const migration of migrations) {
+    await legacy.exec(await readFile(path.join(migrationsRoot, migration, "migration.sql"), "utf8"));
+    if (migration !== baseline) continue;
+    await legacy.exec(`
+      INSERT INTO "Facility" ("id", "code", "name", "updatedAt") VALUES ('a0000000-0000-4000-8000-000000000001', 'LEG', 'Legacy facility', CURRENT_TIMESTAMP);
+      INSERT INTO "User" ("id", "facilityId", "email", "displayName", "passwordHash", "updatedAt") VALUES ('a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'legacy@example.test', 'Legacy biller', 'not-a-real-hash', CURRENT_TIMESTAMP);
+      INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "updatedAt") VALUES ('a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'LEG-1', 'Synthetic Legacy', 'synthetic legacy', 'FEMALE', CURRENT_TIMESTAMP);
+      INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "updatedAt") VALUES ('a0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000003', 'LEG-V1', 'Emergency', 'EMERGENCY', 'Synthetic emergency', CURRENT_TIMESTAMP);
+      INSERT INTO "Invoice" ("id", "patientId", "visitId", "invoiceNumber", "updatedAt") VALUES ('a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000004', 'LEG-INV', CURRENT_TIMESTAMP);
+      INSERT INTO "InvoiceItem" ("id", "invoiceId", "serviceCode", "description", "quantity", "unitPrice") VALUES
+        ('a0000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000005', 'CONSULT-EMERGENCY', 'Emergency consultation', 1, 0),
+        ('a0000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000005', 'LAB-HB', 'Haemoglobin', 1, 300);
+      INSERT INTO "Claim" ("id", "invoiceId", "createdById", "payer", "memberNumber", "claimNumber", "amount", "status", "updatedAt") VALUES ('a0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000002', 'SHA', 'SYN-LEG', 'LEG-CLM-1', 300, 'SUBMITTED', CURRENT_TIMESTAMP);
+      INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES
+        (gen_random_uuid(), 'a0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000006', 0),
+        (gen_random_uuid(), 'a0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000007', 300);
+    `);
+  }
+  const kept = (await legacy.query(`SELECT count(*)::int AS n FROM "ClaimLine" WHERE "amount" = 0`)).rows[0].n;
+  if (kept !== 1) throw new Error("A legacy zero-amount claim line was not kept through the upgrade");
+  let refused = false;
+  try {
+    await legacy.exec(`INSERT INTO "InvoiceItem" ("id", "invoiceId", "serviceCode", "description", "quantity", "unitPrice") VALUES ('a0000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000005', 'LAB-FBC', 'Full blood count', 1, 0)`);
+    await legacy.exec(`INSERT INTO "Claim" ("id", "invoiceId", "createdById", "payer", "memberNumber", "claimNumber", "amount", "status", "updatedAt") VALUES ('a0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000002', 'SHA', 'SYN-LEG', 'LEG-CLM-2', 0, 'DRAFT', CURRENT_TIMESTAMP)`);
+    await legacy.exec(`INSERT INTO "ClaimLine" ("id", "claimId", "invoiceItemId", "amount") VALUES (gen_random_uuid(), 'a0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-000000000009', 0)`);
+  } catch (error) {
+    refused = /ClaimLine_amounts_check/.test(String(error?.message));
+    if (!refused) throw error;
+  }
+  if (!refused) throw new Error("A new zero-amount claim line was accepted after the upgrade");
+  await legacy.close();
+  console.log("verified the upgrade from 1.8.0 keeps legacy zero-amount claim lines and still refuses new ones");
+}
+
 const requiredTables = [
   "PregnancyNewborn",
   "PncContact",
