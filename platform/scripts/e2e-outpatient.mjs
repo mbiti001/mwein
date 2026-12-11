@@ -1110,7 +1110,7 @@ try {
   assert(refillComplete.response.ok && refillComplete.body.visit.status === "COMPLETED", `A paid refill-only visit could not be completed: ${refillComplete.response.status} ${JSON.stringify(refillComplete.body)}`);
   const closedRefill = (await pg.query(`SELECT v."status", v."clinicallyClosedAt", (SELECT COUNT(*)::int FROM "Encounter" e WHERE e."visitId" = v."id") AS encounters,
       (SELECT COUNT(*)::int FROM "QueueEntry" q WHERE q."visitId" = v."id" AND q."status" IN ('WAITING', 'CALLED', 'IN_PROGRESS')) AS open,
-      (SELECT COUNT(*)::int FROM "AuditEvent" a WHERE a."entityId" = v."id" AND a."action" = 'VISIT_COMPLETED' AND a."afterHash" LIKE 'REFILL_ONLY:%') AS audited
+      (SELECT COUNT(*)::int FROM "AuditEvent" a WHERE a."entityId" = v."id"::text AND a."action" = 'VISIT_COMPLETED' AND a."afterHash" LIKE 'REFILL_ONLY:%') AS audited
     FROM "Visit" v WHERE v."id" = $1`, [refillVisit.id])).rows[0];
   assert(closedRefill.status === "COMPLETED" && closedRefill.clinicallyClosedAt === null && closedRefill.encounters === 0 && closedRefill.open === 0 && closedRefill.audited === 1,
     `Refill completion left the wrong state (${JSON.stringify(closedRefill)})`);
