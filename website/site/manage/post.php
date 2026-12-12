@@ -43,7 +43,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     }catch(InvalidArgumentException $e){http_response_code(422);$error=$e->getMessage();$p=array_merge($p,$data??[]);$p['media_ids']=json_encode($data['media_ids']??[]);}
 }
 $media=rows(run('SELECT * FROM media ORDER BY id DESC LIMIT 100'));$chosen=json_decode($p['media_ids'],true)?:[];
-layout_start('Edit facility post'); echo '<link rel="stylesheet" href="/assets/common.b50b696eb103.css">'; ?>
+layout_start('Edit facility post'); echo '<link rel="stylesheet" href="/assets/common.f1b0d2ed3058.css">'; ?>
 <p><a href="/manage/posts.php">← Blog publishing</a></p><h1><?= $id?'Edit post':'Write a post' ?></h1>
 <?php if($error): ?><p class="error" role="alert"><?= h($error) ?></p><?php elseif(isset($_GET['saved'])): ?><p class="notice">Saved as <?= h($_GET['saved']) ?>.</p><?php endif ?>
 <?php if($id): ?><p><a href="/manage/preview.php?id=<?= $id ?>" target="_blank" rel="noopener">Preview saved draft ↗</a><?php if($p['published']): ?> · <a href="/blog.php?id=<?= $id ?>">View published post</a><?php endif ?></p><?php endif ?>
