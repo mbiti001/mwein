@@ -7,6 +7,8 @@ DirectoryIndex index.html index.php
   RewriteEngine On
   # The previous backend is retired; the current EMR is hosted separately.
   RewriteRule ^backend(?:/|$) - [F,L,NC]
+  # Never serve setup notes left behind by earlier deployments.
+  RewriteRule (^|/)README[^/]*$ - [F,L,NC]
   # Keep ACME/AutoSSL validation available, deny other hidden paths.
   RewriteRule (^|/)\.(?!well-known(?:/|$)) - [F,L]
   # Never serve development notes, dependency manifests or backup data.
