@@ -114,3 +114,9 @@
  .care-grid.is-slides .care-slide h3{font-size:21px}
  .care-grid.is-slides .slide-cta{margin:8px 18px 26px;padding:10px 16px;font-size:14px}
 }
+/* Service illustrations on the bars. */
+.care-grid.is-slides .care-slide{grid-template-columns:300px minmax(0,1fr) auto}
+.care-grid.is-slides .care-slide .slide-art{background:#fff3de}
+.care-grid.is-slides .care-slide .slide-art img{object-fit:cover;object-position:50% 55%}
+.care-grid.is-slides .care-slide .slide-meta .care-icon{display:none}
+@media(max-width:760px){.care-grid.is-slides .care-slide{grid-template-columns:1fr;grid-template-rows:190px auto auto}}
