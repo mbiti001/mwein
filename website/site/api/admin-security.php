@@ -21,6 +21,9 @@ function admin_security_tables(): void {
       CREATE TABLE IF NOT EXISTS admin_recovery(hash TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS admin_sessions(token TEXT PRIMARY KEY,created INTEGER NOT NULL,last_seen INTEGER NOT NULL,credential TEXT NOT NULL,version INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS admin_security_events(id INTEGER PRIMARY KEY AUTOINCREMENT,created INTEGER NOT NULL,event TEXT NOT NULL,network TEXT NOT NULL);");
+    // Additive: emailed sign-in codes (one administrator, so one pending code at a time).
+    if(!in_array('email_mfa',array_column(rows(run('PRAGMA table_info(admin_security)')),'name'),true)) db()->exec('ALTER TABLE admin_security ADD COLUMN email_mfa INTEGER NOT NULL DEFAULT 0');
+    db()->exec('CREATE TABLE IF NOT EXISTS admin_email_codes(id INTEGER PRIMARY KEY CHECK(id=1),hash TEXT NOT NULL,purpose TEXT NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)');
     } finally {flock($lock,LOCK_UN);fclose($lock);}
     run('DELETE FROM admin_sessions WHERE last_seen<? OR created<?',[time()-1800,time()-28800]);
     run('DELETE FROM admin_security_events WHERE created<?',[time()-90*86400]);
@@ -32,7 +35,7 @@ function admin_security_state(): array {
 }
 function admin_event(string $event): void {
     admin_security_tables();
-    $allowed=['login_failed','login_blocked','password_accepted','login_success','mfa_failed','mfa_blocked','mfa_enabled','mfa_disabled','recovery_used','recovery_rotated','sessions_revoked','logout','password_changed'];
+    $allowed=['login_failed','login_blocked','password_accepted','login_success','mfa_failed','mfa_blocked','mfa_enabled','mfa_disabled','recovery_used','recovery_rotated','sessions_revoked','logout','password_changed','email_mfa_enabled','email_mfa_disabled','email_code_sent','email_code_failed'];
     if(!in_array($event,$allowed,true)) throw new InvalidArgumentException('Unknown security event');
     $network=hash_hmac('sha256',date('Y-m').'|'.($_SERVER['REMOTE_ADDR']??'cli'),config()['secret']);
     run('INSERT INTO admin_security_events(created,event,network) VALUES(?,?,?)',[time(),$event,$network]);
@@ -99,11 +102,46 @@ function admin_mfa_check(string $code): bool {
         run('UPDATE admin_security SET last_counter=? WHERE id=1 AND version=? AND secret=? AND last_counter<?',[$counter,(int)$state['version'],$state['secret'],$counter]);
         return db()->changes()===1;
     }
+    return admin_recovery_check($code);
+}
+function admin_recovery_check(string $code): bool {
     $normalized=strtoupper(str_replace(['-',' '],'',trim($code)));
     if(!preg_match('/^[A-F0-9]{20}$/D',$normalized)) return false;
     run('DELETE FROM admin_recovery WHERE hash=?',[hash_hmac('sha256',$normalized,config()['secret'])]);
     if(db()->changes()!==1) return false;
     admin_event('recovery_used');return true;
+}
+// Which second step a password sign-in needs: an authenticator app wins over emailed codes.
+function admin_second_step(): string {
+    $state=admin_security_state();
+    return $state['secret']!=='' ? 'app' : ((int)$state['email_mfa']===1 ? 'email' : '');
+}
+function admin_email_code_hash(string $code,string $purpose): string { return hash_hmac('sha256','email-code|'.$purpose.'|'.$code,config()['secret']); }
+// Emails a fresh six-digit code that replaces any earlier one. Expires in 10 minutes, five tries.
+function admin_email_code_send(string $purpose): bool {
+    require_once __DIR__.'/mail.php';
+    if(!in_array($purpose,['login','enrol'],true)) throw new InvalidArgumentException('Unknown code purpose');
+    admin_security_tables();
+    $code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);
+    run('INSERT INTO admin_email_codes(id,hash,purpose,expires,attempts) VALUES(1,?,?,?,0) ON CONFLICT(id) DO UPDATE SET hash=excluded.hash,purpose=excluded.purpose,expires=excluded.expires,attempts=0',
+      [admin_email_code_hash($code,$purpose),$purpose,time()+600]);
+    $intro=$purpose==='login'?'Your Mwein website sign-in code is':'Your code to turn on email sign-in codes is';
+    $sent=send_email(config()['admin_email'],'Mwein website code: '.$code,
+      $intro.":\n\n    ".$code."\n\nIt expires in 10 minutes and works once. Never share it; Mwein staff will never ask for it.\n\nIf you did not just sign in to the Mwein website admin, someone knows your password. Change it now at ".config()['origin']."/manage/settings.php\n\nMwein Medical Services");
+    if(!$sent) run('DELETE FROM admin_email_codes WHERE id=1');
+    admin_event($sent?'email_code_sent':'email_code_failed');
+    return $sent;
+}
+function admin_email_code_check(string $code,string $purpose): bool {
+    admin_security_tables();
+    $code=trim($code);
+    if(!preg_match('/^[0-9]{6}$/D',$code)) return false;
+    $row=rows(run('SELECT * FROM admin_email_codes WHERE id=1'))[0]??null;
+    if(!$row || $row['purpose']!==$purpose || (int)$row['expires']<=time() || (int)$row['attempts']>=5) return false;
+    run('UPDATE admin_email_codes SET attempts=attempts+1 WHERE id=1 AND hash=?',[$row['hash']]);
+    if(!hash_equals($row['hash'],admin_email_code_hash($code,$purpose))) return false;
+    run('DELETE FROM admin_email_codes WHERE id=1 AND hash=?',[$row['hash']]);
+    return db()->changes()===1;
 }
 function admin_recovery_generate(): array {
     run('DELETE FROM admin_recovery');$codes=[];

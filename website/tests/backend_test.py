@@ -248,6 +248,71 @@ class WebsiteTests(unittest.TestCase):
             self.assertEqual(self.req('/manage/setup.php')[0],404)
             self.assertNotIn('setup_token_hash',path.read_text(encoding='utf-8'))
         finally: path.write_text(original)
+    def test_admin_email_codes(self):
+        import json
+        def csrf_of(page):return re.search('name="csrf" value="([a-f0-9]+)"',page)[1]
+        def latest_code(before):
+            sent=sorted(set(self.mail_dir.iterdir())-before,key=lambda f:f.stat().st_mtime_ns)
+            self.assertTrue(sent,'no code email sent')
+            mail=json.loads(sent[-1].read_text(encoding='utf-8'))
+            self.assertEqual(mail['to'],'admin@example.test')
+            return re.search(r'\n    ([0-9]{6})\n',mail['body'])[1]
+        def password_step():
+            page=self.req('/manage/login.php')[1]
+            return self.req('/manage/login.php',{'csrf':csrf_of(page),'email':'admin@example.test','password':self.password})
+        self.login()
+        try:
+            page=self.req('/manage/security.php')[1];self.assertIn('Use email codes',page)
+            before=set(self.mail_dir.iterdir())
+            self.assertEqual(self.req('/manage/security.php',{'csrf':csrf_of(page),'action':'email_enrol','current':self.password})[0],303)
+            enrol=latest_code(before)
+            self.assertNotIn(enrol,str(self.store.execute('SELECT * FROM admin_email_codes').fetchall()))
+            page=self.req('/manage/security.php')[1]
+            payload={'csrf':csrf_of(page),'action':'email_enable','current':self.password,'code':enrol}
+            self.assertEqual(self.req('/manage/security.php',payload|{'code':'000000' if enrol!='000000' else '111111'})[0],422)
+            self.assertEqual(self.req('/manage/security.php',payload)[0],303)
+            page=self.req('/manage/security.php')[1];self.assertIn('enabled (email codes)',page)
+            codes=re.findall(r'[A-F0-9]{5}(?:-[A-F0-9]{5}){3}',page);self.assertEqual(len(codes),10)
+            self.req('/manage/logout.php',{'csrf':csrf_of(page)})
+            # Password alone is not enough; a code is emailed.
+            before=set(self.mail_dir.iterdir())
+            self.assertEqual(password_step()[2]['Location'],'/manage/verify.php')
+            self.assertEqual(self.req('/manage/')[2]['Location'],'/manage/login.php')
+            before=set(self.mail_dir.iterdir());password_step()
+            # The enrolment code cannot be used to sign in.
+            page=self.req('/manage/verify.php')[1];self.assertIn('We emailed a six-digit code',page)
+            self.assertEqual(self.req('/manage/verify.php',{'csrf':csrf_of(page),'code':enrol})[0],401)
+            login_code=latest_code(before)
+            ok=self.req('/manage/verify.php',{'csrf':csrf_of(page),'code':login_code})
+            self.assertEqual(ok[2]['Location'],'/manage/');self.assertEqual(self.req('/manage/')[0],200)
+            page=self.req('/manage/security.php')[1];self.req('/manage/logout.php',{'csrf':csrf_of(page)})
+            # A used code cannot be replayed; five wrong tries burn the code.
+            before=set(self.mail_dir.iterdir())
+            password_step();page=self.req('/manage/verify.php')[1]
+            self.assertEqual(self.req('/manage/verify.php',{'csrf':csrf_of(page),'code':login_code})[0],401)
+            fresh=latest_code(before)
+            wrong='%06d'%((int(fresh)+1)%1000000)
+            for _ in range(4): self.assertEqual(self.req('/manage/verify.php',{'csrf':csrf_of(page),'code':wrong})[0],401)
+            self.store.execute('DELETE FROM limits');self.store.commit()
+            self.assertEqual(self.req('/manage/verify.php',{'csrf':csrf_of(page),'code':fresh})[0],401)
+            # Resend issues a new code; recovery codes also work.
+            before=set(self.mail_dir.iterdir())
+            self.assertIn('A new code is on its way',self.req('/manage/verify.php',{'csrf':csrf_of(page),'action':'resend'})[1])
+            self.assertNotEqual(set(self.mail_dir.iterdir()),before)
+            ok=self.req('/manage/verify.php',{'csrf':csrf_of(page),'code':codes[0]})
+            self.assertEqual(ok[2]['Location'],'/manage/')
+            page=self.req('/manage/security.php')[1]
+            self.assertEqual(self.req('/manage/security.php',{'csrf':csrf_of(page),'action':'email_disable','current':self.password})[0],303)
+            page=self.req('/manage/security.php')[1];self.assertIn('not yet enabled',page)
+            self.req('/manage/logout.php',{'csrf':csrf_of(page)})
+            self.assertEqual(password_step()[2]['Location'],'/manage/')
+            events=str(self.store.execute('SELECT event FROM admin_security_events').fetchall())
+            for event in ['email_mfa_enabled','email_code_sent','email_mfa_disabled','recovery_used']: self.assertIn(event,events)
+        finally:
+            self.store.execute("UPDATE admin_security SET email_mfa=0,version=version+1")
+            for table in ['admin_recovery','admin_sessions','admin_email_codes']: self.store.execute('DELETE FROM '+table)
+            self.store.commit()
+
     def test_email_recovery_tokens(self):
         import json, hashlib
         original=(Path(self.tmp.name)/'config.php').read_text(encoding='utf-8')

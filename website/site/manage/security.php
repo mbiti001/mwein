@@ -30,6 +30,28 @@ if($_SERVER['REQUEST_METHOD']==='POST') {
                 if($action==='disable') admin_sign_in();
                 if($action==='rotate') $_SESSION['new_recovery_codes']=$codes;
                 redirect('/manage/security.php');
+            } elseif($action==='email_enrol' && $state['secret']==='' && (int)$state['email_mfa']===0){
+                if(limited('mfa-email-send',3,900)) throw new InvalidArgumentException('Too many codes sent. Wait 15 minutes and try again.');
+                if(!admin_email_code_send('enrol')) throw new InvalidArgumentException('The code email could not be sent, so email codes were not turned on. Try again later.');
+                $_SESSION['email_enrolment']=time()+600;redirect('/manage/security.php');
+            } elseif($action==='email_enable' && $state['secret']==='' && (int)$state['email_mfa']===0 && ($_SESSION['email_enrolment']??0)>time()){
+                if(!admin_email_code_check(post('code'),'enrol')) throw new InvalidArgumentException('That code is incorrect, expired or already used. Send a new code and try again.');
+                db()->exec('BEGIN IMMEDIATE');
+                try {
+                    run('UPDATE admin_security SET email_mfa=1,version=version+1 WHERE id=1');
+                    $codes=admin_recovery_generate();run('DELETE FROM admin_sessions');admin_event('email_mfa_enabled');
+                    db()->exec('COMMIT');
+                }catch(Throwable $e){db()->exec('ROLLBACK');throw $e;}
+                unset($_SESSION['email_enrolment']);admin_sign_in();$_SESSION['new_recovery_codes']=$codes;redirect('/manage/security.php');
+            } elseif($action==='email_rotate' && $state['secret']==='' && (int)$state['email_mfa']===1){
+                $codes=admin_recovery_generate();admin_event('recovery_rotated');$_SESSION['new_recovery_codes']=$codes;redirect('/manage/security.php');
+            } elseif($action==='email_disable' && $state['secret']==='' && (int)$state['email_mfa']===1){
+                db()->exec('BEGIN IMMEDIATE');
+                try {
+                    run('UPDATE admin_security SET email_mfa=0,version=version+1 WHERE id=1');run('DELETE FROM admin_recovery');run('DELETE FROM admin_email_codes');run('DELETE FROM admin_sessions');admin_event('email_mfa_disabled');
+                    db()->exec('COMMIT');
+                }catch(Throwable $e){db()->exec('ROLLBACK');throw $e;}
+                admin_sign_in();redirect('/manage/security.php');
             } else {http_response_code(400);$error='This security request is unavailable. Reload the page.';}
         } catch(InvalidArgumentException $e){http_response_code(422);$error=$e->getMessage();}
     }
@@ -46,8 +68,22 @@ layout_start('Sign-in security'); ?>
 <?php if($error): ?><p class="error" role="alert"><?= h($error) ?></p><?php endif ?>
 <?php if($notice): ?><p class="notice" role="status"><?= h($notice) ?></p><?php endif ?>
 <?php if($codes): ?><section class="notice"><h2>Save your recovery codes now</h2><p>These codes are displayed once. Store them in your password manager or another safe place, separately from your phone. Each works once. Never send them through the website enquiry form.</p><ul><?php foreach($codes as $code): ?><li><code><?= h($code) ?></code></li><?php endforeach ?></ul></section><?php endif ?>
-<h2>Two-step verification: <?= $state['secret']!==''?'enabled':'not yet enabled' ?></h2>
+<?php $emailOn=$state['secret']==='' && (int)$state['email_mfa']===1;$emailPending=($_SESSION['email_enrolment']??0)>time(); ?>
+<h2>Two-step verification: <?= $state['secret']!==''?'enabled (authenticator app)':($emailOn?'enabled (email codes)':'not yet enabled') ?></h2>
+<?php if($emailOn): ?>
+<p>Each new sign-in needs your password and a six-digit code emailed to <?= h(config()['admin_email']) ?>. <?= $recovery ?> unused recovery codes remain. Keep that mailbox protected with a strong, separate password.</p>
+<details><summary>Replace recovery codes</summary><p>This invalidates the previous recovery codes. Save the replacement codes immediately.</p><form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="email_rotate"><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label><button class="button">Replace recovery codes</button></form></details>
+<details><summary>Turn off email codes</summary><p>New sign-ins become password-only and other sessions are signed out.</p><form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="email_disable"><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label><button class="button secondary">Turn off email codes</button></form></details>
+<?php elseif($state['secret']==='' && $emailPending): ?>
+<h3>Email codes</h3><p>We emailed a six-digit code to <?= h(config()['admin_email']) ?>. Enter it within ten minutes to turn on email codes, then save the recovery codes displayed.</p>
+<form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="email_enable"><label>Current password<input name="current" type="password" autocomplete="current-password" required maxlength="200"></label><label>Emailed code<input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required maxlength="6"></label><button class="button">Confirm and turn on email codes</button></form>
+<form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="email_enrol"><label>Current password<input name="current" type="password" autocomplete="current-password" required maxlength="200"></label><button class="button secondary">Send a new code</button></form>
+<?php elseif($state['secret']===''): ?>
+<h3>Email codes</h3><p>Get a six-digit code by email each time you sign in. We send a test code first, so nothing changes until you confirm it arrived.</p>
+<form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="email_enrol"><label>Current password<input name="current" type="password" autocomplete="current-password" required maxlength="200"></label><button class="button">Use email codes</button></form>
+<?php endif ?>
 <?php if($state['secret']==='' && !$enrolment): ?>
+<h3>Authenticator app<?= $emailOn?' (stronger, optional)':'' ?></h3>
 <p>Add this account to an authenticator app that supports time-based codes. You will confirm a code before two-step verification becomes required. No password or sign-in change takes place until confirmation.</p>
 <form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="enrol"><label>Current password<input name="current" type="password" autocomplete="current-password" required maxlength="200"></label><button class="button">Set up authenticator</button></form>
 <?php elseif($state['secret']===''): ?>
