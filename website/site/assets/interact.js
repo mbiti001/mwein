@@ -102,4 +102,64 @@
     input.addEventListener('input', run);
     search.hidden = false;
   }
+  /* 6. "Six kinds of care" slideshow: swipe or scroll, arrows, dots and gentle auto-play.
+     Auto-play stops for reduced motion, on hover, focus or touch, and with the pause button. */
+  for (const track of document.querySelectorAll('[data-slides]')) {
+    const slides = [...track.children];
+    if (slides.length < 2) continue;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const region = track.parentElement;
+    region.setAttribute('role', 'region');
+    region.setAttribute('aria-roledescription', 'carousel');
+    track.classList.add('is-slides');
+    track.setAttribute('tabindex', '0');
+    slides.forEach((s, i) => { s.setAttribute('aria-roledescription', 'slide'); s.setAttribute('aria-label', `${i + 1} of ${slides.length}`); });
+    const bar = document.createElement('div');
+    bar.className = 'slide-controls';
+    const mk = (label, cls, text) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.setAttribute('aria-label', label); b.textContent = text; return b; };
+    const prev = mk('Previous service', 'slide-arrow', '\u2190');
+    const next = mk('Next service', 'slide-arrow', '\u2192');
+    const pause = mk('Pause the slideshow', 'slide-pause', 'Pause');
+    const dots = document.createElement('div');
+    dots.className = 'slide-dots';
+    const dotButtons = slides.map((s, i) => { const d = mk(`Show service ${i + 1}: ${s.querySelector('h3').textContent}`, 'slide-dot', ''); d.addEventListener('click', () => { stop(true); go(i); }); dots.append(d); return d; });
+    bar.append(prev, dots, next, pause);
+    track.after(bar);
+    let current = 0, timer = null, userPaused = reduce.matches;
+    const go = i => {
+      current = (i + slides.length) % slides.length;
+      const left = slides[current].offsetLeft - slides[0].offsetLeft;
+      track.scrollTo({left, behavior: reduce.matches ? 'auto' : 'smooth'});
+    };
+    const atEnd = () => track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+    const step = () => go(atEnd() ? 0 : current + 1);
+    const start = () => { if (userPaused || timer || document.hidden) return; timer = setInterval(step, 5000); };
+    const stop = byUser => { clearInterval(timer); timer = null; if (byUser) { userPaused = true; sync(); } };
+    const sync = () => { pause.textContent = userPaused ? 'Play' : 'Pause'; pause.setAttribute('aria-label', userPaused ? 'Play the slideshow' : 'Pause the slideshow'); pause.setAttribute('aria-pressed', String(userPaused)); };
+    const base = () => slides[0].offsetLeft;
+    let raf = 0;
+    const track_ = () => {
+      raf = 0;
+      const x = track.scrollLeft;
+      let best = 0;
+      slides.forEach((s, i) => { if (Math.abs(s.offsetLeft - base() - x) < Math.abs(slides[best].offsetLeft - base() - x)) best = i; });
+      current = best;
+      const active = atEnd() && x > 4 ? slides.length - 1 : current;
+      dotButtons.forEach((d, i) => d.setAttribute('aria-current', String(i === active)));
+    };
+    track.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(track_); }, {passive: true});
+    prev.addEventListener('click', () => { stop(true); go(current - 1); });
+    next.addEventListener('click', () => { stop(true); go(atEnd() ? 0 : current + 1); });
+    pause.addEventListener('click', () => { userPaused = !userPaused; sync(); if (userPaused) stop(); else start(); });
+    track.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stop(true); go(current + (e.key === 'ArrowRight' ? 1 : -1)); } });
+    for (const ev of ['mouseenter', 'focusin']) region.addEventListener(ev, () => stop());
+    for (const ev of ['mouseleave', 'focusout']) region.addEventListener(ev, () => { if (!region.contains(document.activeElement)) start(); });
+    track.addEventListener('pointerdown', () => stop(true), {passive: true});
+    track.addEventListener('touchstart', () => stop(true), {passive: true});
+    document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
+    reduce.addEventListener?.('change', () => { if (reduce.matches) { userPaused = true; stop(); sync(); } });
+    track_();
+    sync();
+    start();
+  }
 })();
