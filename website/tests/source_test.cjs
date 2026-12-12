@@ -31,3 +31,22 @@ assert(home.includes('data-clinic-clock'));
 assert(home.includes('2022-09-27'));
 assert(home.includes('data-care-count="6255"') && home.includes('data-care-count="13557"'));
 console.log(`Source checks passed: ${checked} local links/assets, bundle hashes, font imports, script order and confirmed facts.`);
+
+// Security headers: Apache and PHP must send the same strict policy.
+{
+  const htaccess = fs.readFileSync(path.join(site, '.htaccess'), 'utf8');
+  const common = fs.readFileSync(path.join(site, 'api/common.php'), 'utf8');
+  const csp = htaccess.match(/Content-Security-Policy "([^"]+)"/)[1];
+  assert(common.includes(csp.replace(/; upgrade-insecure-requests$/, '')), 'PHP and Apache CSP differ');
+  for (const policy of [csp]) {
+    assert(!/unsafe-inline|unsafe-eval|fonts\.g/.test(policy), 'CSP must stay strict and self-hosted');
+    assert(policy.includes("frame-ancestors 'none'") && policy.includes("object-src 'none'"));
+  }
+  assert(/Strict-Transport-Security "max-age=(\d+)"/.test(htaccess) && Number(RegExp.$1) >= 31536000, 'HSTS must last a year');
+  assert(htaccess.includes('Options -Indexes'), 'directory listing must stay off');
+  assert(htaccess.includes('Header always unset X-Powered-By'));
+  assert(common.includes("header_remove('X-Powered-By')"));
+  const securityTxt = fs.readFileSync(path.join(site, '.well-known/security.txt'), 'utf8');
+  assert(/^Contact: mailto:/m.test(securityTxt));
+  assert(new Date(securityTxt.match(/^Expires: (.+)$/m)[1]) > new Date(), 'security.txt has expired');
+}

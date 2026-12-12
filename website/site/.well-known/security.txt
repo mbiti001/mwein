@@ -1,0 +1,6 @@
+# Found a security problem on this website? Please tell us privately.
+Contact: mailto:admin@mweinmedical.co.ke
+Expires: 2027-12-31T23:59:59+03:00
+Preferred-Languages: en, sw
+Canonical: https://mweinmedical.co.ke/.well-known/security.txt
+Policy: https://mweinmedical.co.ke/privacy-policy.html
