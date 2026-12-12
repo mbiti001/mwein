@@ -52,14 +52,40 @@
  .finder-panel .actions .button{flex:1 1 100%;justify-content:center}
 }
 
-/* "Six kinds of care" slideshow (enabled by interact.js; a plain grid without it). */
-.care-grid.is-slides{display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:calc((100% - 40px) / 2.4);gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:4px;overscroll-behavior-x:contain}
+/* "Six kinds of care" slideshow: medium-height colour bars, one service per slide
+   (enabled by interact.js; a plain card grid without it). */
+.care-slide .slide-text{display:flex;flex-direction:column;align-items:flex-start}
+.care-slide .slide-num,.care-slide .slide-tag,.care-slide .slide-cta{display:none}
+.care-slide .slide-art{display:none}
+.care-grid.is-slides{display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:100%;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
 .care-grid.is-slides::-webkit-scrollbar{display:none}
-.care-grid.is-slides:focus-visible{outline:3px solid var(--gold);outline-offset:6px;border-radius:20px}
-.care-grid.is-slides .care-card{scroll-snap-align:start;min-height:280px;padding:28px;border:1px solid var(--bead-line);background:linear-gradient(160deg,#fff 40%,var(--sand));border-color:var(--bead-line);border-radius:24px}
-.care-grid.is-slides .care-card:hover{transform:none}
-.care-grid.is-slides .care-icon{width:52px;height:52px;display:grid;place-items:center;border-radius:16px;background:var(--deep);color:#fff}
-.care-grid.is-slides .care-icon svg{width:28px;height:28px}
+.care-grid.is-slides:focus-visible{outline:3px solid var(--gold);outline-offset:6px;border-radius:28px}
+.care-grid.is-slides .care-slide{scroll-snap-align:start;display:grid;grid-template-columns:220px minmax(0,1fr) auto;align-items:center;gap:32px;min-height:220px;padding:0 36px 0 0;border:0;border-radius:28px;overflow:hidden;color:#fff;background:var(--slide-bg);position:relative;isolation:isolate}
+.care-grid.is-slides .care-slide::after{content:"";position:absolute;inset:auto 0 0 0;height:10px;background:url(/assets/beads.svg) center/150px 10px repeat-x;opacity:.9}
+.care-grid.is-slides .care-slide:hover{transform:none;box-shadow:0 18px 40px #13284a26;text-decoration:none}
+.care-grid.is-slides .care-slide .slide-art{display:block;align-self:stretch;position:relative;background:#ffffff1f}
+.care-grid.is-slides .care-slide .slide-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.care-grid.is-slides .slide-art-glyph{display:grid!important;place-items:center}
+.care-grid.is-slides .slide-art-glyph .slide-glyph{width:96px;height:96px;color:#fff;stroke-width:1.3}
+.care-grid.is-slides .slide-meta{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.care-grid.is-slides .slide-meta .care-icon{width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:#fff;color:var(--slide-bg)}
+.care-grid.is-slides .slide-meta .care-icon svg{width:22px;height:22px}
+.care-grid.is-slides .slide-num{font-weight:800;font-size:15px;letter-spacing:.06em}
+.care-grid.is-slides .slide-num span{opacity:.6}
+.care-grid.is-slides .slide-tag{display:inline-block;margin-bottom:6px;padding:4px 10px;border-radius:999px;background:#ffffff26;font-size:13px;font-weight:700}
+.care-grid.is-slides .care-slide h3{margin:0 0 6px;font-size:clamp(22px,2.4vw,30px);line-height:1.15;color:#fff}
+.care-grid.is-slides .care-slide p{margin:0;color:#ffffffe0;font-size:16px;line-height:1.5;max-width:40em}
+.care-grid.is-slides .care-slide .slide-text{padding:24px 0 30px}
+.care-grid.is-slides .slide-cta{display:inline-flex;align-items:center;gap:8px;justify-self:end;padding:14px 22px;border-radius:999px;background:#fff;color:var(--slide-bg);font-weight:800;font-size:15px;white-space:nowrap}
+
+
+.slide-theme-1{--slide-bg:#1a4f96}
+.slide-theme-2{--slide-bg:#c62839}
+.slide-theme-3{--slide-bg:#123b72}
+.slide-theme-4{--slide-bg:#a81f2f}
+.slide-theme-5{--slide-bg:#17733f}
+.slide-theme-6{--slide-bg:#13284a}
+.care-grid.is-slides .care-slide{background:linear-gradient(110deg,var(--slide-bg) 55%,color-mix(in srgb,var(--slide-bg) 78%,#fff))}
 .slide-controls{display:flex;align-items:center;gap:12px;margin:18px 0 0}
 .slide-arrow,.slide-pause{min-width:48px;min-height:48px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--deep);font:inherit;font-weight:800;font-size:18px;cursor:pointer}
 .slide-pause{font-size:14px;padding:0 16px;margin-left:auto}
@@ -69,5 +95,22 @@
 .slide-dot{width:24px;height:24px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center}
 .slide-dot::before{content:"";width:10px;height:10px;border-radius:5px;background:var(--line);transition:width .2s,background .2s}
 .slide-dot[aria-current="true"]::before{width:26px;background:var(--red)}
-@media(max-width:760px){.care-grid.is-slides{grid-auto-columns:84%;gap:14px;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}.slide-controls{gap:6px}}
+@media(max-width:760px){
+ .care-grid.is-slides{gap:12px}
+ .care-grid.is-slides .care-slide{grid-template-columns:1fr;grid-template-rows:150px auto auto;gap:0;padding:0;min-height:0}
+ .care-grid.is-slides .care-slide .slide-text{padding:18px 20px 8px}
+ .care-grid.is-slides .care-slide p{font-size:15px}
+ .care-grid.is-slides .slide-cta{justify-self:start;margin:6px 20px 30px;padding:12px 18px}
+ .care-grid.is-slides .slide-art-glyph .slide-glyph{width:72px;height:72px}
+ .slide-controls{gap:6px}
+}
 @media(prefers-reduced-motion:reduce){.slide-dot::before{transition:none}}
+.care-grid.is-slides .care-slide:has(.slide-art-glyph) .slide-meta .care-icon{display:none}
+.care-grid.is-slides .slide-num{display:inline}
+@media(max-width:760px){
+ .care-grid.is-slides .care-slide{grid-template-rows:110px auto auto}
+ .care-grid.is-slides .slide-meta .care-icon{display:none}
+ .care-grid.is-slides .care-slide .slide-text{padding:14px 18px 4px}
+ .care-grid.is-slides .care-slide h3{font-size:21px}
+ .care-grid.is-slides .slide-cta{margin:8px 18px 26px;padding:10px 16px;font-size:14px}
+}
