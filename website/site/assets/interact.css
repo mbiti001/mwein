@@ -114,9 +114,14 @@
  .care-grid.is-slides .care-slide h3{font-size:21px}
  .care-grid.is-slides .slide-cta{margin:8px 18px 26px;padding:10px 16px;font-size:14px}
 }
-/* Service illustrations on the bars. */
+/* Service photos on the bars, with their credits. */
 .care-grid.is-slides .care-slide{grid-template-columns:300px minmax(0,1fr) auto}
-.care-grid.is-slides .care-slide .slide-art{background:#fff3de}
-.care-grid.is-slides .care-slide .slide-art img{object-fit:cover;object-position:50% 55%}
+.care-grid.is-slides .care-slide .slide-art{background:#13284a;overflow:hidden}
+.care-grid.is-slides .care-slide .slide-art img{object-fit:cover;object-position:50% 45%}
+.slide-credit{display:none}
+.care-grid.is-slides .slide-credit{display:block;position:absolute;left:10px;top:10px;max-width:calc(100% - 20px);padding:3px 8px;border-radius:999px;background:#000000a6;color:#fff;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photo-credits{display:none}
+.care-grid.is-slides~.photo-credits{display:block;margin:10px 4px 0;color:#5b6577;font-size:12.5px;line-height:1.5}
+.photo-credits a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .care-grid.is-slides .care-slide .slide-meta .care-icon{display:none}
 @media(max-width:760px){.care-grid.is-slides .care-slide{grid-template-columns:1fr;grid-template-rows:190px auto auto}}
