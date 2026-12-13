@@ -44,6 +44,16 @@ class WebsiteTests(unittest.TestCase):
         code, text, headers=self.req('/manage/login.php', {'csrf':csrf,'email':'admin@example.test','password':self.password})
         self.assertEqual(code,303,text)
         return self.req('/manage/')[1]
+    def test_admin_menu_and_sign_in_code_reminder(self):
+        dashboard=self.login()
+        self.assertIn('aria-label="Website admin"',dashboard);self.assertIn('Turn on sign-in codes',dashboard)
+        settings=self.req('/manage/settings.php')[1]
+        self.assertIn('<a href="/manage/settings.php" aria-current="page">Settings</a>',settings)
+        self.assertIn('Sign-in codes: off',settings);self.assertIn('href="/manage/security.php"',settings)
+        security=self.req('/manage/security.php')[1]
+        self.assertIn('<a href="/manage/settings.php" aria-current="page">Settings</a>',security)
+        self.assertEqual(security.count('action="/manage/logout.php"'),1)
+        self.assertNotIn('aria-label="Website admin"',self.req('/manage/login.php')[1])
     def payload(self): return {'request_key':__import__('uuid').uuid4().hex,'name':'Test visitor','contact':'visitor@example.test','category':'General enquiry','message':'Please explain your opening hours.','consent':'yes','website':''}
     def test_unique_sessions_consent_and_privacy(self):
         self.assertEqual(self.req('/api/visit.php',{'path':'/'})[0],204)

@@ -29,7 +29,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }catch(InvalidArgumentException $e){http_response_code(422);$error=$e->getMessage();$v=array_merge($v,$data??[]);}
 }
 layout_start('Careers management'); ?>
-<p><a href="/manage/">← Dashboard</a></p><h1>Careers management</h1><nav class="section-tabs"><a href="/manage/careers.php">New vacancy</a><a href="/careers.php">View public Careers page</a></nav>
+<h1>Careers management</h1><nav class="section-tabs"><a href="/manage/careers.php">New vacancy</a><a href="/careers.php">View public Careers page</a></nav>
 <p>Save a draft, review its preview, then publish. Draft edits do not change the published version. Vacancies close automatically after 23:59 on their closing date in Kenya time. You can close one early without deleting its record.</p>
 <?php if($error): ?><p role="alert" class="error"><?= h($error) ?></p><?php elseif(isset($_GET['saved'])): ?><p role="status" class="notice">Vacancy saved.</p><?php endif ?>
 <form method="post" class="contact-card"><?= csrf() ?><input type="hidden" name="version" value="<?= (int)$v['version'] ?>">

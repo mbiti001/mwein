@@ -3,3 +3,7 @@
 .admin-title .button{white-space:nowrap}.chart-range{display:flex;justify-content:space-between;color:#515f71;font-size:12px;margin:0 0 16px}
 
 .history-item{margin-top:20px}.history-item .badge{white-space:normal}.dashboard .activity-grid{align-items:start}.dashboard .contact-card{overflow-wrap:anywhere}
+
+/* Admin menu on every signed-in page (2026-12) */
+.admin-menu{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 28px;padding:8px;background:#fff;border:1px solid #d5dce6;border-radius:12px}.admin-menu a,.admin-menu button{min-height:44px;display:inline-flex;align-items:center;padding:10px 14px;border-radius:8px;font-size:14px;font-weight:600;color:#112a4a;text-decoration:none;background:none;border:0;cursor:pointer}.admin-menu a:hover,.admin-menu button:hover{background:#edf0f5}.admin-menu a[aria-current=page]{background:#1a4f96;color:#fff}.admin-menu a:focus-visible,.admin-menu button:focus-visible{outline:3px solid #2e66af;outline-offset:2px}.admin-menu-out{margin:0 0 0 auto}.admin-reminder{margin:0 0 24px;padding:20px 24px;border-left:5px solid #c62839;border-radius:10px}.admin-reminder h2{margin-top:0}.settings-card h2{margin-top:0}
+@media(max-width:760px){.admin-menu{gap:2px;padding:6px}.admin-menu a,.admin-menu button{padding:8px 10px;font-size:13px}.admin-menu-out{margin:0}}
