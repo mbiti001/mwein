@@ -87,9 +87,13 @@ layout_start('Sign-in codes & devices'); ?>
 <p>Add this account to an authenticator app that supports time-based codes. You will confirm a code before two-step verification becomes required. No password or sign-in change takes place until confirmation.</p>
 <form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="enrol"><label>Current password<input name="current" type="password" autocomplete="current-password" required maxlength="200"></label><button class="button">Set up authenticator</button></form>
 <?php elseif($state['secret']===''): ?>
-<p>In your authenticator app choose to enter a setup key. Account: <?= h(config()['admin_email']) ?>. Type: time based, six digits, 30 seconds.</p>
+<?php $otpauth='otpauth://totp/'.rawurlencode('Mwein Website').':'.rawurlencode(config()['admin_email']).'?secret='.admin_base32($enrolment['secret']).'&issuer='.rawurlencode('Mwein Website').'&algorithm=SHA1&digits=6&period=30'; ?>
+<h3>Set up your authenticator app</h3><h4>1. Scan this QR code</h4><p>Open your authenticator app (for example Google Authenticator or Microsoft Authenticator), tap <strong>+</strong> or <strong>Add account</strong>, choose <strong>Scan a QR code</strong> and point your phone at this code.</p>
+<div class="mfa-qr" data-otpauth="<?= h($otpauth) ?>" hidden></div>
+<p><a href="<?= h($otpauth) ?>">On this phone? Tap here to open your authenticator app instead.</a></p>
+<h4>2. Or type the key</h4><p>If you can't scan, choose to enter a setup key. Account: <?= h(config()['admin_email']) ?>. Type: time based, six digits, 30 seconds.</p>
 <p class="message-text"><strong>Private setup key:</strong> <code><?= h(admin_base32($enrolment['secret'])) ?></code></p>
-<p>This setup expires after ten minutes. Keep the key private. Enter the current code to finish, then save the recovery codes displayed.</p>
+<h4>3. Confirm</h4><p>This setup expires after ten minutes. Keep the key private. Enter the current code to finish, then save the recovery codes displayed.</p>
 <form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="enable"><label>Current password<input name="current" type="password" autocomplete="current-password" required maxlength="200"></label><label>Authenticator code<input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required maxlength="6"></label><button class="button">Confirm and enable two-step verification</button></form>
 <?php else: ?>
 <p>Your password and a code are required for new sign-ins. <?= $recovery ?> unused recovery codes remain.</p>
@@ -98,4 +102,5 @@ layout_start('Sign-in codes & devices'); ?>
 <?php endif ?></section>
 <section class="admin-section" id="sessions"><h2>Signed-in devices</h2><p><?= $sessions ?> active sign-in sessions, including this one.</p><form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="revoke"><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label><button class="button">Sign out other sessions</button></form></section>
 <section class="admin-section"><h2>Recent security activity</h2><p>Last 30 events, retained for up to 90 days. Network references are keyed digests that rotate monthly; raw addresses, passwords and verification codes are not stored in this log.</p><table><thead><tr><th>Kenya time</th><th>Event</th><th>Network reference</th></tr></thead><tbody><?php foreach($events as $event): ?><tr><td><?= h(date('j M Y H:i',$event['created'])) ?></td><td><?= h(str_replace('_',' ',$event['event'])) ?></td><td><?= h(substr($event['network'],0,12)) ?></td></tr><?php endforeach ?></tbody></table></section>
+<?php if($state['secret']==='' && $enrolment): ?><script src="/assets/qrcode.js?v=79ec86f82856" defer></script><script src="/assets/mfa-qr.js?v=0f26cf5c5343" defer></script><?php endif ?>
 <?php layout_end(); ?>

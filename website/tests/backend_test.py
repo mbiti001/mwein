@@ -630,6 +630,9 @@ class WebsiteTests(unittest.TestCase):
             page=self.req('/manage/security.php')[1]
             encoded=re.search('Private setup key:</strong> <code>([A-Z2-7]+)</code>',page)[1]
             secret=base64.b32decode(encoded)
+            # The QR code is drawn in the browser from this otpauth link; it carries the same key and no third-party URL.
+            self.assertIn('data-otpauth="otpauth://totp/Mwein%20Website:admin%40example.test?secret='+encoded+'&amp;issuer=Mwein%20Website&amp;algorithm=SHA1&amp;digits=6&amp;period=30"',page)
+            self.assertIn('<script src="/assets/mfa-qr.js',page);self.assertNotIn('chart.googleapis',page)
             payload={'csrf':csrf_of(page),'action':'enable','current':self.password,'code':code(secret)}
             self.assertEqual(self.req('/manage/security.php',payload|{'code':'invalid'})[0],422)
             self.assertEqual(self.req('/manage/security.php',payload)[0],303)
