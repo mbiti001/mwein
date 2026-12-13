@@ -54,6 +54,21 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn('<a href="/manage/settings.php" aria-current="page">Settings</a>',security)
         self.assertEqual(security.count('action="/manage/logout.php"'),1)
         self.assertNotIn('aria-label="Website admin"',self.req('/manage/login.php')[1])
+    def test_site_notice_banner(self):
+        import json, datetime
+        self.assertEqual(json.loads(self.req('/api/site-notice.php')[1]),{})
+        self.login();page=self.req('/manage/notice.php')[1];self.assertIn('No notice is showing',page)
+        csrf=re.search('name="csrf" value="([a-f0-9]+)"',page)[1]
+        self.assertEqual(self.req('/manage/notice.php',{'csrf':csrf,'action':'show','text':'x'*161,'until':''})[0],422)
+        self.assertEqual(self.req('/manage/notice.php',{'csrf':csrf,'action':'show','text':'Old','until':'2020-01-01'})[0],422)
+        self.assertEqual(self.req('/manage/notice.php',{'csrf':'bad','action':'show','text':'Nope','until':''})[0],403)
+        self.assertEqual(self.req('/manage/notice.php',{'csrf':csrf,'action':'show','text':' Closed  <b>25 Dec</b> ','until':''})[0],303)
+        self.assertEqual(json.loads(self.req('/api/site-notice.php')[1]),{'text':'Closed <b>25 Dec</b>'})
+        self.assertIn('Closed &lt;b&gt;25 Dec&lt;/b&gt;',self.req('/manage/notice.php')[1])
+        self.store.execute("UPDATE site_notice SET until='2020-01-01'");self.store.commit()
+        self.assertEqual(json.loads(self.req('/api/site-notice.php')[1]),{})
+        self.assertEqual(self.req('/manage/notice.php',{'csrf':csrf,'action':'clear'})[0],303)
+        self.assertEqual(self.store.execute('SELECT text FROM site_notice').fetchone()[0],'')
     def payload(self): return {'request_key':__import__('uuid').uuid4().hex,'name':'Test visitor','contact':'visitor@example.test','category':'General enquiry','message':'Please explain your opening hours.','consent':'yes','website':''}
     def test_unique_sessions_consent_and_privacy(self):
         self.assertEqual(self.req('/api/visit.php',{'path':'/'})[0],204)
