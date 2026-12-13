@@ -26,3 +26,5 @@ h1,h2,h3{word-spacing:.045em}
 
 /* Clinic notice banner, set in /manage/notice.php (2026-12) */
 .site-notice{background:#fff4d6;border-bottom:2px solid #e3b23c;color:#112a4a}.site-notice p{margin:0 auto;padding:10px 20px;max-width:1100px;text-align:center;font-size:15px;font-weight:700;line-height:1.45}.site-notice-preview{border:2px solid #e3b23c;border-radius:10px;margin:12px 0}.notice-clear{margin-bottom:36px}
+
+.sha-badge.sha-logo{padding:10px 16px;line-height:0}.sha-badge.sha-logo img{display:block;height:40px;width:auto}
