@@ -30,3 +30,51 @@ h1,h2,h3{word-spacing:.045em}
 .sha-badge.sha-logo{padding:10px 16px;line-height:0}.sha-badge.sha-logo img{display:block;height:40px;width:auto}
 
 .service-hours{margin-top:32px;margin-bottom:32px}.service-hours h2{margin-bottom:8px}.hours-table-wrap{overflow-x:auto}.hours-table{width:100%;max-width:760px;border-collapse:collapse;font-size:15px;margin:12px 0}.hours-table th,.hours-table td{text-align:left;padding:10px 12px;border-bottom:1px solid #dfe6ea}.hours-table thead th{font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#5a6b75}.hours-table tbody th{font-weight:600}.hours-table td:last-child{white-space:nowrap;font-weight:700}#vaccinations{scroll-margin-top:24px}
+
+/* Services page: finder tiles, grouped cards with availability, urgent call-out. */
+.svc-head .lead{max-width:680px}
+.svc-facts{list-style:none;padding:0;margin:22px 0 0;display:flex;flex-wrap:wrap;gap:10px}
+.svc-facts li{background:var(--lime);border-radius:12px;padding:10px 16px;font-size:14px;color:var(--muted);line-height:1.4}
+.svc-facts strong{display:block;color:var(--ink);font-size:15px}
+.svc-urgent{margin-top:18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;background:#fdf1f2;border:1px solid #f3c9ce;border-left:5px solid var(--red);border-radius:14px;padding:14px 18px;max-width:860px}
+.svc-urgent p{margin:0;color:#5c1a22}
+.svc-urgent .button{background:var(--red);color:#fff;flex:0 0 auto}
+.svc-finder{padding:20px 0 34px}
+.svc-finder h2{font-size:22px;margin-bottom:14px}
+.svc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.svc-tile{display:flex;flex-direction:column;gap:6px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);text-decoration:none;transition:border-color .15s,box-shadow .15s}
+.svc-tile:hover,.svc-tile:focus-visible{border-color:var(--deep);box-shadow:0 4px 14px rgba(19,40,74,.08)}
+.svc-tile strong{font-size:16px;line-height:1.3}
+.svc-num{font-size:12px;font-weight:800;letter-spacing:.6px;color:var(--deep)}
+.svc-group{padding:34px 0 10px;scroll-margin-top:24px;border-top:1px solid var(--line)}
+.svc-group-head{display:flex;gap:16px;align-items:flex-start;margin-bottom:18px}
+.svc-group-head .svc-num{font-size:15px;background:var(--lime);border-radius:10px;padding:8px 10px;line-height:1}
+.svc-group-head h2{margin:0 0 4px}
+.svc-group-head p{margin:0;color:var(--muted);max-width:640px}
+.svc-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.svc-card{display:flex;flex-direction:column;gap:10px;padding:20px 22px;border:1px solid var(--line);border-radius:16px;background:#fff;scroll-margin-top:24px}
+.svc-card h3{font-size:18px;margin:0}
+.svc-card p{margin:0;font-size:14px;line-height:1.7;color:var(--muted)}
+.svc-card .svc-link{margin-top:auto;padding-top:6px;font-weight:700;font-size:14px;color:var(--deep)}
+.svc-card .svc-link-call{color:var(--red)}
+.svc-more summary{cursor:pointer;font-size:14px;font-weight:700;color:var(--deep)}
+.svc-more p{margin-top:6px}
+.svc-when,.svc-tile-when{display:inline-block;align-self:flex-start;font-size:13px;font-weight:700;line-height:1.4;border-radius:8px;padding:4px 10px}
+.svc-card .svc-when{font-size:13px;color:inherit}
+.svc-when span{font-weight:600;opacity:.75;margin-right:4px}
+.svc-when-all{background:#e7f6ec;color:#146b39!important}
+.svc-when-day{background:#e8f0fb;color:#1a4f96!important}
+.svc-when-set{background:#fff4dc;color:#7a5200!important}
+.svc-when-urgent{background:#fdeaec;color:#a51f2f!important}
+.svc-when-ask{background:#eef1f4;color:#4f6283!important}
+.service-hours{border-top:1px solid var(--line);padding-top:34px}
+.svc-help{margin:20px auto 50px;padding:26px 28px;border-radius:18px;background:var(--lime)}
+.svc-help h2{margin:0 0 6px}
+.svc-help p{margin:0 0 14px;color:var(--muted)}
+.svc-help .actions{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.svc-help .button.ghost{border:1px solid var(--deep)}
+@media(max-width:760px){.svc-urgent .button{flex:1 1 100%;justify-content:center}.svc-group-head{gap:12px}.svc-card{padding:18px}}
+.svc-tiles{grid-template-columns:repeat(3,1fr)}
+@media(max-width:1000px){.svc-tiles{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.svc-tiles{grid-template-columns:1fr}}
+.svc-group-head .svc-num{flex:0 0 44px;height:44px;display:flex;align-items:center;justify-content:center;padding:0;font-size:16px;border-radius:12px;margin-top:2px}
