@@ -29,7 +29,7 @@ const home = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
 assert(home.indexOf('assets/deferred.js') < home.indexOf('assets/site.js'));
 assert(home.includes('data-clinic-clock'));
 assert(home.includes('2022-09-27'));
-assert(home.includes('data-care-count="6255"') && home.includes('data-care-count="13557"'));
+assert(home.includes('data-care-count="8763"') && home.includes('data-care-count="16065"'));
 console.log(`Source checks passed: ${checked} local links/assets, bundle hashes, font imports, script order and confirmed facts.`);
 
 // Security headers: Apache and PHP must send the same strict policy.
