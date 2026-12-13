@@ -16,7 +16,7 @@ $path=config()['data_dir'].'/backup-status.json';
 $last=is_file($path)?json_decode(file_get_contents($path),true):null;
 $states=rows(run('SELECT state,COUNT(*) AS total FROM notifications GROUP BY state'));
 layout_start('Backups and alerts'); ?>
-<p><a href="/manage/">← Dashboard</a></p><h1>Backups & alerts</h1>
+<h1>Backups & alerts</h1>
 <?php if($notice): ?><p role="alert"><?= h($notice) ?></p><?php elseif(isset($_GET['saved'])): ?><p class="notice">Operation completed. Check the results below.</p><?php endif ?>
 <section class="contact-card"><h2>Private inbox backup</h2>
 <?php if($last): ?><p>Last snapshot: <?= h($last['created_at']) ?> · Restore check: <?= h($last['restore_check']) ?></p><p>Snapshot: <?= h($last['snapshot']) ?></p><p>Saved messages: <?= (int)$last['counts']['messages'] ?> · Activity entries: <?= (int)$last['counts']['activity'] ?></p><?php else: ?><p>No verified snapshot recorded yet.</p><?php endif ?>

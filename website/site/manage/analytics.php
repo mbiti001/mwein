@@ -19,7 +19,7 @@ $dailyRows=daily_analytics($days);$todayRow=$dailyRows[0];
 $dailyStarted=(int)scalar(run("SELECT value FROM analytics_meta WHERE key='daily_started'"));
 layout_start('Visitor analytics'); ?>
 <link rel="stylesheet" href="/assets/daily-analytics.css?v=20260929">
-<p><a href="/manage/#activity">← Dashboard</a></p><h1>Visitor analytics</h1>
+<h1>Visitor analytics</h1>
 <p class="notice">This browser is excluded from visitor and page-view statistics for one year after its latest admin use, including after sign-out. Sign in once on every browser used for development or staff checks. Clearing cookies or using private browsing removes this exclusion.</p>
 <?php if($periodStarted): ?><p>Current reporting period started <?= h(date('j M Y, H:i:s',$periodStarted)) ?> (Africa/Nairobi). Earlier totals are in the private archive below.</p><?php endif ?>
 <?php if(isset($_GET['archived'])): ?><p role="status" class="notice">Previous totals archived. A new counting period has started. Messages, blog posts and saved enquiries were kept.</p><?php endif ?>

@@ -119,6 +119,7 @@ function require_admin(): void {
         hash_equals(hash('sha256', config()['password_hash']), $_SESSION['credential']) && admin_session_registered();
     if (!$valid) { $_SESSION=['csrf'=>bin2hex(random_bytes(32))]; session_regenerate_id(true); redirect('/manage/login.php'); }
     $_SESSION['last'] = time();
+    $GLOBALS['admin_signed_in'] = true;
     exclude_internal_browser();
 }
 function internal_browser(): bool {
@@ -136,7 +137,18 @@ function exclude_internal_browser(): void {
 function layout_start(string $title): void {
     header('Content-Type: text/html; charset=utf-8');
     header('X-Robots-Tag: noindex, nofollow');
-    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . ' | Mwein</title><link rel="icon" href="/favicon.ico?v=mwein-tab03"><link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png?v=mwein-tab03"><link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=mwein-tab03"><link rel="stylesheet" href="/assets/common.4a434a767c61.css"></head><body class="dashboard"><header class="wrap header"><a href="/index.html" class="brand"><img src="/assets/mwein-wordmark.webp?v=2026-12" width="300" height="131" alt="Mwein Medical Services"></a><a href="/index.html">View website ↗</a></header><main class="wrap admin-main">';
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . ' | Mwein</title><link rel="icon" href="/favicon.ico?v=mwein-tab03"><link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png?v=mwein-tab03"><link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=mwein-tab03"><link rel="stylesheet" href="/assets/common.5820814ea762.css"></head><body class="dashboard"><header class="wrap header"><a href="/index.html" class="brand"><img src="/assets/mwein-wordmark.webp?v=2026-12" width="300" height="131" alt="Mwein Medical Services"></a><a href="/index.html">View website ↗</a></header><main class="wrap admin-main">';
+    if (!empty($GLOBALS['admin_signed_in'])) echo admin_menu();
+}
+function admin_menu(): string {
+    $current = basename(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '');
+    $groups = ['index.php'=>['Dashboard',['','index.php','message.php']],'posts.php'=>['Updates & media',['posts.php','post.php','media.php','preview.php']],'careers.php'=>['Careers',['careers.php']],'feedback.php'=>['Reviews',['feedback.php']],'analytics.php'=>['Analytics',['analytics.php']],'care-totals.php'=>['Care totals',['care-totals.php']],'maintenance.php'=>['Backups',['maintenance.php']],'settings.php'=>['Settings',['settings.php','security.php']]];
+    $links = '';
+    foreach ($groups as $page => [$label, $pages]) {
+        $here = in_array($current === 'manage' ? '' : $current, $pages, true) ? ' aria-current="page"' : '';
+        $links .= '<a href="/manage/' . ($page === 'index.php' ? '' : $page) . '"' . $here . '>' . h($label) . '</a>';
+    }
+    return '<nav class="admin-menu" aria-label="Website admin">' . $links . '<form method="post" action="/manage/logout.php" class="admin-menu-out">' . csrf() . '<button>Sign out</button></form></nav>';
 }
 function layout_end(): void { echo '</main></body></html>'; }
 require_once __DIR__.'/admin-security.php';

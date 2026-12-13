@@ -61,9 +61,9 @@ $codes=$_SESSION['new_recovery_codes']??[];unset($_SESSION['new_recovery_codes']
 $sessions=(int)scalar(run('SELECT count(*) FROM admin_sessions'));
 $recovery=(int)scalar(run('SELECT count(*) FROM admin_recovery'));
 $events=rows(run('SELECT created,event,network FROM admin_security_events ORDER BY id DESC LIMIT 30'));
-layout_start('Sign-in security'); ?>
-<p><a href="/manage/settings.php">← Account settings</a> · <a href="/manage/">Dashboard</a></p>
-<section class="admin-section"><p class="eyebrow">PROTECT WEBSITE ADMINISTRATION</p><h1>Sign-in security</h1>
+layout_start('Sign-in codes & devices'); ?>
+<p><a href="/manage/settings.php">← Settings</a></p>
+<section class="admin-section"><p class="eyebrow">PROTECT WEBSITE ADMINISTRATION</p><h1>Sign-in codes &amp; devices</h1>
 <p>Sessions expire after 30 minutes without activity or eight hours from sign-in. Changing your password ends existing sign-ins. Two-step verification stays enabled after a password reset.</p>
 <?php if($error): ?><p class="error" role="alert"><?= h($error) ?></p><?php endif ?>
 <?php if($notice): ?><p class="notice" role="status"><?= h($notice) ?></p><?php endif ?>
@@ -96,6 +96,6 @@ layout_start('Sign-in security'); ?>
 <details><summary>Replace recovery codes</summary><p>This invalidates the previous recovery codes. Save the replacement codes immediately.</p><form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="rotate"><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label><label>Authenticator or recovery code<input name="code" autocomplete="one-time-code" required maxlength="32"></label><button class="button">Replace recovery codes</button></form></details>
 <details><summary>Disable two-step verification</summary><p>Your password and a current authenticator or unused recovery code are required. Disabling it signs out other sessions and makes new sign-ins password-only.</p><form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="disable"><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label><label>Authenticator or recovery code<input name="code" autocomplete="one-time-code" required maxlength="32"></label><button class="button secondary">Disable two-step verification</button></form></details>
 <?php endif ?></section>
-<section class="admin-section"><h2>Website sessions</h2><p><?= $sessions ?> active sign-in sessions, including this one.</p><form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="revoke"><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label><button class="button">Sign out other sessions</button></form></section>
+<section class="admin-section" id="sessions"><h2>Signed-in devices</h2><p><?= $sessions ?> active sign-in sessions, including this one.</p><form method="post" class="enquiry-form"><?= csrf() ?><input type="hidden" name="action" value="revoke"><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label><button class="button">Sign out other sessions</button></form></section>
 <section class="admin-section"><h2>Recent security activity</h2><p>Last 30 events, retained for up to 90 days. Network references are keyed digests that rotate monthly; raw addresses, passwords and verification codes are not stored in this log.</p><table><thead><tr><th>Kenya time</th><th>Event</th><th>Network reference</th></tr></thead><tbody><?php foreach($events as $event): ?><tr><td><?= h(date('j M Y H:i',$event['created'])) ?></td><td><?= h(str_replace('_',' ',$event['event'])) ?></td><td><?= h(substr($event['network'],0,12)) ?></td></tr><?php endforeach ?></tbody></table></section>
 <?php layout_end(); ?>
