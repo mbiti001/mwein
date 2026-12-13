@@ -705,4 +705,39 @@ class WebsiteTests(unittest.TestCase):
         first=self.req('/api/message.php',nojs);second=self.req('/api/message.php',nojs)
         self.assertEqual(first[0],303);self.assertEqual(second[2]['Location'],first[2]['Location'])
 
+    def test_resolved_enquiries_deleted_after_twelve_months(self):
+        from datetime import datetime, timedelta, timezone
+        eat=timezone(timedelta(hours=3))
+        ago=lambda days: (datetime.now(eat)-timedelta(days=days)).isoformat(timespec='seconds')
+        def add(ref,status,created,activity=None):
+            cur=self.store.execute('INSERT INTO messages(reference,created_at,name,contact,category,message,status) VALUES(?,?,?,?,?,?,?)',(ref,created,'Synthetic','synthetic@example.test','General enquiry','Synthetic retention test message.',status))
+            mid=cur.lastrowid
+            if activity: self.store.execute('INSERT INTO activity(message_id,created_at,kind,body) VALUES(?,?,?,?)',(mid,activity,'status','Status changed to '+status))
+            self.store.execute('CREATE TABLE IF NOT EXISTS notifications (message_id INTEGER PRIMARY KEY, state TEXT NOT NULL, updated_at TEXT NOT NULL)')
+            self.store.execute('INSERT INTO notifications(message_id,state,updated_at) VALUES(?,?,?)',(mid,'sent',created))
+            return mid
+        expired_closed=add('RET-CLOSED-OLD','closed',ago(500),ago(400))
+        recent_closed=add('RET-CLOSED-RECENT','closed',ago(500),ago(30))
+        old_open=add('RET-NEW-OLD','new',ago(800))
+        old_progress=add('RET-PROGRESS-OLD','in progress',ago(800),ago(700))
+        expired_spam=add('RET-SPAM-OLD','spam',ago(400))
+        self.store.execute('CREATE TABLE IF NOT EXISTS retention_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+        self.store.execute("DELETE FROM retention_meta"); self.store.commit()
+        dashboard=self.login()
+        self.assertIn('deleted automatically 12 months',dashboard)
+        left={r[0] for r in self.store.execute("SELECT reference FROM messages WHERE reference LIKE 'RET-%'")}
+        self.assertEqual(left,{'RET-CLOSED-RECENT','RET-NEW-OLD','RET-PROGRESS-OLD'})
+        for mid in (expired_closed,expired_spam):
+            self.assertEqual(self.store.execute('SELECT COUNT(*) FROM activity WHERE message_id=?',(mid,)).fetchone()[0],0)
+            self.assertEqual(self.store.execute('SELECT COUNT(*) FROM notifications WHERE message_id=?',(mid,)).fetchone()[0],0)
+        self.assertEqual(self.store.execute("SELECT value FROM retention_meta WHERE key='enquiries_last_deleted'").fetchone()[0],'2')
+        # Runs once a day: a newly expired enquiry waits for the next day's run.
+        later=add('RET-CLOSED-LATER','closed',ago(600),ago(366)); self.store.commit()
+        self.req('/manage/')
+        self.assertEqual(self.store.execute("SELECT COUNT(*) FROM messages WHERE reference='RET-CLOSED-LATER'").fetchone()[0],1)
+        self.store.execute("DELETE FROM retention_meta"); self.store.commit()
+        self.req('/manage/')
+        self.assertEqual(self.store.execute("SELECT COUNT(*) FROM messages WHERE reference='RET-CLOSED-LATER'").fetchone()[0],0)
+        self.store.execute("DELETE FROM messages WHERE reference LIKE 'RET-%'"); self.store.commit()
+
 if __name__=='__main__': unittest.main(verbosity=2)
