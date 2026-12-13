@@ -28,3 +28,5 @@ h1,h2,h3{word-spacing:.045em}
 .site-notice{background:#fff4d6;border-bottom:2px solid #e3b23c;color:#112a4a}.site-notice p{margin:0 auto;padding:10px 20px;max-width:1100px;text-align:center;font-size:15px;font-weight:700;line-height:1.45}.site-notice-preview{border:2px solid #e3b23c;border-radius:10px;margin:12px 0}.notice-clear{margin-bottom:36px}
 
 .sha-badge.sha-logo{padding:10px 16px;line-height:0}.sha-badge.sha-logo img{display:block;height:40px;width:auto}
+
+.service-hours{margin-top:32px;margin-bottom:32px}.service-hours h2{margin-bottom:8px}.hours-table-wrap{overflow-x:auto}.hours-table{width:100%;max-width:760px;border-collapse:collapse;font-size:15px;margin:12px 0}.hours-table th,.hours-table td{text-align:left;padding:10px 12px;border-bottom:1px solid #dfe6ea}.hours-table thead th{font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#5a6b75}.hours-table tbody th{font-weight:600}.hours-table td:last-child{white-space:nowrap;font-weight:700}#vaccinations{scroll-margin-top:24px}
