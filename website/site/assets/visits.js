@@ -59,16 +59,16 @@
   panel.setAttribute('aria-labelledby', 'cookie-title');
   const heading = document.createElement('h2'); heading.id = 'cookie-title'; heading.textContent = 'Your cookie choices';
   const description = document.createElement('p');
-  description.textContent = 'We use necessary storage to keep this site working. Optional analytics stays off unless you accept.';
+  description.textContent = 'We only use what keeps this site working. Visitor analytics stays off unless you accept.';
   const status = document.createElement('p'); status.className = 'cookie-status'; status.setAttribute('role', 'status');
   const actions = document.createElement('div'); actions.className = 'cookie-actions';
   const settings = document.createElement('button'); settings.type = 'button'; settings.className = 'cookie-settings';
   settings.textContent = 'Cookie settings'; settings.setAttribute('aria-controls', panel.id);
   const update = () => {
-    status.textContent = privacy ? 'Your browser privacy preference keeps optional analytics off.' : choice === 'yes' ? 'Current choice: all cookies accepted.' : choice === 'no' ? 'Current choice: optional cookies rejected.' : choice === 'necessary' ? 'Current choice: necessary cookies only.' : 'Optional analytics is off until you accept.';
+    status.textContent = privacy ? 'Your browser privacy preference keeps optional analytics off.' : choice === 'yes' ? 'Current choice: all cookies accepted.' : choice === 'no' || choice === 'necessary' ? 'Current choice: necessary cookies only.' : '';
     settings.setAttribute('aria-expanded', String(!panel.hidden));
   };
-  for (const [label, value] of [['Accept all', 'yes'], ['Reject optional', 'no'], ['Necessary only', 'necessary']]) {
+  for (const [label, value] of [['Accept all', 'yes'], ['Necessary only', 'necessary']]) {
     const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
     button.disabled = privacy && value === 'yes';
     button.addEventListener('click', () => {
