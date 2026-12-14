@@ -382,6 +382,19 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-7px;height:14px;
 
 .pay-chips .sha{background:#00539b;color:#fff;display:inline-flex;align-items:center;gap:6px}.pay-chips .sha img{display:block;height:18px;width:auto}
 
+/* Lipa na M-Pesa till card, drawn in CSS (no third-party artwork). */
+.till-card{margin:22px 0 10px;padding:18px 18px 16px;border-radius:18px;background:linear-gradient(160deg,#3db54a,#1f8a3a);color:#fff;text-align:center;box-shadow:0 8px 22px #1f8a3a40;max-width:420px}
+.till-card p{margin:0}
+.till-brand{font-size:26px;font-weight:900;letter-spacing:.02em;line-height:1.1}
+.till-brand span{font-size:.72em;font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin-right:4px}
+.till-kind{display:inline-block;margin:10px 0 12px !important;padding:5px 14px;border-radius:999px;background:#fff;color:#16702f;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.till-digits{display:flex;justify-content:center;gap:6px}
+.till-digits span{display:grid;place-items:center;flex:1 1 0;min-width:0;max-width:42px;aspect-ratio:42/54;border-radius:9px;background:#fff;color:#0f3d1c;font-size:32px;font-weight:900;font-variant-numeric:tabular-nums;box-shadow:inset 0 -3px 0 #d5ecd9}
+.till-name{margin-top:12px !important;font-size:14px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.till-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.till-steps{font-size:13px;color:var(--muted)}
+@media(max-width:420px){.till-card{padding:16px 12px 14px}.till-digits{gap:4px}.till-digits span{font-size:clamp(20px,7vw,28px)}.till-brand{font-size:23px}}
+
 /* Interactive helpers: open status, care finder, WhatsApp visit request and FAQ search. */
 .open-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:14px 0 4px;padding:12px 14px;border-radius:16px;background:#e7f6ec;color:#0f4f2a;font-size:14px;line-height:1.45}
 .care-board .open-status{background:#ffffff14;color:#fff}
