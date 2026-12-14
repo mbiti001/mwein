@@ -15,7 +15,7 @@ set_exception_handler(function (Throwable $e): void {
     error_log('Mwein website: ' . get_class($e));
     http_response_code(503);
     header('Content-Type: text/html; charset=utf-8');
-    echo '<h1>Temporarily unavailable</h1><p>Please try again later or email info@mweinmedical.co.ke. You can also send us a WhatsApp message. Your message has not been confirmed as received.</p>';
+    echo '<h1>Temporarily unavailable</h1><p>Please try again later or email info@mweinmedical.co.ke. You can also send a WhatsApp message to @mbi_ti. Your message has not been confirmed as received.</p>';
 });
 function config(): array {
     static $config;
