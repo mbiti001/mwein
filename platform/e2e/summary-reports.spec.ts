@@ -19,7 +19,9 @@ async function openForms(page: Page, phone = false) {
   await page.getByRole("button", { name: "Reports", exact: true }).click();
   const panel = page.getByRole("region", { name: "Monthly MOH forms" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("navigation", { name: "Form" }).getByRole("button", { name: "MOH 717" })).toHaveAttribute("aria-pressed", "true");
+  const tab = panel.getByRole("navigation", { name: "Form" }).getByRole("button", { name: "MOH 717" });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-pressed", "true");
   return panel;
 }
 
@@ -84,4 +86,27 @@ test("the monthly forms panel fits a phone", async ({ browser }) => {
   const panel = await openForms(page, true);
   await expect(panel.getByLabel("Month")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await panel.getByRole("navigation", { name: "Form" }).getByRole("button", { name: "MOH 711" }).click();
+  await expect(panel.getByRole("navigation", { name: "Form" }).getByRole("button", { name: "MOH 711" })).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("the MOH 711 counts ANC, PNC and growth from the EMR and leaves family planning to type in", async ({ browser }) => {
+  const admin = await login(browser, "facility.admin@example.test");
+  const panel = await openForms(admin);
+  await panel.getByRole("navigation", { name: "Form" }).getByRole("button", { name: "MOH 711" }).click();
+  await expect(panel.getByRole("navigation", { name: "Form" }).getByRole("button", { name: "MOH 711" })).toHaveAttribute("aria-pressed", "true");
+  const start = panel.getByRole("button", { name: /^Start the MOH 711 for / });
+  await expect(start.or(status(admin)).first()).toBeVisible();
+  if (await start.isVisible()) {
+    await start.click();
+    await expect(panel.getByRole("status").filter({ hasText: "Report started." })).toBeVisible();
+  }
+  await expect(status(admin)).toBeVisible();
+  await expect(panel.getByText("Wording to compare with your printed form")).toBeVisible();
+  await admin.evaluate(() => document.querySelectorAll<HTMLDetailsElement>(".summarySection").forEach(section => { section.open = true; }));
+  await expect(panel.locator("td.fromEmr").filter({ has: admin.getByLabel("1 No. of ANC Clients – New, Total") })).toHaveCount(1);
+  await expect(panel.locator("td.fromEmr").filter({ has: admin.getByLabel("2 Pills – Progestin only pills, NEW") })).toHaveCount(0);
+  await expect(panel.getByLabel("2 Pills – Progestin only pills, NEW")).toBeVisible();
+  await expect(panel.getByLabel("1 No. of 1st ever users of contraceptive, RE-VISITS: not used")).toBeVisible();
 });

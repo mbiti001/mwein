@@ -75,4 +75,39 @@ export async function verifySummaryReports({ pg, requestWithCookie, authenticate
   for (const action of ["SUMMARY_REPORT_DRAFTED", "SUMMARY_REPORT_SAVE", "SUMMARY_REPORT_REQUEST_REVIEW", "SUMMARY_REPORT_APPROVE", "SUMMARY_REPORT_CORRECT"])
     assert(audit.includes(action), `Audit event ${action} is missing`);
   steps.push("correct the approved MOH 717 as revision 2, keeping revision 1 unchanged, with every step audited");
+
+  await verifyMoh711({ pg, requestWithCookie, admin, reception, facility, origin, assert, steps, month, json, cell, range });
+}
+
+// MOH 711: ANC, PNC and growth boxes come from what each service already recorded (no second entry).
+async function verifyMoh711({ pg, requestWithCookie, admin, reception, facility, origin, assert, steps, month, json, cell, range }) {
+  assert((await requestWithCookie("/api/summary-reports", reception.cookie, json("POST", { form: "MOH711", month }))).response.status === 403, "Reception started a MOH 711");
+  const started = await requestWithCookie("/api/summary-reports", admin.cookie, json("POST", { form: "MOH711", month }));
+  assert(started.response.status === 201, `MOH 711 could not be started: ${started.response.status} ${JSON.stringify(started.body)}`);
+  const report = started.body.report;
+  const counted = report.payload.cells;
+  assert(report.payload.header.county === "Synthetic County", "The MOH 711 did not carry over the facility heading from the MOH 717");
+
+  const visitRange = range.replaceAll('"arrivedAt"', 'v."arrivedAt"');
+  const ancRecords = Number((await pg.query(`SELECT count(*) FROM "ServicePointRecord" r JOIN "Encounter" e ON e.id = r."encounterId" JOIN "Visit" v ON v.id = e."visitId"
+    JOIN "AncContact" c ON c."visitId" = v.id WHERE r."servicePoint" = 'ANC' AND v."facilityId" = $1 AND v.status <> 'CANCELLED' AND ${visitRange}`, [facility.id])).rows[0].count);
+  const ancCounted = (counted[cell("A1n", "total")] ?? 0) + (counted[cell("A1r", "total")] ?? 0);
+  assert(ancRecords > 0 && ancCounted === ancRecords, `MOH 711 ANC clients were not counted from the ANC forms: ${ancCounted} vs ${ancRecords}`);
+
+  const pncReviews = Number((await pg.query(`SELECT count(*) FROM "ServicePointRecord" r JOIN "Encounter" e ON e.id = r."encounterId" JOIN "Visit" v ON v.id = e."visitId"
+    JOIN "PncContact" c ON c."visitId" = v.id WHERE r."servicePoint" = 'MCH_PNC' AND r.data->>'reviewType' = ANY($2) AND v."facilityId" = $1 AND v.status <> 'CANCELLED' AND ${visitRange}`,
+    [facility.id, ["Mother postnatal review", "Newborn review", "Mother and newborn review"]])).rows[0].count);
+  const pncCounted = (counted[cell("H1n", "total")] ?? 0) + (counted[cell("H1r", "total")] ?? 0);
+  assert(pncCounted === pncReviews, `MOH 711 PNC clients were not counted from the linked postnatal reviews: ${pncCounted} vs ${pncReviews}`);
+
+  const weighedChildren = Number((await pg.query(`SELECT count(DISTINCT g."patientId") FROM "GrowthMeasurement" g JOIN "Visit" v ON v.id = g."visitId"
+    WHERE g."facilityId" = $1 AND g."weightKg" IS NOT NULL AND v.status <> 'CANCELLED' AND ${visitRange}`, [facility.id])).rows[0].count);
+  const weighed = Object.entries(counted).filter(([id]) => /^F\d+weighed\|[fm]$/.test(id)).reduce((sum, [, value]) => sum + (value ?? 0), 0);
+  assert(weighed <= weighedChildren, `More children were counted as weighed than were weighed: ${weighed} vs ${weighedChildren}`);
+  assert(!Object.keys(counted).some(id => id.startsWith("D")), "Family planning boxes were filled from the EMR before FP methods are recorded");
+  steps.push(`start the month's MOH 711 with ANC (${ancCounted}), PNC (${pncCounted}) and growth (${weighed} weighed) boxes counted from the forms each service already filled; FP left to type in; reception refused`);
+
+  const response = await fetch(`${origin}/api/summary-reports/${report.id}/export`, { headers: { cookie: admin.cookie } });
+  assert(response.status === 200 && /MOH711-MMS-\d{4}-\d{2}-rev1-NOT-APPROVED\.xlsx/.test(response.headers.get("content-disposition") || ""), `The draft MOH 711 did not download as not approved: ${response.status} ${response.headers.get("content-disposition")}`);
+  steps.push("download the draft MOH 711 as Excel marked NOT APPROVED");
 }

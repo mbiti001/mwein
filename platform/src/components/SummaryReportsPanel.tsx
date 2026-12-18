@@ -169,6 +169,10 @@ function ReportEditor({ form, report, history, canPrepare, canReview, canDownloa
     </div>
     {report.formVersion !== form.version && <div className="alert" role="alert">This report was made on an older version of the form. It can be downloaded but not changed.</div>}
     <p className="formInstructions">{form.instructions}</p>
+    {form.checkWording?.length ? <details className="howCounted"><summary>Wording to compare with your printed form</summary>
+      <p className="muted">{form.source}</p>
+      <ul>{form.checkWording.map(item => <li key={item}>{item}</li>)}</ul>
+    </details> : null}
 
     <fieldset className="summaryHeader" disabled={!editable}>
       <legend>Form heading</legend>

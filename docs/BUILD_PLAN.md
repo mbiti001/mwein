@@ -665,3 +665,37 @@ This increment builds the shared engine and MOH 717. MOH 711 follows as I-16 on 
   - PDF;
   - KHIS submission;
   - inpatient, theatre, mortuary and dental data (typed in).
+
+## 24. MOH 711 Integrated Programme Summary Report on the same engine (I-16)
+
+**Why:** the owner said MOH 711 "sums up more than ANC" and sent a photo of the facility's completed November 2026 copy. The owner chose: counted boxes filled from the EMR and the rest typed in; FP typed in until FP method recording exists; growth classes typed in; Excel like the form. The photo, its figures and names are not stored in the repository.
+
+- **Definition (`src/lib/forms/moh711.ts`, version `MOH711-facility-copy-2026-11`):** sections A–M as printed on the facility's copy:
+  - A ANC/PMTCT;
+  - B maternity (deliveries, complications alive/dead, newborns);
+  - C SGBV by age band;
+  - D family planning (pills, injectables, condoms, natural FP, implants and IUCDs, removals; shaded boxes as printed);
+  - E post-abortal care;
+  - F CHANIS (by sex) and disability;
+  - G cervical cancer screening;
+  - H PNC;
+  - I–M rehabilitation, social work, physiotherapy, other and TB screening.
+- **Transcribed from a photo, not an official template.** A "Wording to compare with your printed form" list is shown on screen. It names what could not be read clearly: C SGBV band split, C9 wording, F18–19 columns, J row numbers, rows after M2. The facility checks these before relying on the form.
+- **Counted from what each service already recorded (no second entry):**
+
+  | Rows | Counted from |
+  |---|---|
+  | A1/A2 new and re-visit | ANC forms on visits linked to a pregnancy episode. New = first contact of that pregnancy here. |
+  | A3–A5, A6, A11–A13, A20 | ANC form fields: IPTp-SP dose, haemoglobin < 11, LLIN, syphilis test, IFAS. |
+  | A7, A15–A17 | First contact only: gestation ≤ 12 weeks; age 10–14 / 15–19 / 20–24 from the registration date of birth on the visit day. |
+  | A8, A9 | 4th and 8th contacts of the pregnancy. |
+  | B1, B2, B4, B6 | Delivery records at this facility (mode, live births). |
+  | H1/H2 new and revisit | Postnatal reviews linked to a delivery. New = this person's first review after that delivery. |
+  | H5/H6 timing | Days from the delivery date to the review: ≤ 2 days, 3–42 days, > 42 days; mother or baby from the linked delivery (the family link). |
+  | F weighed / measured | One per child per month, in age bands from the date of birth (0–<6, 6–23, 24–59 months), by sex at birth. |
+  | F MUAC | Latest MUAC per child aged 6–59 months: red < 11.5 cm, yellow < 12.5 cm, else green (WHO cut-offs; to be confirmed against MOH guidance). |
+  | F new CWC | Children under 5 whose first ever CWC visit here was in the month. |
+
+  Everything else is typed in. The rules are proposals shown beside each box, and a changed count needs a reason.
+- **Heading entered once:** county, sub-county and KMHFL code now carry over from the facility's latest report of any form (MOH 717 or MOH 711).
+- **No schema change.** It uses the `SummaryReport` table, routes, approval flow and Excel export from §23.

@@ -51,7 +51,6 @@ describe("starting a monthly form", () => {
     expect((await POST(send({ form: "MOH717", month: "2026-12" }))).status).toBe(403);
     expect(mocks.permission).toHaveBeenLastCalledWith("reports.prepare");
     expect((await POST(send({ form: "MOH705", month: "2026-12" }))).status).toBe(422);
-    expect((await POST(send({ form: "MOH711", month: "2026-12" }))).status).toBe(404);
     expect((await POST(send({ form: "MOH717", month: "2099-01" }))).status).toBe(422);
   });
 
@@ -63,6 +62,7 @@ describe("starting a monthly form", () => {
     expect(data).toMatchObject({ facilityId: "facility-a", formCode: "MOH717", formVersion: MOH717.version, month: "2026-11", preparedById: "preparer", contributorIds: ["preparer"] });
     expect(data.payload.header).toEqual(header);
     expect(data.payload.cells[cellId("A.4.2", "new")]).toBe(7);
+    expect(mocks.findFirst.mock.calls[1][0].where).toEqual({ facilityId: "facility-a" });
     expect(data.payload.cells[cellId("A.7", "number")]).toBeUndefined();
     expect(data.payloadHash).toBe(summaryPayloadHash("MOH717", MOH717.version, "2026-11", data.payload));
     expect(mocks.count).toHaveBeenCalledWith(expect.anything(), MOH717, "facility-a", "Africa/Nairobi", "2026-11");

@@ -1,6 +1,9 @@
 import ExcelJS from "exceljs";
 import type { Prisma, PrismaClient, SexAtBirth } from "@prisma/client";
 import { startOfDayInTimeZone } from "@/lib/care-service-points";
+import { countAnc, countCwcNew, countDeliveries, countGrowth, countPnc } from "@/lib/moh711-counts";
+import { daysBetween, POSTNATAL_REVIEW_TYPES } from "@/lib/pnc";
+import { dateInTimeZone } from "@/lib/pregnancy-dating";
 import { patientAgeYears } from "@/lib/domain";
 import { MOH717_VISIT_GROUPS, type Moh717VisitGroup } from "@/lib/forms/moh717";
 import { cellId, computeValues, flattenForm, monthDays, monthLabel, type EmrSnapshot, type SummaryFormDef, type SummaryPayload } from "@/lib/summary-forms";
@@ -122,8 +125,90 @@ async function countMoh717(client: Client, facilityId: string, timeZone: string,
   };
 }
 
+const isoDay = (value: Date | null | undefined) => (value ? value.toISOString().slice(0, 10) : null);
+const sexKey = (sex: SexAtBirth) => (sex === "FEMALE" ? "f" : sex === "MALE" ? "m" : null);
+/** Position of a visit among contacts, by arrival time then id (1 = first). */
+const position = (contacts: { visitId: string; visit: { arrivedAt: Date } }[], visit: { id: string; arrivedAt: Date }) =>
+  contacts.filter(item => item.visit.arrivedAt.getTime() < visit.arrivedAt.getTime() || (item.visit.arrivedAt.getTime() === visit.arrivedAt.getTime() && item.visitId <= visit.id)).length;
+
+async function countMoh711(client: Client, facilityId: string, timeZone: string, month: string): Promise<EmrSnapshot> {
+  const range = monthRange(month, timeZone);
+  const monthVisit = { facilityId, status: { not: "CANCELLED" as const }, arrivedAt: { gte: range.from, lt: range.to } };
+  const [anc, deliveries, pnc, growth, cwcFirst] = await Promise.all([
+    client.servicePointRecord.findMany({
+      where: { servicePoint: "ANC", encounter: { visit: monthVisit } },
+      select: {
+        data: true,
+        encounter: { select: { visit: { select: {
+          id: true, arrivedAt: true, patient: { select: { dateOfBirth: true, estimatedAgeYears: true, sexAtBirth: true } },
+          ancContact: { select: { episode: { select: { contacts: { where: { visit: { status: { not: "CANCELLED" } } }, select: { visitId: true, visit: { select: { arrivedAt: true } } } } } } } },
+        } } } },
+      },
+    }),
+    client.pregnancyEpisode.findMany({
+      where: { facilityId, outcome: "DELIVERED", outcomeDate: { gte: range.firstDate, lt: range.nextDate } },
+      select: { deliveryMode: true, deliveryPlace: true, liveBirths: true },
+    }),
+    client.servicePointRecord.findMany({
+      where: {
+        servicePoint: "MCH_PNC", OR: POSTNATAL_REVIEW_TYPES.map(type => ({ data: { path: ["reviewType"], equals: type } })),
+        encounter: { visit: { ...monthVisit, pncContact: { isNot: null } } },
+      },
+      select: { encounter: { select: { visit: { select: {
+        id: true, arrivedAt: true, patientId: true,
+        pncContact: { select: { episode: { select: {
+          patientId: true, outcomeDate: true,
+          pncContacts: { where: { visit: { status: { not: "CANCELLED" } } }, select: { patientId: true, visitId: true, visit: { select: { arrivedAt: true } } } },
+        } } } },
+      } } } } },
+    }),
+    client.growthMeasurement.findMany({
+      where: { facilityId, measuredOn: { gte: range.firstDate, lt: range.nextDate }, visit: { status: { not: "CANCELLED" } } },
+      select: { patientId: true, measuredOn: true, weightKg: true, lengthCm: true, muacCm: true, patient: { select: { dateOfBirth: true, sexAtBirth: true } } },
+    }),
+    client.visit.groupBy({ by: ["patientId"], where: { facilityId, clinicCode: "CWC", status: { not: "CANCELLED" }, arrivedAt: { lt: range.to } }, _min: { arrivedAt: true } }),
+  ]);
+  const newChildren = cwcFirst.filter(item => item._min.arrivedAt && item._min.arrivedAt >= range.from);
+  const children = newChildren.length
+    ? await client.patient.findMany({ where: { id: { in: newChildren.map(item => item.patientId) } }, select: { id: true, dateOfBirth: true, estimatedAgeYears: true, sexAtBirth: true } })
+    : [];
+  const firstDay = new Map(newChildren.map(item => [item.patientId, dateInTimeZone(item._min.arrivedAt!, timeZone)]));
+
+  return {
+    countedAt: new Date().toISOString(),
+    cells: {
+      ...countAnc(anc.map(record => {
+        const visit = record.encounter.visit;
+        const contacts = visit.ancContact?.episode.contacts;
+        return { contactNumber: contacts ? position(contacts, visit) : null, ageYears: patientAgeYears(visit.patient, visit.arrivedAt), data: record.data as Record<string, unknown> };
+      })),
+      ...countDeliveries(deliveries),
+      ...countPnc(pnc.flatMap(record => {
+        const visit = record.encounter.visit;
+        const episode = visit.pncContact?.episode;
+        if (!episode) return [];
+        const delivered = isoDay(episode.outcomeDate);
+        return [{
+          isBaby: episode.patientId !== visit.patientId,
+          position: position(episode.pncContacts.filter(item => item.patientId === visit.patientId), visit),
+          days: delivered ? daysBetween(delivered, dateInTimeZone(visit.arrivedAt, timeZone)) : null,
+        }];
+      })),
+      ...countGrowth(growth.map(item => ({
+        patientId: item.patientId, measuredOn: isoDay(item.measuredOn)!, dateOfBirth: isoDay(item.patient.dateOfBirth), sex: sexKey(item.patient.sexAtBirth),
+        weightKg: item.weightKg === null ? null : Number(item.weightKg), lengthCm: item.lengthCm === null ? null : Number(item.lengthCm), muacCm: item.muacCm === null ? null : Number(item.muacCm),
+      }))),
+      ...countCwcNew(children.map(child => ({
+        dateOfBirth: isoDay(child.dateOfBirth), ageYears: child.estimatedAgeYears, sex: sexKey(child.sexAtBirth), firstVisitDay: firstDay.get(child.id)!,
+      })), range.first, range.next),
+    },
+    hints: {},
+  };
+}
+
 export async function countEmr(client: Client, form: SummaryFormDef, facilityId: string, timeZone: string, month: string): Promise<EmrSnapshot> {
   if (form.code === "MOH717") return countMoh717(client, facilityId, timeZone, month);
+  if (form.code === "MOH711") return countMoh711(client, facilityId, timeZone, month);
   throw Object.assign(new Error("This form is not available yet"), { status: 404 });
 }
 
