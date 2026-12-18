@@ -25,7 +25,7 @@ export async function verifyPncLinkage({ pg, requestWithCookie, authenticate, fa
   // A pregnancy followed in ANC and delivered three days ago.
   const motherId = await newPatient("Mother", "FEMALE");
   const ancVisit = await checkIn(motherId, "ANC", { ancEvidence: { result: "POSITIVE", method: "FACILITY_LAB", testedAt: isoDay(0), evidenceReference: "UPT-E2E-PNC", consentConfirmed: true } });
-  const anc = await save(ancVisit, "ANC", "KE-ANC-2026.4", { gravida: "1", para: "0", abortions: "0", livingChildren: "0", lmp: isoDay(-270), edd: "1900-01-01", gestationWeeks: "1", dangerSigns: "Reviewed — none reported", birthPreparedness: "Synthetic birth plan", carePlan: "Synthetic care plan" });
+  const anc = await save(ancVisit, "ANC", "KE-ANC-2026.5", { gravida: "1", para: "0", abortions: "0", livingChildren: "0", lmp: isoDay(-270), edd: "1900-01-01", gestationWeeks: "1", dangerSigns: "Reviewed — none reported", birthPreparedness: "Synthetic birth plan", carePlan: "Synthetic care plan" });
   assert(anc.response.status === 200, `ANC registration failed: ${anc.response.status} ${JSON.stringify(anc.body)}`);
   await pg.query(`UPDATE "Visit" SET status = 'COMPLETED', "completedAt" = now() - interval '5 days', "arrivedAt" = now() - interval '5 days' WHERE id = $1`, [ancVisit]);
   const episodeId = anc.body.ancEpisode.id;

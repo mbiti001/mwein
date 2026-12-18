@@ -4,6 +4,49 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-18 — Claude — MOH 405 ANC register and postnatal register exports (Excel, draft layouts)
+
+**Branch:** `claude/moh-405-pnc-export`, from main after PR 92. BUILD_PLAN §22; DHA I-14.
+
+**Why:** the owner asked to "continue with the MOH 405 and PNC exports". The official column lists could not be verified: the web search found no column list, and kenyahmis.org is not reachable from this environment. The owner chose:
+- a draft layout that the facility verifies against its printed registers;
+- adding the missing ANC fields;
+- Excel output.
+
+**What changed:**
+- **ANC form `KE-ANC-2026.5`:** structured, optional HIV test, syphilis test, haemoglobin, IPTp-SP, Td/TT, IFAS and LLIN. A new `strictOptions` flag makes the server refuse dropdown values outside the listed options (`care-assessment-validation.ts`); it applies only to these fields.
+- **Migration `20261219090000_register_layouts`** (additive; ROLLBACK.md): table `RegisterLayout` with database guards (inserted as draft, one verified layout per register, frozen once verified, forward-only status).
+- **`src/lib/register-exports.ts` / `register-exports-db.ts`:** recorded source fields, standard draft layouts, row builders (facility days, visit numbers, latest vitals) and the ExcelJS workbook. Draft files are named `…-DRAFT-LAYOUT.xlsx` and say "DRAFT LAYOUT – NOT FOR SUBMISSION".
+- **Routes:** `/api/register-layouts` (+ `[id]`, `[id]/verify`, `[id]/copy`) and `/api/reports/registers/[kind]`. Pins added in `certification/audit-route-review.json`.
+- **Reports → Register exports** (`RegisterExportsPanel.tsx`).
+- **Permissions:**
+
+  | Action | Who can |
+  |---|---|
+  | Download | Needs `reports.clinical` and `clinical.summary.read`: in the seeded roles, the medical director. The facility administrator is refused. |
+  | Prepare a layout | `reports.prepare` |
+  | Verify a layout | `reports.review` |
+
+**Checks run:**
+- `npx tsc --noEmit`: clean.
+- `npx vitest run`: 173 files, 1732 passed.
+- `node scripts/verify-migrations.mjs`: passed, including the register-layout block.
+- Native E2E (held, production build): all 279 steps passed, including 4 new register steps (`scripts/e2e-register-exports.mjs`).
+- Playwright `register-exports.spec.ts` (desktop and 390 px) with the ANC/PNC register and reception-vitals specs: 16 passed. Full Playwright suite against the held production build: 239 passed.
+- `node scripts/audit-coverage.mjs`: 3 unclassified, the same 3 routes as on main.
+
+**Found and fixed while testing:** the PNC linkage fixture cancels its visits at the end, so the export E2E creates its own mother, recorded delivery and linked baby.
+
+**Gaps:**
+- KHIS / MOH 711 aggregates (D5).
+- PDF export.
+- Register columns the system does not record (MUAC, blood group/Rhesus, urinalysis, partner testing, referral details).
+- MOH 510 / 710 registers.
+
+**Next:** the facility's records officer and medical director compare both draft layouts with the printed registers in use, edit headings and order, and verify them.
+
+---
+
 ## 2026-12-18 — Claude — Child Welfare and Immunization clinic: doses, growth and register
 
 **Branch:** `claude/cwc-immunization`, stacked on `claude/care-schedules` (PR 90). BUILD_PLAN §21; DHA I-13.

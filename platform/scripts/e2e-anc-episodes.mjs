@@ -25,7 +25,7 @@ export async function verifyAncEpisodes({ pg, requestWithCookie, authenticate, f
   };
   const assessment = (visitId, { lmpDaysAgo, gravida = "2", para = "1", riskLevel = "ROUTINE", followUpAt, expectedRevision = null }) =>
     requestWithCookie("/api/service-points", clinician.cookie, { method: "POST", body: JSON.stringify({
-      action: "SAVE_ASSESSMENT", expectedRevision, visitId, servicePoint: "ANC", templateVersion: "KE-ANC-2026.4", riskLevel, followUpAt,
+      action: "SAVE_ASSESSMENT", expectedRevision, visitId, servicePoint: "ANC", templateVersion: "KE-ANC-2026.5", riskLevel, followUpAt,
       data: { gravida, para, abortions: "0", livingChildren: para, lmp: isoDay(-lmpDaysAgo), edd: "1900-01-01", gestationWeeks: "1",
         dangerSigns: "Reviewed — none reported", birthPreparedness: "Synthetic birth plan discussed", carePlan: "Synthetic continued ANC" },
     }) });

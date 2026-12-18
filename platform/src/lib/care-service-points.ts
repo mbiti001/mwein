@@ -8,6 +8,8 @@ export type CareField = {
   unit?: string;
   placeholder?: string;
   options?: readonly string[];
+  /** The value must be one of the options (checked in the browser and on the server); used where the value feeds a register. */
+  strictOptions?: boolean;
   readOnly?: boolean;
   min?: number;
   max?: number;
@@ -51,7 +53,7 @@ export const careServiceProfiles: readonly CareServiceProfile[] = [
     label: "ANC",
     clinic: "ANC",
     description: "Longitudinal antenatal assessment, risk review, birth planning and follow-up.",
-    templateVersion: "KE-ANC-2026.4",
+    templateVersion: "KE-ANC-2026.5",
     accent: "#a21caf",
     sections: [
       {
@@ -87,8 +89,15 @@ export const careServiceProfiles: readonly CareServiceProfile[] = [
       },
       {
         title: "Investigations and prevention",
-        description: "Orders and verified results remain in the shared patient record; document the clinical review here.",
+        description: "Orders and verified results remain in the shared patient record; document the clinical review here. Record what was tested or given at this visit; leave a field blank if it does not apply.",
         fields: [
+          { key: "hivTest", label: "HIV test this visit", type: "select", options: ["Not tested this visit", "Negative", "Positive", "Known positive before this pregnancy", "Declined"], strictOptions: true },
+          { key: "syphilisTest", label: "Syphilis test this visit", type: "select", options: ["Not tested this visit", "Non-reactive", "Reactive", "Declined"], strictOptions: true },
+          { key: "haemoglobin", label: "Haemoglobin", type: "number", unit: "g/dL", min: 2, max: 25, step: 0.1 },
+          { key: "iptpDose", label: "IPTp-SP given this visit", type: "select", options: ["Not given this visit", "SP dose 1", "SP dose 2", "SP dose 3", "SP dose 4 or later"], strictOptions: true },
+          { key: "tetanusDose", label: "Tetanus-diphtheria (Td/TT) given this visit", type: "select", options: ["Not given this visit", "Td/TT dose 1", "Td/TT dose 2", "Td/TT dose 3", "Td/TT dose 4", "Td/TT dose 5"], strictOptions: true },
+          { key: "ifas", label: "Iron and folic acid (IFAS) given", type: "select", options: ["Not given this visit", "Given"], strictOptions: true },
+          { key: "llin", label: "Insecticide-treated bed net (LLIN) given", type: "select", options: ["Not given this visit", "Given"], strictOptions: true },
           { key: "routineTestsReview", label: "Blood/Rh, haemoglobin, urine and infection-screen review", type: "textarea" },
           { key: "ultrasoundReview", label: "Ultrasound review", type: "textarea" },
           { key: "supplements", label: "Supplements and preventive treatment", type: "textarea" },

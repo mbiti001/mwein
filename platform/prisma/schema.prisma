@@ -170,6 +170,7 @@ model Facility {
   ancAdmissionEvidence    AncAdmissionEvidence[]
   pregnancyEpisodes       PregnancyEpisode[]
   careSchedules           CareSchedule[]
+  registerLayouts         RegisterLayout[]
   immunizationDoses       ImmunizationDose[]
   growthMeasurements      GrowthMeasurement[]
   visitCancellations      VisitCancellation[]
@@ -380,6 +381,8 @@ model User {
   pregnancyEpisodesClosed       PregnancyEpisode[]              @relation("PregnancyEpisodeClosedBy")
   careSchedulesCreated          CareSchedule[]                  @relation("CareScheduleCreatedBy")
   careSchedulesActivated        CareSchedule[]                  @relation("CareScheduleActivatedBy")
+  registerLayoutsCreated        RegisterLayout[]                @relation("RegisterLayoutCreatedBy")
+  registerLayoutsVerified       RegisterLayout[]                @relation("RegisterLayoutVerifiedBy")
   immunizationDosesRecorded     ImmunizationDose[]              @relation("ImmunizationDoseRecordedBy")
   immunizationDosesVoided       ImmunizationDose[]              @relation("ImmunizationDoseEnteredInErrorBy")
   growthMeasurementsRecorded    GrowthMeasurement[]
@@ -2509,3 +2512,33 @@ model GrowthMeasurement {
 
   @@index([patientId, measuredOn])
 }
+
+/// A register export layout (MOH 405 ANC register or postnatal register): ordered columns, each a
+/// source field and a heading. Drafts are editable; exports are marked "Draft layout - not for
+/// submission" until a reviewer verifies a version against the printed register (status ACTIVE).
+model RegisterLayout {
+  id               String    @id @default(uuid()) @db.Uuid
+  facilityId       String    @db.Uuid
+  /// ANC_MOH405 or PNC_REGISTER
+  kind             String
+  version          Int
+  /// DRAFT, ACTIVE (verified) or RETIRED; at most one ACTIVE per facility and kind
+  status           String    @default("DRAFT")
+  title            String
+  sourceNote       String
+  /// [{ source, heading }], validated in src/lib/register-exports.ts
+  columns          Json
+  createdById      String    @db.Uuid
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  verifiedById     String?   @db.Uuid
+  verifiedAt       DateTime?
+  verificationNote String?
+  retiredAt        DateTime?
+  facility         Facility  @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  createdBy        User      @relation("RegisterLayoutCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  verifiedBy       User?     @relation("RegisterLayoutVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+
+  @@unique([facilityId, kind, version])
+}
+

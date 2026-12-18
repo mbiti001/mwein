@@ -39,6 +39,13 @@ export function validateCareAssessment(
   const fields = profile.sections.flatMap((section) => section.fields);
   const fieldsByKey = new Map(fields.map((field) => [field.key, field]));
 
+  for (const field of fields.filter((item) => item.type === "select" && item.strictOptions && item.options)) {
+    const raw = data[field.key];
+    if (!hasValue(raw)) continue;
+    if (typeof raw !== "string" || !field.options!.includes(raw.trim()))
+      addIssue(errors, field, `${field.label}: choose one of the listed options.`);
+  }
+
   for (const field of fields.filter((item) => item.type === "number")) {
     const raw = data[field.key];
     if (!hasValue(raw)) continue;
