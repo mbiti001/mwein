@@ -517,3 +517,34 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
   - The clinician's follow-up date is still shown as before. Without a switched-on schedule, the registers say the schedule is not switched on yet.
 - **Not built here:** the immunization record and the Child Welfare clinic (next increment, §21); reminders; MOH reports.
 
+
+## 21. Implemented: Child Welfare and Immunization clinic (MWEIN_HMIS §7)
+
+- **Owner answers (2026-12-18):**
+  - The clinic charges a **fixed consultation fee at check-in**. No price was given, so none is invented.
+    - The migration names the clinic "Child Welfare" with tariff code `CONSULT-CWC` and leaves it **closed**.
+    - An administrator creates `CONSULT-CWC` in Services & pricing, then opens the clinic in Administration → Clinics. The existing registry check refuses to open it until that price exists.
+  - Vaccines record **the batch only**. There is no stock deduction.
+- **Child welfare visit** (Specialty clinics → Child welfare, template `KE-CWC-2026.1`): caregiver, child's wellbeing, danger signs, feeding, growth and development review, vitamin A and deworming, education, care plan. Below the form, `ChildWelfarePanel.tsx` shows:
+  - the child's immunization schedule (once the immunization schedule from §20 is switched on), with Given, Due, Overdue, Upcoming and Optional for each dose;
+  - **Give dose**: today's date, batch and expiry required, route and site prefilled from the schedule;
+  - **From booklet / Add from child health booklet**: doses given earlier or elsewhere, dated between birth and today;
+  - **Entered in error**, with a reason; the entry stays, struck through;
+  - **Growth**: weight, length or height, MUAC and head circumference, one set per visit (saving again updates it), with the last 6 measurements. No z-scores: WHO growth tables are not loaded.
+  - Without a switched-on schedule, doses can still be recorded and the panel says no due dates are shown.
+- **Child welfare register** (menu, `clinical.summary.read`): children under 5 seen at Child Welfare in the last 24 months, with age, mother (linked delivery or mother-of relationship), last visit, doses given, last weight, overdue and due doses, and the next dose. Views: All · Overdue · Due this week.
+- Migration `20261218120000_cwc_immunization`: additive; rollback in `ROLLBACK.md`.
+  - `ImmunizationDose`: a dose given here needs a visit, a batch and an unexpired batch; one valid dose per child, vaccine and dose number; no delete; the only change allowed is marking it entered in error once, with a reason; the visit must be the child's own at this facility; never before the date of birth.
+  - `GrowthMeasurement`: one per visit; at least one value; plausible ranges; no delete; the visit must be the child's own.
+- **APIs:**
+
+  | Route | Permission | Audit |
+  |---|---|---|
+  | `POST /api/immunizations` | `encounter.write` | `IMMUNIZATION_DOSE_RECORDED` |
+  | `POST /api/immunizations/[id]/entered-in-error` | `encounter.write` | `IMMUNIZATION_DOSE_ENTERED_IN_ERROR` |
+  | `PUT /api/visits/[id]/growth` | `encounter.write` | `GROWTH_MEASUREMENT_RECORDED` / `_UPDATED` |
+  | `GET /api/patients/[id]/immunizations` | `clinical.summary.read` | disclosure `IMMUNIZATION_RECORD` |
+  | `GET /api/cwc/register` | `clinical.summary.read` | disclosure `CWC_REGISTER` |
+
+  Doses and growth are recorded only on an open Child Welfare or MCH/PNC visit.
+- **Not built:** WHO growth z-scores and charts; vaccine stock deduction; MOH 710 / 510 immunization reports (need verified forms, D5); reminders to caregivers; defaulter tracing. County-specific vaccines stay optional in the draft. Nurses do not hold `encounter.write` in the seeded roles, so only clinicians record doses until the facility decides who may.

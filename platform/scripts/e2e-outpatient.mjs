@@ -9,6 +9,7 @@ import { verifyAssessmentHistoryDisclosure } from "./e2e-assessment-history-disc
 import { verifyPrivacy } from "./e2e-privacy.mjs";
 import { verifySupplyDocuments } from "./e2e-supply-documents.mjs";
 import { verifyDocumentNumbering } from "./e2e-document-numbering.mjs";
+import { verifyChildWelfare } from "./e2e-cwc.mjs";
 import { createHmac, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
@@ -1178,6 +1179,8 @@ try {
   await verifyAncEpisodes({ pg, requestWithCookie, authenticate, facility, assert, steps });
   const { verifyPncLinkage } = await import("./e2e-pnc-linkage.mjs");
   await verifyPncLinkage({ pg, requestWithCookie, authenticate, facility, assert, steps });
+  // Child welfare clinic, immunization doses, growth and register (MWEIN_HMIS §7).
+  await verifyChildWelfare({ pg, requestWithCookie, authenticate, facility, assert, steps });
   const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
   await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");

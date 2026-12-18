@@ -1,0 +1,24 @@
+.childWelfare{display:grid;gap:14px;margin-bottom:14px}
+.childWelfare h3{margin:0 0 2px}
+.childWelfare h4{margin:0 0 8px}
+.immunizationCard,.growthCard{display:grid;gap:12px}
+.immunizationTable td,.immunizationTable th{vertical-align:top}
+.doseStatus{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;background:#f1f5f9;color:#475569}
+.doseStatus.given{background:#e6f4ea;color:#14633a}
+.doseStatus.due{background:#e0edff;color:#1d4f8a}
+.doseStatus.overdue{background:#fde8e8;color:#9b1c1c}
+.doseStatus.optional{background:#f8fafc;color:#64748b;border:1px dashed #cbd5e1}
+.doseForm,.voidForm{display:grid;gap:10px;padding:12px 14px;border:1px solid #9cc3ec;border-radius:10px;background:#f2f8ff}
+.childWelfare .formRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.childWelfare label{display:grid;gap:4px;font-size:13px;font-weight:700;color:var(--muted)}
+.childWelfare input{font-weight:500}
+.childWelfare .draftBanner{padding:10px 14px;border-radius:10px;background:#fff7e0;border:1px solid #f2d27a;color:#6b4e00;margin:0}
+.doseHistory summary{cursor:pointer;font-weight:700}
+.doseHistory ul{display:grid;gap:8px;margin:10px 0 0;padding:0;list-style:none}
+.doseHistory li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.doseHistory li span{display:grid;gap:2px}
+.doseHistory li small{color:var(--muted);font-size:12px}
+.doseHistory li.voided{opacity:.7}
+.doseHistory .voidForm{flex-basis:100%}
+.childWelfare .tableWrap{overflow-x:auto}
+.cwcRegisterTable .doseStatus{margin:2px 4px 2px 0}

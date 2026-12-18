@@ -12,7 +12,9 @@ describe("clinic registry seed", () => {
     const byCode = Object.fromEntries(rows.map(row => [row.code, row]));
     for (const code of ["OPD", "ANC", "PNC", "CWC", "FP", "NCD", "DM", "HTN"]) expect(byCode[code]).toBeDefined();
     expect(byCode.OPD).toMatchObject({ name: "General Outpatient Clinic", department: "Outpatient Services", operatingHours: "24 hours", population: "All ages", active: true, checkInName: "Outpatient" });
-    for (const code of ["CWC", "NCD"]) expect(byCode[code]).toMatchObject({ active: false, checkInName: null, tariffCode: null });
+    expect(byCode.NCD).toMatchObject({ active: false, checkInName: null, tariffCode: null });
+    // Child Welfare is registered with its fixed check-in fee code but starts closed: no price was given.
+    expect(byCode.CWC).toMatchObject({ active: false, checkInName: "Child Welfare", tariffCode: "CONSULT-CWC", consultationRule: "AT_CHECK_IN" });
     expect(byCode.FP).toMatchObject({ active: true, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST" });
     for (const row of rows.filter(item => item.code !== "FP")) expect(row.consultationRule, row.code).toBe("AT_CHECK_IN");
     expect(byCode.DM.parentCode).toBe("NCD");
@@ -24,18 +26,24 @@ describe("clinic registry seed", () => {
     for (const name of careClinicNames) {
       const row = rows.find(item => item.checkInName === name);
       expect(row, name).toBeDefined();
-      expect(row!.tariffCode).toBe(`CONSULT-${name.toUpperCase()}`);
+      // Child Welfare is new, so its code follows the price screen's rule (no spaces).
+      expect(row!.tariffCode).toBe(name === "Child Welfare" ? "CONSULT-CWC" : `CONSULT-${name.toUpperCase()}`);
     }
   });
 
   it("matches the migration that seeded existing facilities", () => {
-    for (const seed of CLINIC_REGISTRY_SEED.filter(item => item.code !== "FP")) {
+    for (const seed of CLINIC_REGISTRY_SEED.filter(item => item.code !== "FP" && item.code !== "CWC")) {
       const tariff = seed.checkInName ? `'${legacyTariffCode(seed.checkInName)}'` : "NULL";
       const name = seed.checkInName ? `'${seed.checkInName}'` : "NULL";
       expect(migration, seed.code).toContain(`('${seed.code}', '${seed.name}', '${seed.department}', ${name}, ${tariff}, ${seed.parentCode ? `'${seed.parentCode}'` : "NULL"}`);
     }
     // Family Planning was registered empty, then given its check-in name, tariff and rule.
     expect(migration).toContain("('FP', 'Family Planning', 'Specialized clinics', NULL, NULL, NULL");
+    // CWC was registered without a check-in name, then named (closed, no price) by the CWC migration.
+    expect(migration).toContain("('CWC', 'Child Welfare and Immunization', 'Specialized clinics', NULL, NULL, NULL");
+    const cwcMigration = readFileSync(new URL("../../prisma/migrations/20261218120000_cwc_immunization/migration.sql", import.meta.url), "utf8");
+    expect(cwcMigration).toContain(`SET "checkInName" = 'Child Welfare', "tariffCode" = 'CONSULT-CWC', "consultationRule" = 'AT_CHECK_IN', "active" = false`);
+    expect(cwcMigration).not.toMatch(/INSERT INTO "CatalogItem"/);
     expect(fpMigration).toContain(`SET "checkInName" = 'Family Planning', "tariffCode" = 'CONSULT-FAMILY PLANNING',`);
     // It opens only where its tariff is usable, and the prices are seeded before that check.
     expect(fpMigration.indexOf("WITH tariff")).toBeLessThan(fpMigration.indexOf('UPDATE "ClinicService"'));

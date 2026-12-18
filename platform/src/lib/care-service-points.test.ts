@@ -14,6 +14,7 @@ describe("care service point definitions", () => {
       "REFERRAL",
       "ANC",
       "MCH_PNC",
+      "CWC",
       "DIABETES",
       "DIALYSIS",
       "CANCER",

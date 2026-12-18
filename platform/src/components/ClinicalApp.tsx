@@ -48,6 +48,7 @@ const ServicePointsWorkstation = dynamic(() => import("@/components/ServicePoint
 const QueueOperationsPanel = dynamic(() => import("@/components/QueueOperationsPanel"), { loading: workspaceLoading });
 const PncRegister = dynamic(() => import("@/components/PncRegister"), { loading: workspaceLoading });
 const AncRegister = dynamic(() => import("@/components/AncRegister"), { loading: workspaceLoading });
+const CwcRegister = dynamic(() => import("@/components/CwcRegister"), { loading: workspaceLoading });
 const FollowUpWorkstation = dynamic(() => import("@/components/FollowUpWorkstation"), { loading: workspaceLoading });
 const DiagnosticReviewWorkstation = dynamic(() => import("@/components/DiagnosticReviewWorkstation"), { loading: workspaceLoading });
 
@@ -164,6 +165,7 @@ type Screen =
   | "servicePoints"
   | "ancRegister"
   | "pncRegister"
+  | "cwcRegister"
   | "consultation"
   | "diagnostics"
   | "diagnosticReviews"
@@ -274,6 +276,7 @@ export default function ClinicalApp() {
       servicePoints: "Specialty clinics",
       ancRegister: "ANC register",
       pncRegister: "Postnatal register",
+      cwcRegister: "Child welfare register",
       consultation: "Consultation",
       diagnostics: "Laboratory",
       diagnosticReviews: "Diagnostic review work",
@@ -602,6 +605,7 @@ export default function ClinicalApp() {
           onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }}
         />}
         {screen === "ancRegister" && <AncRegister permissions={user.permissions} onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
+        {screen === "cwcRegister" && <CwcRegister onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
         {screen === "pncRegister" && <PncRegister permissions={user.permissions} onRecord={visitId => { setRecordFocus(visitId); setContextVisitId(null); setNotice(""); setScreen("summaries"); }} />}
         {screen === "surveillance" && <SurveillanceWorkstation permissions={user.permissions} />}
         {screen === "reports" && <ReportingWorkstation permissions={user.permissions} />}

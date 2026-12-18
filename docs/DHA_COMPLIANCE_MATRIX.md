@@ -149,7 +149,8 @@ Legend:
 | PNC contact schedule | Functionality, Clinical safety | Built in I-12 as an editable draft. It is used only once the facility switches it on, with a recorded approval. | — | — | Done (I-12); switching on is the facility's clinical decision |
 | Delivery for mothers with no ANC record here | Functionality | Built in I-11. | — | — | Done (I-11) |
 | MOH postnatal register export and KHIS indicators | Reporting | Not built. Needs verified forms and approved mapping (D5). | — | — | Gap |
-| Immunization / CWC (KEPI schedule); labour and delivery documentation | Functionality | Not built. The schedule needs validation before activation. | — | — | Gap |
+| Immunization / CWC (KEPI schedule) | Functionality | Built in I-13: doses, growth and register, using the immunization schedule only once the facility switches it on (I-12). | — | — | Done (I-13) |
+| Labour and delivery documentation | Functionality | Not built. | — | — | Gap |
 
 ### I-10 Specialty clinics screen layout (BUILD_PLAN §18; branch `claude/specialty-clinics-layout`)
 
@@ -177,7 +178,18 @@ Legend:
 | Schedules verified before activation (AGENTS.md, §12, §20) | Clinical safety | Drafts are never used. Switching on needs `admin.clinical_safety`, a note of who checked it and against which guidance (at least 10 characters), and an explicit confirmation. The approver and time are stored with the version. Nothing is switched on by the software. | `api/care-schedules/[id]/activate`, migration CHECK | route tests; verify-migrations; Playwright | Done; switching on is the facility's decision |
 | Versioning and integrity (§16) | Integrity | A schedule is inserted as a draft only. One switched-on version per kind. Status is forward-only. Active and retired versions and their rows are frozen (triggers). Each change is a new version; old versions stay. | migration `20261218090000_care_schedules` | verify-migrations (direct SQL bypasses refused) | Done |
 | Least privilege and audit | Security | Every route needs `admin.clinical_safety` (clinicians get no Care schedules tab). Audit events: `CARE_SCHEDULE_DRAFTED`, `CARE_SCHEDULE_DRAFT_UPDATED`, and `CARE_SCHEDULE_ACTIVATED`, which carries the approval note and the versions retired and switched on. The reads are operational configuration, with no patient data. | routes | route tests; Playwright (clinician sees no tab) | Done |
-| Immunization record, Child Welfare clinic; reminders; MOH immunization reports | Functionality, Reporting | Not built here. The immunization record and Child Welfare clinic are next (I-13). Reports need verified forms (D5). | — | — | Gap |
+| Immunization record, Child Welfare clinic; reminders; MOH immunization reports | Functionality, Reporting | Not built here. The immunization record and Child Welfare clinic are built in I-13. Reminders and reports remain gaps (reports need verified forms, D5). | — | — | See I-13 |
+
+### I-13 Child Welfare and Immunization clinic (MWEIN_HMIS §7, §12, §13, §16; BUILD_PLAN §21; branch `claude/cwc-immunization`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| Child welfare visit, immunization record, growth and register | Functionality | Child welfare template `KE-CWC-2026.1`; schedule status per dose from the switched-on immunization schedule; doses given here or copied from the booklet; growth per visit; register of children under 5 with overdue and next doses. | `care-service-points.ts`, `ChildWelfarePanel.tsx`, `CwcRegister.tsx`, `lib/immunization*.ts`, `api/immunizations`, `api/cwc/register` | unit; route tests; native E2E `e2e-cwc.mjs`; Playwright `cwc.spec.ts` (desktop and 390 px) | Done |
+| Schedule verified before use (AGENTS.md) | Clinical safety | Due dates appear only once a clinical-safety administrator switches the immunization schedule on (I-12). A dose linked to a schedule row must belong to the switched-on schedule. | `immunization-db.ts` | unit; native E2E (draft not used) | Done; switching on is the facility's decision |
+| Consultation charge not assumed (§13) | Billing | Owner chose a fixed fee at check-in, without a price. The clinic is registered closed with tariff `CONSULT-CWC` and no catalogue item; it opens only after an administrator creates the price. No SHA eligibility or tariff is inferred. | migration, `clinic-registry.ts` | native E2E (refused before price, one charge after); verify-migrations | Done |
+| Dose integrity and traceability (§16) | Integrity, Clinical safety | Batch and expiry required for doses given here, expiry not before the date given; no dose before birth or in the future; one valid dose per vaccine and dose number; no delete; entered-in-error once, with a reason; visit must be the child's own at this facility (triggers and CHECKs). | migration `20261218120000_cwc_immunization` | verify-migrations (direct SQL refused); native E2E | Done |
+| Least privilege, audit and disclosure | Security | Writes need `encounter.write` and are audited in the same transaction (`IMMUNIZATION_DOSE_RECORDED`, `IMMUNIZATION_DOSE_ENTERED_IN_ERROR`, `GROWTH_MEASUREMENT_RECORDED/_UPDATED`). Reads need `clinical.summary.read` and record a disclosure (`IMMUNIZATION_RECORD`, `CWC_REGISTER`). Reception is refused. | routes | route tests; native E2E (reception 403) | Done |
+| Growth z-scores; vaccine stock; MOH 710/510; reminders; defaulter tracing | Functionality, Reporting | Not built. WHO growth tables are not loaded; stock deduction was declined by the owner; reports need verified forms and approved mapping (D5); county-specific vaccines left optional. Nurses lack `encounter.write` in seeded roles: the facility decides who records doses. | — | — | Gap |
 
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
@@ -190,6 +202,6 @@ Legend:
 | Internal referral and external referral | Referral records are exchangeable later (Kenya Core FHIR ServiceRequest mapping pending). | Functionality, Interoperability |
 | Enforce `order.write` | Least privilege on orders. | Security |
 | OPD register, MOH 705A/B | Use only verified current MOH forms and definitions (D5). Report verification, approval and revision history. KHIS mapping approved before submission. | Reporting |
-| ANC / PNC / CWC / FP / NCD modules | Schedules (ANC contacts, KEPI immunization) validated against current MOH guidance before activation. Mother–baby linkage through `PatientRelationship`. | Functionality, Reporting |
+| ANC / PNC / CWC / FP / NCD modules (ANC, PNC and CWC built; FP clinical module and NCD remain) | Schedules (ANC contacts, KEPI immunization) validated against current MOH guidance before activation. Mother–baby linkage through `PatientRelationship`. | Functionality, Reporting |
 | Security and production readiness | MFA and OIDC in production; encryption in transit and at rest; backup and restore evidence; penetration test; DPIA. | Security |
 | Interoperability | Client, facility and worker registry lookups; Kenya Core FHIR conformance; consent-aware exchange. | Interoperability |

@@ -16,6 +16,7 @@ import { validateCareAssessment } from "@/lib/care-assessment-validation";
 import { ApiRequestError, jsonRequest } from "@/lib/client-http";
 import { AncEpisodeBanner } from "@/components/AncEpisodeBanner";
 import { PncBanner } from "@/components/PncBanner";
+import { ChildWelfarePanel } from "@/components/ChildWelfarePanel";
 import type { PncContext } from "@/lib/pnc";
 import type { AncEpisodeSummary } from "@/lib/anc-episodes";
 import { applyLnmpDating, dateInTimeZone, gestationalAgeLabel, pregnancyDatingFromLnmp } from "@/lib/pregnancy-dating";
@@ -481,6 +482,7 @@ function AssessmentWorkspace({
           setNotice(`Delivery recorded for ${visit.patient.fullName}. Her postnatal reviews will link to it.`);
         },
       }} />}
+      {profile.code === "CWC" && loaded && <ChildWelfarePanel visitId={visit.id} patientId={visit.patient.id} readOnly={readOnly} />}
       {profile.code === "MCH_PNC" && loaded && !readOnly && <PatientLinkPanel visit={visit} relationships={relationships} onLinked={() => load(true)} />}
       <form className="serviceAssessment" onSubmit={submit}>
         {error && <div className="alert">{error}</div>}

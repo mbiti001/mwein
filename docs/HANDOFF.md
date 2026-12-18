@@ -4,6 +4,38 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-18 — Claude — Child Welfare and Immunization clinic: doses, growth and register
+
+**Branch:** `claude/cwc-immunization`, stacked on `claude/care-schedules` (PR 90). BUILD_PLAN §21; DHA I-13.
+
+**Owner decisions:**
+- Fixed consultation fee at check-in, with no price given. The clinic is registered as "Child Welfare" with tariff `CONSULT-CWC` and stays **closed**. No catalogue item or price is created. To open it, an administrator creates `CONSULT-CWC` in Services & pricing, then opens the clinic in Administration → Clinics.
+  - The code is `CONSULT-CWC`, not `CONSULT-CHILD WELFARE`: the price screen refuses spaces in codes.
+- Vaccines record the batch only (no stock deduction).
+
+**What changed:**
+- **Migration `20261218120000_cwc_immunization`** (additive; ROLLBACK.md). It updates the CWC registry row only while its check-in name is still empty. Tables:
+  - `ImmunizationDose`: batch and expiry required for doses given here; one valid dose per vaccine and dose; no delete; entered-in-error once with a reason; never before birth.
+  - `GrowthMeasurement`: one per visit; plausible ranges.
+- **Child welfare template** `KE-CWC-2026.1`, plus `ChildWelfarePanel.tsx` on the visit: schedule status, Give dose, From booklet, Entered in error, Growth.
+- **Child welfare register** (`CwcRegister.tsx`, `/api/cwc/register`): views All, Overdue and Due this week.
+- **APIs:** `POST /api/immunizations`, `POST /api/immunizations/[id]/entered-in-error`, `PUT /api/visits/[id]/growth` (`encounter.write`, audited); `GET /api/patients/[id]/immunizations` and `GET /api/cwc/register` (`clinical.summary.read`, disclosure recorded). Pins for the 5 routes are in `certification/audit-route-review.json`.
+- **Updated:** `scripts/e2e-clinic-registry.mjs` and `e2e/clinic-registry.spec.ts`. NCD is the clinic still unbuilt; CWC is refused only for want of a price.
+
+**Checks run:**
+- `npx tsc --noEmit`: clean.
+- `npx vitest run`: 171 files, 1715 passed.
+- `node scripts/verify-migrations.mjs`: passed, including the child welfare block.
+- Native E2E (held, production build): all 275 steps passed, including 7 new child welfare steps (`scripts/e2e-cwc.mjs`).
+- Playwright `e2e/cwc.spec.ts` (desktop and 390 px) and `e2e/clinic-registry.spec.ts`: 4 passed. Full Playwright suite against the held production build: 237 passed.
+- `node scripts/audit-coverage.mjs`: 3 unclassified, the same 3 routes already unclassified on main.
+
+**Gaps (not built):** WHO growth z-scores and charts; vaccine stock deduction; MOH 710 / 510 reports (need verified forms, D5); caregiver reminders; defaulter tracing. Nurses do not hold `encounter.write` in the seeded roles, so only clinicians record doses until the facility decides otherwise.
+
+**Next:** the facility sets the CWC price and opens the clinic, then checks and switches on the immunization schedule (Administration → Care schedules).
+
+---
+
 ## 2026-12-18 — Claude — Care schedules: ANC, postnatal and immunization drafts the facility edits and switches on
 
 **Branch:** `claude/care-schedules`, from main d5e1ffb. BUILD_PLAN §20; DHA I-12.
