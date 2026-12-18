@@ -1,0 +1,54 @@
+name: Set up the test site database
+
+# Prepares the separate TEST SITE database (made-up data only): migrations, roles, catalogue and one
+# demo login per role at facility DEMO. Runs only when started by hand. Never point it at the live
+# clinic's database: the first step refuses any database that holds anything but test-site data.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-site-database
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare test site database
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: platform
+    env:
+      DATABASE_URL: ${{ secrets.TEST_SITE_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - run: npm ci
+      - name: Check secrets are set
+        env:
+          DEMO_PASSWORD: ${{ secrets.TEST_SITE_DEMO_PASSWORD }}
+        run: |
+          test -n "$DATABASE_URL" || { echo "Add the TEST_SITE_DATABASE_URL secret first"; exit 1; }
+          test ${#DEMO_PASSWORD} -ge 16 || { echo "Add a TEST_SITE_DEMO_PASSWORD secret of at least 16 characters"; exit 1; }
+      - name: Refuse anything but an empty or test-site database
+        run: node scripts/demo-site.mjs check
+      - name: Apply migrations
+        run: npx prisma migrate deploy
+      - name: Roles, catalogue and administrator at facility DEMO
+        env:
+          BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.TEST_SITE_DEMO_PASSWORD }}
+          FACILITY_CODE: DEMO
+          FACILITY_NAME: Mwein TEST SITE (made-up data)
+          FACILITY_TIMEZONE: Africa/Nairobi
+        run: node scripts/bootstrap.mjs
+      - name: Demo logins
+        env:
+          DEMO_PASSWORD: ${{ secrets.TEST_SITE_DEMO_PASSWORD }}
+        run: node scripts/demo-site.mjs users

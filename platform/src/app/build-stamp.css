@@ -7,3 +7,5 @@
 .buildStamp dt{font-weight:600}.buildStamp dd{margin:0;overflow-wrap:anywhere}.buildStamp p{margin:0 0 8px}
 @media(max-width:500px){.buildStamp dl>div{grid-template-columns:1fr;gap:2px}}
 @media print{.buildStamp{display:none!important}}
+.demoSiteBanner{padding:8px 16px;background:#fef3c7;color:#78350f;border-bottom:2px solid #d97706;font-weight:700;text-align:center;font-size:14px}
+@media print{.demoSiteBanner{display:block!important}}

@@ -4,6 +4,30 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-19 — Claude — Test site for the owner (made-up data only)
+
+**Branch:** `claude/demo-test-site`, from main after PR 95.
+
+**Why:** the owner asked where they can use the EMR to try it and send suggestions, and chose "Set up test site". Nothing was deployed from this session. The owner creates the separate Vercel project and Neon database and adds the GitHub secrets, following `platform/TEST_SITE.md`. No credentials passed through the session.
+
+**What changed:**
+- `platform/scripts/demo-site.mjs`:
+  - `check` refuses any database that is not empty or test-site only (another facility code such as `MMS`, or non-demo logins);
+  - `users` creates one demo login per role at facility `DEMO`.
+- `.github/workflows/test-site.yml`: runs by hand only. Steps: check, `prisma migrate deploy`, bootstrap with `FACILITY_CODE=DEMO`, demo logins. It uses the secrets `TEST_SITE_DATABASE_URL` and `TEST_SITE_DEMO_PASSWORD`.
+- `src/lib/demo-site.ts` and the root layout: with `DEPLOYMENT_PURPOSE=demo`, a yellow banner reads "TEST SITE – made-up data only. Do not enter real patients." Without that setting there is no banner, so the live site is unchanged.
+- `platform/TEST_SITE.md`: the owner's step-by-step setup, the demo logins, and how to remove the test site.
+
+**Checks run:**
+- `npx tsc --noEmit`: clean.
+- `npx vitest run`: 178 files, 1772 passed, including the database check and the banner flag.
+- Local run of the workflow steps against a fresh PostgreSQL database: accepted; migrations applied; bootstrap and demo logins created; the check passed again on re-run. The same check against the E2E database (facility `MMS`) was refused.
+- Production build started with the test-site settings (`MFA_REQUIRED=false`, `DEPLOYMENT_PURPOSE=demo`, `APP_ORIGIN`): reception, clinician and director demo logins signed in. The banner shows on desktop and on a 390 px phone with no overflow, and does not show without the setting.
+
+**Not done (owner steps):** create the Vercel project and Neon database, add the two GitHub secrets, run the workflow, redeploy. Then I can check the live test site once its address is shared.
+
+---
+
 ## 2026-12-18 — Claude — MOH 711 Integrated Programme Summary Report
 
 **Branch:** `claude/moh-711`, from main after PR 94. BUILD_PLAN §24; DHA I-16.
