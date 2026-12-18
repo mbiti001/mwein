@@ -169,6 +169,7 @@ model Facility {
   identityReconciliations PatientIdentityReconciliation[]
   ancAdmissionEvidence    AncAdmissionEvidence[]
   pregnancyEpisodes       PregnancyEpisode[]
+  careSchedules           CareSchedule[]
   visitCancellations      VisitCancellation[]
   visitDispositions       VisitDisposition[]
   shaContractProfile      ShaContractProfile?
@@ -375,9 +376,11 @@ model User {
   updatedDataSubjectRequests    DataSubjectRequest[]            @relation("DataSubjectRequestUpdatedBy")
   pregnancyEpisodesOpened       PregnancyEpisode[]              @relation("PregnancyEpisodeOpenedBy")
   pregnancyEpisodesClosed       PregnancyEpisode[]              @relation("PregnancyEpisodeClosedBy")
+  careSchedulesCreated          CareSchedule[]                  @relation("CareScheduleCreatedBy")
+  careSchedulesActivated        CareSchedule[]                  @relation("CareScheduleActivatedBy")
+  pregnancyNewbornsLinked       PregnancyNewborn[]              @relation("PregnancyNewbornLinkedBy")
 
   @@unique([facilityId, email])
-  pregnancyNewbornsLinked PregnancyNewborn[] @relation("PregnancyNewbornLinkedBy")
 }
 
 model Role {
@@ -2308,39 +2311,39 @@ model InvoiceDiscount {
 /// Registration fields come from the opening visit's assessment only. At most one ACTIVE
 /// episode per patient (partial unique index PregnancyEpisode_one_active_key).
 model PregnancyEpisode {
-  id                    String       @id @default(uuid()) @db.Uuid
-  facilityId            String       @db.Uuid
-  patientId             String       @db.Uuid
-  status                String       @default("ACTIVE")
+  id                    String             @id @default(uuid()) @db.Uuid
+  facilityId            String             @db.Uuid
+  patientId             String             @db.Uuid
+  status                String             @default("ACTIVE")
   /// ANC (registered at an ANC assessment) or DELIVERY_RECORD (a delivery recorded at a postnatal visit, with no ANC pregnancy here).
-  source                String       @default("ANC")
-  openedVisitId         String       @unique @db.Uuid
-  openedById            String       @db.Uuid
-  openedAt              DateTime     @default(now())
-  lastMenstrualPeriod   DateTime?    @db.Date
-  estimatedDeliveryDate DateTime?    @db.Date
+  source                String             @default("ANC")
+  openedVisitId         String             @unique @db.Uuid
+  openedById            String             @db.Uuid
+  openedAt              DateTime           @default(now())
+  lastMenstrualPeriod   DateTime?          @db.Date
+  estimatedDeliveryDate DateTime?          @db.Date
   datingMethod          String?
   gravida               Int?
   para                  Int?
   closedAt              DateTime?
-  closedById            String?      @db.Uuid
+  closedById            String?            @db.Uuid
   outcome               String?
-  outcomeDate           DateTime?    @db.Date
+  outcomeDate           DateTime?          @db.Date
   outcomeNote           String?
   /// Delivery details, required when the outcome is DELIVERED and absent otherwise.
   deliveryMode          String?
   deliveryPlace         String?
   liveBirths            Int?
   stillbirths           Int?
-  facility              Facility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  patient               Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  openedVisit           Visit        @relation("PregnancyEpisodeOpenedVisit", fields: [openedVisitId], references: [id], onDelete: Restrict)
-  openedBy              User         @relation("PregnancyEpisodeOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
-  closedBy              User?        @relation("PregnancyEpisodeClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  facility              Facility           @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient               Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  openedVisit           Visit              @relation("PregnancyEpisodeOpenedVisit", fields: [openedVisitId], references: [id], onDelete: Restrict)
+  openedBy              User               @relation("PregnancyEpisodeOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  closedBy              User?              @relation("PregnancyEpisodeClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
   contacts              AncContact[]
   newborns              PregnancyNewborn[]
   pncContacts           PncContact[]
-  updatedAt             DateTime     @updatedAt
+  updatedAt             DateTime           @updatedAt
 
   @@index([facilityId, status, estimatedDeliveryDate])
   @@index([patientId, status])
@@ -2386,4 +2389,55 @@ model PncContact {
   patient   Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
 
   @@index([episodeId])
+}
+
+/// A versioned care schedule (ANC contacts, postnatal contacts or immunization). Drafts are
+/// editable; nothing uses a schedule until a clinical-safety administrator switches it on with an
+/// approval note. Active and retired versions are frozen by database triggers.
+model CareSchedule {
+  id            String             @id @default(uuid()) @db.Uuid
+  facilityId    String             @db.Uuid
+  /// ANC, PNC or IMMUNIZATION
+  kind          String
+  version       Int
+  /// DRAFT, ACTIVE or RETIRED; at most one ACTIVE per facility and kind (CareSchedule_one_active_key)
+  status        String             @default("DRAFT")
+  title         String
+  sourceNote    String
+  createdById   String             @db.Uuid
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  activatedById String?            @db.Uuid
+  activatedAt   DateTime?
+  approvalNote  String?
+  retiredAt     DateTime?
+  facility      Facility           @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  createdBy     User               @relation("CareScheduleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  activatedBy   User?              @relation("CareScheduleActivatedBy", fields: [activatedById], references: [id], onDelete: Restrict)
+  items         CareScheduleItem[]
+
+  @@unique([facilityId, kind, version])
+}
+
+/// One contact or vaccine dose of a care schedule. Days count from the anchor: gestational age
+/// (ANC), delivery date (PNC) or date of birth (IMMUNIZATION).
+model CareScheduleItem {
+  id             String       @id @default(uuid()) @db.Uuid
+  scheduleId     String       @db.Uuid
+  sortOrder      Int
+  label          String
+  dueDay         Int
+  windowStartDay Int
+  windowEndDay   Int
+  vaccineCode    String?
+  vaccineName    String?
+  doseNumber     Int?
+  route          String?
+  site           String?
+  /// Optional rows (for example county-specific vaccines) are listed but never counted as due.
+  optional       Boolean      @default(false)
+  note           String?
+  schedule       CareSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  @@unique([scheduleId, sortOrder])
 }

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ permission: vi.fn(), findMany: vi.fn(), disclosure: vi.fn() }));
+const mocks = vi.hoisted(() => ({ permission: vi.fn(), findMany: vi.fn(), disclosure: vi.fn(), schedule: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ requirePermission: mocks.permission }));
 vi.mock("@/lib/disclosure-audit", () => ({ recordDisclosure: mocks.disclosure }));
-vi.mock("@/lib/db", () => ({ db: { pregnancyEpisode: { findMany: mocks.findMany } } }));
+vi.mock("@/lib/db", () => ({ db: { pregnancyEpisode: { findMany: mocks.findMany }, careSchedule: { findFirst: mocks.schedule } } }));
 import { GET } from "./route";
 
 const actor = { id: "clinician", facilityId: "facility-a", sessionId: "s", facility: { timezone: "Africa/Nairobi" } };
@@ -66,5 +66,18 @@ describe("ANC register", () => {
     const response = await get();
     expect(response.status).toBe(500);
     expect(JSON.stringify(await response.json())).not.toContain("Synthetic Mother");
+  });
+  it("shows the next scheduled contact only when an ANC schedule is switched on", async () => {
+    let body = await (await get()).json();
+    expect(body.scheduleActive).toBe(false);
+    expect(body.episodes.every((row: { nextScheduled: unknown }) => row.nextScheduled === null)).toBe(true);
+    mocks.schedule.mockResolvedValue({ id: "s", version: 1, items: [
+      { label: "Contact 4 (30 weeks)", dueDay: 210, windowStartDay: 189, windowEndDay: 216 },
+      { label: "Contact 5 (34 weeks)", dueDay: 238, windowStartDay: 217, windowEndDay: 244 },
+    ] });
+    body = await (await get()).json();
+    expect(body.scheduleActive).toBe(true);
+    // EDD 2027-03-08: pregnancy day 0 is 2026-06-01; 30 weeks falls on 2026-12-28.
+    expect(body.episodes.find((row: { id: string }) => row.id === "e1").nextScheduled).toMatchObject({ label: "Contact 4 (30 weeks)", dueDate: "2026-12-28", overdue: false });
   });
 });

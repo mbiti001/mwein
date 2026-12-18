@@ -48,7 +48,7 @@ test("the ANC register shows open pregnancies with risk, missed contacts and pas
   await expect(table).toContainText("Synthetic Amani Mother");
   await expect(table.getByText("High risk", { exact: true })).toBeVisible();
   await expect(table).toContainText("Missed — contact the client");
-  await expect(page.getByText("The ANC contact schedule is not configured yet")).toBeVisible();
+  await expect(page.getByText(/The ANC contact schedule is not switched on yet|ANC schedule switched on in Administration/)).toBeVisible();
   await views.getByRole("button", { name: /Past EDD/ }).click();
   await expect(table).toContainText("Synthetic Baraka Mother");
   await expect(table).not.toContainText("Synthetic Amani Mother");

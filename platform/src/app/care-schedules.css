@@ -1,0 +1,39 @@
+.careSchedules{display:grid;gap:14px}
+.careSchedules h2{margin:0 0 4px}
+.careSchedules p{margin:0}
+.scheduleStatus{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#f8fbff}
+.scheduleStatus .muted{color:var(--muted)}
+.draftBanner{padding:10px 14px;border-radius:10px;background:#fff7e0;border:1px solid #f2d27a;color:#6b4e00}
+.scheduleDraft{display:grid;gap:12px}
+.scheduleDraft .formGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px}
+.scheduleDraft label{display:grid;gap:4px;font-size:13px;font-weight:700;color:var(--muted)}
+.scheduleDraft input,.scheduleDraft textarea{font-weight:500;color:var(--ink,#0f172a)}
+.scheduleDraft small{font-weight:600;font-size:11px;min-height:14px;color:#2563a8}
+.scheduleRows{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.scheduleRow{display:grid;grid-template-columns:28px minmax(160px,2fr) repeat(3,minmax(72px,.6fr)) minmax(140px,1.4fr) auto;gap:8px;align-items:start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.scheduleRow.vaccine{grid-template-columns:28px minmax(150px,1.6fr) repeat(3,minmax(68px,.55fr)) minmax(70px,.6fr) minmax(130px,1.2fr) minmax(56px,.4fr) minmax(90px,.8fr) minmax(110px,1fr) auto}
+.scheduleRow.vaccine .rowNote{grid-column:2/-2}
+.scheduleRow .rowNumber{align-self:center;font-weight:800;color:var(--muted)}
+.scheduleRow .checkRow{display:flex;align-items:center;gap:6px;align-self:center}
+.scheduleRow .checkRow input{width:auto}
+.rowActions{display:flex;gap:4px;align-self:center}
+.iconButton{min-width:34px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#1d4f8a;font-weight:800;cursor:pointer}
+.iconButton:disabled{opacity:.4;cursor:default}
+.switchOn{display:grid;gap:10px;padding:14px;border:1px solid #9cc3ec;border-radius:10px;background:#f2f8ff}
+.switchOn label{display:grid;gap:4px;font-weight:700}
+.switchOn .checkRow{display:flex;align-items:center;gap:8px;font-weight:600}
+.switchOn .checkRow input{width:auto}
+.scheduleView{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#fff}
+.scheduleView summary{cursor:pointer;font-weight:700}
+.scheduleView>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.scheduleTable{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+.scheduleTable th,.scheduleTable td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.scheduleTable small{color:var(--muted)}
+.careSchedules .tableWrap{overflow-x:auto}
+@media(max-width:900px){
+  .scheduleDraft .formGrid{grid-template-columns:1fr}
+  .scheduleRow,.scheduleRow.vaccine{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .scheduleRow .rowNumber{grid-column:1/-1}
+  .scheduleRow .rowLabel,.scheduleRow .rowNote,.scheduleRow.vaccine .rowNote{grid-column:1/-1}
+  .rowActions{grid-column:1/-1;justify-content:flex-end}
+}

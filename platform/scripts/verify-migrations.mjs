@@ -720,4 +720,49 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   if (ancSource !== "ANC") throw new Error("An ANC pregnancy did not keep source ANC");
   console.log("verified deliveries recorded without ANC: closed, undated, one per date, never ANC contacts, final");
 }
+// Care schedules: drafts are editable; one ACTIVE per kind with an approval note; active and
+// retired versions are frozen; status only moves forward.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Care schedule constraint not enforced: ${label}`);
+  };
+  const s1 = "cececece-cece-4ece-8ece-cecececece01", s2 = "cececece-cece-4ece-8ece-cecececece02", s3 = "cececece-cece-4ece-8ece-cecececece03";
+  const schedule = (id, version, kind = "PNC", status = "DRAFT") => `INSERT INTO "CareSchedule" ("id", "facilityId", "kind", "version", "status", "title", "sourceNote", "createdById", "updatedAt")
+    VALUES ('${id}', '${f}', '${kind}', ${version}, '${status}', 'Synthetic schedule', 'Synthetic source', '${u}', CURRENT_TIMESTAMP)`;
+  const item = (scheduleId, order, extra = "", values = "") => `INSERT INTO "CareScheduleItem" ("id", "scheduleId", "sortOrder", "label", "dueDay", "windowStartDay", "windowEndDay"${extra})
+    VALUES (gen_random_uuid(), '${scheduleId}', ${order}, 'Row ${order}', 7, 7, 14${values})`;
+  const activate = id => `UPDATE "CareSchedule" SET "status" = 'ACTIVE', "activatedById" = '${u}', "activatedAt" = CURRENT_TIMESTAMP, "approvalNote" = 'Synthetic approval note' WHERE "id" = '${id}'`;
+  await refused(schedule(s1, 1, "PNC", "ACTIVE"), "A schedule was inserted already switched on");
+  await refused(schedule(s1, 1, "FP"), "An unknown schedule kind was accepted");
+  await db.exec(schedule(s1, 1));
+  await refused(item(s1, 1).replace("7, 7, 14", "7, 8, 14"), "A window that starts after the due day was accepted");
+  await refused(item(s1, 1, `, "vaccineCode", "vaccineName", "doseNumber"`, `, 'BCG', 'BCG', 1`), "A vaccine dose joined a postnatal schedule");
+  await db.exec(item(s1, 1));
+  await db.exec(`UPDATE "CareScheduleItem" SET "label" = 'Edited row' WHERE "scheduleId" = '${s1}'`);
+  await refused(`UPDATE "CareSchedule" SET "status" = 'ACTIVE' WHERE "id" = '${s1}'`, "A schedule was switched on without an approver and note");
+  await refused(`UPDATE "CareSchedule" SET "status" = 'ACTIVE', "activatedById" = '${u}', "activatedAt" = CURRENT_TIMESTAMP, "approvalNote" = 'short' WHERE "id" = '${s1}'`, "A schedule was switched on with a too-short note");
+  await db.exec(activate(s1));
+  await refused(item(s1, 2), "A row was added to a switched-on schedule");
+  await refused(`UPDATE "CareScheduleItem" SET "dueDay" = 8 WHERE "scheduleId" = '${s1}'`, "A switched-on schedule's row was edited");
+  await refused(`DELETE FROM "CareScheduleItem" WHERE "scheduleId" = '${s1}'`, "A switched-on schedule's row was deleted");
+  await refused(`UPDATE "CareSchedule" SET "title" = 'Changed' WHERE "id" = '${s1}'`, "A switched-on schedule was edited");
+  await refused(`UPDATE "CareSchedule" SET "status" = 'DRAFT', "activatedById" = NULL, "activatedAt" = NULL, "approvalNote" = NULL WHERE "id" = '${s1}'`, "A switched-on schedule moved back to draft");
+  await refused(`DELETE FROM "CareSchedule" WHERE "id" = '${s1}'`, "A switched-on schedule was deleted");
+  await db.exec(schedule(s2, 2));
+  await db.exec(item(s2, 1));
+  await refused(activate(s2), "A second schedule of one kind was switched on");
+  await db.exec(`UPDATE "CareSchedule" SET "status" = 'RETIRED', "retiredAt" = CURRENT_TIMESTAMP WHERE "id" = '${s1}'`);
+  await db.exec(activate(s2));
+  await refused(`UPDATE "CareSchedule" SET "status" = 'ACTIVE', "retiredAt" = NULL WHERE "id" = '${s1}'`, "A retired schedule was switched back on");
+  await db.exec(schedule(s3, 1, "IMMUNIZATION"));
+  await refused(item(s3, 1), "An immunization row without a vaccine dose was accepted");
+  await db.exec(item(s3, 1, `, "vaccineCode", "vaccineName", "doseNumber"`, `, 'BCG', 'BCG', 1`));
+  await refused(item(s3, 2, `, "vaccineCode", "vaccineName", "doseNumber"`, `, 'BCG', 'BCG', 1`), "The same vaccine dose was listed twice");
+  await db.exec(`DELETE FROM "CareScheduleItem" WHERE "scheduleId" = '${s3}'`);
+  await db.exec(`DELETE FROM "CareSchedule" WHERE "id" = '${s3}'`);
+  console.log("verified care schedules: drafts editable, one switched on per kind with an approval note, frozen once on, forward-only status");
+}
 await db.close();

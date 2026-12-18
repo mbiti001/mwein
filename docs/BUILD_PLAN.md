@@ -473,3 +473,47 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
   - future dates, and dates more than 365 days ago (the register's window);
   - a second record for the same date.
 - **Not built:** gravida and parity for these mothers (not asked, so no history is implied); the MOH postnatal register export; CWC/immunization.
+
+## 20. Implemented: care schedules (ANC contacts, postnatal contacts, immunization), as editable drafts
+
+- **Owner instruction (2026-12-18):** do not wait for approved schedules. "Make it as it should appear, we will sort it ourselves."
+  - So each schedule ships as a standard **draft**, laid out as it normally appears, with a source note.
+  - Nothing uses a schedule until a clinical-safety administrator (`admin.clinical_safety`, e.g. the medical director) switches it on and records who checked it and against which guidance.
+  - The AGENTS.md rule ("verified against current Kenyan guidance before activation") is kept with the facility.
+- **Administration → Care schedules**, three tabs: ANC contacts · Postnatal contacts · Immunization.
+  - **Start a draft from the standard layout**, then edit rows: name; due day; window from/until; for vaccines, code, vaccine, dose, route, site and optional.
+  - Rows can be added, removed and reordered.
+  - **Save draft**, then **Switch on…**, which asks for an approval note and a confirmation.
+  - A switched-on version is frozen. **Make a new draft from version N** starts the next version. Switching a new version on retires the old one in the same transaction.
+- **Standard drafts** (`src/lib/care-schedules.ts`, `STANDARD_DRAFTS`):
+  - ANC: eight contacts at ≤12, 20, 26, 30, 34, 36, 38 and 40 weeks (WHO 2016 model as used in Kenya).
+  - Postnatal: within 48 hours, 1–2 weeks, 4–6 weeks, 4–6 months.
+  - Immunization: the KEPI childhood schedule, from BCG/OPV0 at birth through Measles-Rubella 2 at 18 months, with vitamin A every 6 months to 54 months.
+    - Malaria vaccine and yellow fever are marked optional (county-specific).
+    - The source note asks the team to add a hepatitis B birth dose or HPV if current guidance includes them.
+  - Every row must be checked by the facility before switching on.
+- Migration `20261218090000_care_schedules`: additive; rollback in `ROLLBACK.md`.
+  - Tables `CareSchedule` (versioned per facility and kind) and `CareScheduleItem`.
+  - The database enforces:
+    - a schedule is inserted only as a draft;
+    - one switched-on schedule per facility and kind;
+    - switching on needs an approver, a time and a note of at least 10 characters;
+    - status moves only DRAFT → ACTIVE → RETIRED;
+    - active and retired versions and their rows are frozen;
+    - only immunization rows name a vaccine dose, each dose at most once per schedule.
+- **APIs** (all need `admin.clinical_safety`; each write is audited in the same serializable transaction):
+
+  | Route | Audit event |
+  |---|---|
+  | `GET/POST /api/care-schedules` | `CARE_SCHEDULE_DRAFTED` (POST) |
+  | `PUT /api/care-schedules/[id]` | `CARE_SCHEDULE_DRAFT_UPDATED` |
+  | `POST /api/care-schedules/[id]/activate` | `CARE_SCHEDULE_ACTIVATED`, with the approval note as its reason |
+  | `POST /api/care-schedules/[id]/copy` | `CARE_SCHEDULE_DRAFTED` |
+
+- **Registers:** once a schedule is switched on, the ANC and Postnatal registers show a "Scheduled:" line with the next scheduled contact and its date.
+  - A contact inside or after a window covers it.
+  - A missed contact is skipped once the next window opens.
+  - It shows "window passed" when the window has ended.
+  - The clinician's follow-up date is still shown as before. Without a switched-on schedule, the registers say the schedule is not switched on yet.
+- **Not built here:** the immunization record and the Child Welfare clinic (next increment, §21); reminders; MOH reports.
+

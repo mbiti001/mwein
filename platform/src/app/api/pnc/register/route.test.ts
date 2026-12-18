@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ permission: vi.fn(), episodes: vi.fn(), records: vi.fn(), disclosure: vi.fn() }));
+const mocks = vi.hoisted(() => ({ permission: vi.fn(), episodes: vi.fn(), records: vi.fn(), disclosure: vi.fn(), schedule: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ requirePermission: mocks.permission }));
 vi.mock("@/lib/disclosure-audit", () => ({ recordDisclosure: mocks.disclosure }));
-vi.mock("@/lib/db", () => ({ db: { pregnancyEpisode: { findMany: mocks.episodes }, servicePointRecord: { findMany: mocks.records } } }));
+vi.mock("@/lib/db", () => ({ db: { pregnancyEpisode: { findMany: mocks.episodes }, servicePointRecord: { findMany: mocks.records }, careSchedule: { findFirst: mocks.schedule } } }));
 import { GET } from "./route";
 
 const actor = { id: "clinician", facilityId: "facility-a", sessionId: "s", facility: { timezone: "Africa/Nairobi" } };
@@ -61,5 +61,21 @@ describe("postnatal register", () => {
     const response = await get();
     expect(response.status).toBe(500);
     expect(JSON.stringify(await response.json())).not.toContain("Synthetic");
+  });
+  it("shows the next scheduled contact only when a postnatal schedule is switched on", async () => {
+    let body = await (await get()).json();
+    expect(body.scheduleActive).toBe(false);
+    expect(body.deliveries[0].nextScheduled).toBeNull();
+    mocks.schedule.mockResolvedValue({ id: "s", version: 1, items: [
+      { label: "Within 48 hours", dueDay: 0, windowStartDay: 0, windowEndDay: 2 },
+      { label: "1–2 weeks", dueDay: 7, windowStartDay: 7, windowEndDay: 14 },
+    ] });
+    body = await (await get()).json();
+    expect(mocks.schedule.mock.calls[0][0].where).toMatchObject({ facilityId: "facility-a", kind: "PNC", status: "ACTIVE" });
+    expect(body.scheduleActive).toBe(true);
+    const twins = body.deliveries.find((row: { id: string }) => row.id === "d1");
+    expect(twins.nextScheduled).toMatchObject({ label: "1–2 weeks", dueDate: "2026-12-05", overdue: false });
+    const home = body.deliveries.find((row: { id: string }) => row.id === "d2");
+    expect(home.nextScheduled).toMatchObject({ label: "Within 48 hours", dueDate: "2026-12-04", windowEnd: "2026-12-06", overdue: false });
   });
 });

@@ -322,7 +322,7 @@
       "methodExceptions": {}
     },
     "anc/register": {
-      "sourceSha256": "86a60e1836b3813c24d834f9af69cc1c34d2cf0b9081b3d06696ce28d6265f1a",
+      "sourceSha256": "942f7d06e3a6466e63fd769bc38066cafa9a8269a49a6abd41705be6ea31141e",
       "methodExceptions": {}
     },
     "clinics/[code]": {
@@ -384,7 +384,7 @@
       "methodExceptions": {}
     },
     "pnc/register": {
-      "sourceSha256": "170bbef7d906045407bd6ccc8b890e55c204491cd079423dc06d5eced6b19a79",
+      "sourceSha256": "140ddfbb385aefd3d1445ac3c829648bb025fd4cfe51d677ddc03dd2fddff7d5",
       "methodExceptions": {}
     },
     "today": {
@@ -409,6 +409,22 @@
     },
     "visits/[id]/refills": {
       "sourceSha256": "3497fc658ae8dd742820a783bbc57f9aa3a299dd9b1b58096f3d076fd767c547",
+      "methodExceptions": {}
+    },
+    "care-schedules": {
+      "sourceSha256": "e6605fe73eb4340a088b51a6175802cb2f5552eb8cd73b700942c6034e5bc0c2",
+      "methodExceptions": {}
+    },
+    "care-schedules/[id]": {
+      "sourceSha256": "7837ac0da8ef14ac8977d46b4b83494d2f3702eb5aa3e3e7dbd6e60b89bbc341",
+      "methodExceptions": {}
+    },
+    "care-schedules/[id]/activate": {
+      "sourceSha256": "7661c169129472b6529ff475e3f16d769f4a9c8857be0ef62199982a9a0fba50",
+      "methodExceptions": {}
+    },
+    "care-schedules/[id]/copy": {
+      "sourceSha256": "395c9125b15a4764512020b14d949da9becab62fd3cbde08ec0c18f9548d292a",
       "methodExceptions": {}
     }
   }

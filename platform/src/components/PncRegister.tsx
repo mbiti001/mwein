@@ -10,12 +10,13 @@ type DeliveryRow = {
   id: string; source?: string; mother: Person; deliveryDate: string; daysSinceDelivery: number; deliveryMode: string | null; deliveryPlace: string | null;
   liveBirths: number | null; stillbirths: number | null; newborns: Person[]; babiesToLink: number;
   pncContacts: number; lastContact: string | null; nextContact: string | null; overdue: boolean;
+  nextScheduled?: { label: string; dueDate: string; overdue: boolean } | null;
 };
 type VisitRow = {
   id: string; visitId: string; visitNumber: string; date: string; patient: Person; reviewType: string; deliveryDate: string | null;
   deliverySource: "LINKED" | "RECORDED_AT_VISIT" | null; daysPostpartum: number | null; mother: Person | null; riskLevel: string | null; nextContact: string | null;
 };
-type RegisterData = { today: string; view: "deliveries" | "visits"; summary: { deliveries: number; babiesToLink: number; noPncContact: number; overdue: number }; deliveries: DeliveryRow[]; visits: VisitRow[]; truncated: boolean };
+type RegisterData = { today: string; view: "deliveries" | "visits"; scheduleActive?: boolean; summary: { deliveries: number; babiesToLink: number; noPncContact: number; overdue: number }; deliveries: DeliveryRow[]; visits: VisitRow[]; truncated: boolean };
 type SearchPatient = Person & { dateOfBirth?: string | null; sexAtBirth?: string };
 
 const displayDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-KE", { timeZone: "UTC", dateStyle: "medium" });
@@ -44,7 +45,7 @@ export default function PncRegister({ permissions, onRecord }: { permissions: st
     </nav>
     <section className="card">
       <div className="cardHead"><div><h2>{view === "deliveries" ? "Deliveries" : "Postnatal attendances"}</h2>
-        <p>The postnatal contact schedule is not configured yet: next-contact dates come from each clinician's follow-up date.</p></div></div>
+        <p>{data?.scheduleActive ? "Next-contact dates come from each clinician's follow-up date; the scheduled contact comes from the postnatal schedule switched on in Administration." : "The postnatal contact schedule is not switched on yet (Administration → Care schedules): next-contact dates come from each clinician's follow-up date."}</p></div></div>
       <div className="queueTools noPrint"><label>Find a mother or baby<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name or patient number" /></label>
         {data && <span role="status">{view === "deliveries" ? `${deliveries.length} of ${data.deliveries.length}` : `${visits.length} of ${data.visits.length}`} listed</span>}</div>
       {loading && !data && <p role="status">Loading the postnatal register…</p>}
@@ -64,7 +65,8 @@ export default function PncRegister({ permissions, onRecord }: { permissions: st
             {row.babiesToLink > 0 && <span className="ancFlags"><span className="ancFlag warning">{row.babiesToLink} to link</span></span>}</td>
           <td data-label="Postnatal contacts"><strong>{row.pncContacts}</strong>
             <span className="workflowCellMeta">{row.lastContact ? `Last ${displayDate(row.lastContact)}` : "No postnatal contact yet"}</span>
-            {row.nextContact && <span className={`workflowCellMeta ${row.overdue ? "dangerText" : ""}`}>Next {displayDate(row.nextContact)}{row.overdue ? " — missed" : ""}</span>}</td>
+            {row.nextContact && <span className={`workflowCellMeta ${row.overdue ? "dangerText" : ""}`}>Next {displayDate(row.nextContact)}{row.overdue ? " — missed" : ""}</span>}
+            {row.nextScheduled && <span className={`workflowCellMeta scheduledContact ${row.nextScheduled.overdue ? "dangerText" : ""}`}>Scheduled: {row.nextScheduled.label} · {displayDate(row.nextScheduled.dueDate)}{row.nextScheduled.overdue ? " — window passed" : ""}</span>}</td>
           <td data-label="Action" className="noPrint">
             {canLink && row.babiesToLink > 0 && linking !== row.id && <button type="button" className="secondary" onClick={() => { setLinking(row.id); setNotice(""); }}>Link baby's record</button>}
             {canLink && linking === row.id && <LinkNewborn delivery={row} onCancel={() => setLinking(null)} onLinked={async baby => { setLinking(null); setNotice(`${baby.fullName} is linked to ${row.mother.fullName}'s delivery of ${displayDate(row.deliveryDate)}.`); await refresh(true); }} />}

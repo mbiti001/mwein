@@ -49,7 +49,7 @@ test("the postnatal register lists deliveries with babies, contacts and what is 
   await expect(row).toContainText("1 to link");
   await expect(row).toContainText("missed");
   await expect(page.getByRole("row", { name: /Synthetic Akinyi Mother/ })).toContainText("No postnatal contact yet");
-  await expect(page.getByText("The postnatal contact schedule is not configured yet")).toBeVisible();
+  await expect(page.getByText(/The postnatal contact schedule is not switched on yet|postnatal schedule switched on in Administration/)).toBeVisible();
 });
 
 test("a clinician links the second twin's record from the register", async ({ page }) => {
