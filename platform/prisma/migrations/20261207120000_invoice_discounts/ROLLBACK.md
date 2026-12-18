@@ -15,3 +15,6 @@ DROP TRIGGER "InvoiceDiscount_guard" ON "InvoiceDiscount";
 DROP FUNCTION "invoice_discount_guard"();
 DROP TABLE "InvoiceDiscount";
 ```
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261207120000_invoice_discounts';`

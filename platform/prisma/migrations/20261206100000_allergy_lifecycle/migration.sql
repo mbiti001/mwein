@@ -9,9 +9,12 @@ ADD COLUMN     "endNote" TEXT,
 ADD COLUMN     "endReason" TEXT,
 ADD COLUMN     "endedAt" TIMESTAMP(3),
 ADD COLUMN     "endedById" UUID,
-ADD COLUMN     "recordedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
+ADD COLUMN     "recordedAt" TIMESTAMP(3),
 ADD COLUMN     "recordedById" UUID,
 ADD COLUMN     "verification" TEXT NOT NULL DEFAULT 'UNCONFIRMED';
+
+-- Existing allergies keep an empty recordedAt (their recording time is unknown); new ones are stamped.
+ALTER TABLE "Allergy" ALTER COLUMN "recordedAt" SET DEFAULT CURRENT_TIMESTAMP;
 
 -- CreateIndex
 CREATE INDEX "Allergy_patientId_active_idx" ON "Allergy"("patientId", "active");

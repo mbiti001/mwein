@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASELINE_MIGRATION, compareProblems, migrationProblems, provisioningProblems, repositoryMigrations } from "./live-release-checks.mjs";
+import { BASELINE_MIGRATION, addressProblems, compareProblems, migrationProblems, provisioningProblems, repositoryMigrations } from "./live-release-checks.mjs";
 
 const repo = ["a_init", BASELINE_MIGRATION, "20261206090000_payer_coverage", "20261220090000_summary_reports"];
 const rows = names => names.map(name => ({ name, finished: true, rolledBack: false }));
@@ -37,9 +37,22 @@ describe("live release provisioning and copy checks", () => {
     expect(problems.join("\n")).toMatch(/open clinic DM/);
     expect(problems.join("\n")).toMatch(/FINANCE_MANAGER only/);
   });
-  it("compares the live database with its restored copy", () => {
-    const live = { counts: { Patient: 3, Visit: 4, Invoice: 2, AuditEvent: 9 }, auditDigest: "abc" };
-    expect(compareProblems(live, structuredClone(live))).toEqual([]);
-    expect(compareProblems(live, { counts: { ...live.counts, Visit: 3 }, auditDigest: "abd" })).toEqual(["Visit: live 4, copy 3", "the audit chains differ"]);
+  it("accepts a live database that only grew after the dump and refuses a restore that lost or changed data", () => {
+    const copy = { counts: { Patient: 3, Visit: 4, AuditEvent: 9 }, auditDigest: "abc" };
+    expect(compareProblems({ counts: { Patient: 3, Visit: 6, AuditEvent: 12 }, auditDigest: "abc" }, copy)).toEqual([]);
+    const problems = compareProblems({ counts: { Patient: 2, AuditEvent: 9, Invoice: 1 }, auditDigest: "abd" }, copy);
+    expect(problems).toEqual([
+      "Patient: the copy has more rows than live", "Visit exists in the copy but not in live",
+      "Invoice is missing from the restored copy", "the copy's audit chain is not the start of the live audit chain",
+    ]);
+    expect(problems.join(" ")).not.toMatch(/\d/);
+  });
+});
+
+describe("live release database address", () => {
+  it("refuses the pooled address and accepts the direct one", () => {
+    expect(addressProblems("postgresql://u:p@ep-quiet-sun-123-pooler.eu-central-1.aws.neon.tech/db?sslmode=require")).toHaveLength(1);
+    expect(addressProblems("postgresql://u:p@ep-quiet-sun-123.eu-central-1.aws.neon.tech/db?sslmode=require")).toEqual([]);
+    expect(addressProblems("not a url")).toHaveLength(1);
   });
 });

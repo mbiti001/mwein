@@ -1,8 +1,8 @@
 # Release checklist: 1.9.0
 
-Status: **candidate.** The owner approved releasing to the live site on 2026-12-19. The live steps run in the GitHub workflow **"Release to the live site"** (`.github/workflows/live-release.yml`). Each stage is started by hand and waits for the owner's **Approve** in the `live-release` environment. Fill in each `[ ]` with who, when and the run link, and copy the results into the dated evidence JSON.
+Status: **candidate.** The owner approved releasing to the live site on 2026-12-18. The live steps run in the GitHub workflow **"Release to the live site"** (`.github/workflows/live-release.yml`). Each stage is started by hand and waits for the owner's **Approve** in the `live-release` environment. Fill in each `[ ]` with who, when and the run link, and copy the results into the dated evidence JSON.
 
-General rules: [README.md](README.md) and [OPERATIONS.md](../../OPERATIONS.md#mandatory-independent-test-and-retest-gate). The repository is public, so the workflow prints counts, migration names and setting names only, never patient data.
+General rules: [README.md](README.md) and [OPERATIONS.md](../../OPERATIONS.md#mandatory-independent-test-and-retest-gate). The repository is public, so the workflow prints migration names, setting names and yes/no results only, never patient data, row counts or connection details.
 
 ## 0. Starting point
 
@@ -15,61 +15,73 @@ General rules: [README.md](README.md) and [OPERATIONS.md](../../OPERATIONS.md#ma
 | Patient use | Unchanged: on hold until `ops:patient-use-verify` and owner approval |
 
 ## 1. Owner one-time setup
-- [ ] GitHub → repository **Settings → Environments → New environment** `live-release`. Tick **Required reviewers** and add yourself. Optionally limit deployment branches and tags to `mwein-v*`.
-- [ ] In that environment, add the secret `LIVE_DATABASE_URL`: the live Neon **unpooled** connection string. Find it in Vercel → `mwein-hmis-platform` → Storage → the database → `.env.local` → `DATABASE_URL_UNPOOLED`.
-- [ ] In that environment, add the secret `VERCEL_TOKEN`: Vercel → Account Settings → Tokens → Create, scoped to `mbitis-projects`, with a short expiry (for example 7 days). Delete it after the release.
+- [ ] GitHub → repository **Settings → Environments → New environment** `live-release`:
+  - tick **Required reviewers** and add yourself; leave **Prevent self-review** off (you start and approve the runs yourself);
+  - under **Deployment branches and tags**, choose **Selected branches and tags** and add the tag rule `mwein-v*`. This is required: the workflow refuses to run from anything but the release tag.
+- [ ] Add these **environment secrets** to `live-release` (never paste them in chat or in an issue):
+  - `LIVE_DATABASE_URL`: the live Neon **unpooled** (direct) connection string. Vercel → `mwein-hmis-platform` → Storage → the database → `.env.local` → `DATABASE_URL_UNPOOLED`. The workflow refuses a `-pooler` address.
+  - `VERCEL_TOKEN`: Vercel → Account Settings → Tokens → Create, scoped to `mbitis-projects`, with a short expiry (for example 7 days). Delete it after the release.
+  - `NEON_API_KEY`: Neon console (Vercel → Storage → the database → Open in Neon) → Account settings → API keys → Create. Delete it after the release.
+  - `NEON_PROJECT_ID`: Neon console → the project → Settings → General → Project ID.
 
 ## 2. Freeze
 - [ ] Hosted CI is green on the candidate SHA: types, unit tests, migrations, build and browser suite.
 - [ ] Independent test and retest gate: reviewers, scope, results and resolutions recorded in the evidence JSON. Unresolved findings block the release.
 - [ ] Tag `mwein-v1.9.0` at the frozen SHA and push it. A tag that already exists must point at the same SHA.
 
+How to start a stage: **Actions → Release to the live site → Run workflow**. Under **Use workflow from**, choose **Tags → `mwein-v1.9.0`**. Pick the stage, paste the full SHA, then **Approve** the run when GitHub asks. If several runs are queued, GitHub keeps only the newest waiting one; start one stage at a time.
+
 ## 3. Stage `check` (read-only on live)
-- [ ] Live `/api/health` reports source `e24baeaf…`.
+- [ ] Live `/api/health` reports source `e24baeaf…`. Vercel settings match PRODUCTION_LINKS.md (automatic domain assignment off, previews disabled, root `platform`, protection `all_except_custom_domains`); the alias inventory is recorded.
+- [ ] Audit coverage of every API route is reviewed for this source.
 - [ ] `live-release-checks before`:
-  - the live migrations end at the baseline, with none failed;
+  - the live migrations end at the baseline, with none failed, and the address is the direct one;
   - no duplicate order charges or consultation fees (migration `20261206130000` would abort);
-  - the count of 0.00 claim lines is recorded (kept: the check is added `NOT VALID`).
-- [ ] Vercel readback (`autoAssignCustomDomains`, `previewDeploymentsDisabled`, protection, production branch, aliases) is recorded.
-- [ ] Backup: `ops:backup` of live is restored into the runner's own PostgreSQL. `compare` shows identical Patient, Visit, Invoice and AuditEvent counts and the same audit chain. The dump is deleted with the runner and never uploaded.
-- [ ] Rehearsal on the restored copy passes `live-release-checks after`: all 19 migrations, the payer permission, and the required tariffs.
+  - no allergy records that break the new severity or substance rules (they could never be ended);
+  - whether any 0.00 claim lines exist is recorded (kept: the check is added `NOT VALID`); the live PostgreSQL version is recorded.
+- [ ] `prisma migrate status` on live lists exactly 19 pending migrations.
+- [ ] Backup: `ops:backup` of live is restored into the runner's own PostgreSQL 18. `compare` shows every table present on both sides, no table with more rows in the copy than in live, and the copy's audit chain equal to the start of the live chain. The dump is deleted with the runner and never uploaded.
+- [ ] Rehearsal on the restored copy: all 19 migrations apply (names listed), the payer permission is provisioned and `live-release-checks after` passes.
 
 ## 4. Stage `migrate-and-stage`
-- [ ] **Owner, just before starting:** create the restore point. Vercel → Storage → the live database → Open in Neon → Branches → **Create branch** from `main`, named for example `pre-1.9.0`, at the current point in time. Enter that name as `restore_point`.
+- [ ] Tell staff not to check patients in during the window if possible (visits checked in on 1.8.0 meanwhile get their clinic at promotion).
 - [ ] Workflow:
   - `before` again;
-  - `npm run release:migrate`;
+  - creates the Neon restore point `pre-1.9.0-<run id>` from the live branch and waits until it is ready (its name is in the run summary). It is a copy inside the same Neon project, so it is not an off-site backup;
+  - `npm run release:migrate` (migration names only in the log);
   - payer permission;
   - `after` passes on live;
-  - `vercel deploy --prod --skip-domain` with `DEPLOYMENT_VERSION`/`RELEASE_BRANCH` set;
-  - the deployment URL and ID are printed.
-- [ ] **Owner smoke test** on the staged URL, signed in to Vercel. Use clearly labelled made-up patients only, and void or cancel them afterwards:
-  - sign in with MFA;
-  - outpatient check-in → triage → consultation → order;
-  - medicine refill check-in;
-  - invoice with a discount, then payment;
-  - ANC check-in with pregnancy evidence;
-  - PNC delivery without ANC;
-  - CWC check-in;
-  - Reports → start a MOH 711.
+  - deploys a `git archive` of the tagged `platform` folder with `vercel deploy --prod --skip-domain`, with `DEPLOYMENT_VERSION`/`RELEASE_BRANCH` set; records the archive's sha256 and the deployment URL and ID.
+- [ ] **Owner check** on the staged URL, signed in to Vercel: sign in with MFA and open the main screens (check-in, triage, consultation, pharmacy, billing, specialty clinics, reports). **View only:** this is the live database, so do not create patients, visits or invoices.
+
+### If a stage fails
+- **Before the migration step:** nothing changed. Fix the cause and run the stage again.
+- **During the migration:** stop; do not re-run. Live still serves 1.8.0, which keeps working on a partly migrated schema (every migration is additive). The run summary names the migration and the Prisma error code. Choose with the coordinator:
+  - restore the Neon restore point (Neon → Branches → the restore point → Restore onto the live branch), then start again from `check`; or
+  - correct the cause, mark the failed migration with `prisma migrate resolve --rolled-back <name>` (or `--applied` if it did finish) and run `migrate-and-stage` again.
+- **After the migration, before or during the deploy:** run `stage-only`. It checks `after` on live and deploys again; it does not migrate.
 
 ## 5. Stage `promote`
-- [ ] Live is still `e24baeaf…` before promotion. The staged deployment belongs to the live project, was built from the SHA and is READY.
-- [ ] `vercel promote`, then `ops:release-verify` against `https://mwein-hmis-platform.vercel.app` (SHA, 1.9.0, `EXPECTED_MIGRATION`) and the login page returns 200.
-- [ ] `autoAssignCustomDomains` is false (turned off again if promotion flipped it) and previews are still disabled. The alias inventory is unchanged apart from the production alias.
+- [ ] Live is still `e24baeaf…` and `after` passes. The staged deployment belongs to the live project, targets production, was built from the SHA with `release=1.9.0` and is READY.
+- [ ] `vercel promote`, then the clinic-code backfill for visits checked in during the window.
+- [ ] `ops:release-verify` against `https://mwein-hmis-platform.vercel.app` (SHA, 1.9.0, `EXPECTED_MIGRATION`); the sign-in page returns HTTP 200.
+- [ ] Automatic domain assignment is false (turned off again if promotion flipped it), previews are still disabled, protection is unchanged, and the alias inventory differs from the one before only in `mwein-hmis-platform.vercel.app`, which now points at the promoted deployment.
+- [ ] Every alternate host still redirects to the live address with 307, keeping path and query (PRODUCTION_LINKS.md records 13).
 - [ ] The EMR link on the public site still opens the production origin.
+- `verify` re-runs these after-promotion checks at any time without changing anything.
 
 ## 6. Record
-- [ ] `certification/releases/<date>-1.9.0.json` in the 1.8.0 structure, with `changesToPrismaMigrationsOrSchema: true` and `provisioningPerformed: true`, plus the CI run, reviews, backup (Neon branch name and restore-verified counts), deployment ID and live verification.
+- [ ] `certification/releases/<date>-1.9.0.json` in the 1.8.0 structure, with `changesToPrismaMigrationsOrSchema: true` and `provisioningPerformed: true`, plus the CI run, reviews, backup (Neon restore point, restore-verified compare), deployment ID, archive sha256 and live verification.
 - [ ] `versions.json`: 1.9.0 → `deployed`, with `deploymentId` and `evidence`.
-- [ ] Owner deletes the `VERCEL_TOKEN`. Keep the Neon branch until 1.9.0 has run cleanly for an agreed period.
+- [ ] Owner deletes the `VERCEL_TOKEN` and `NEON_API_KEY`. Keep the Neon restore point until 1.9.0 has run cleanly for an agreed period.
 
 ## Rollback
 - **Before `promote`:** nothing to undo on the site, which still serves 1.8.0. The migrations are additive: no column is dropped or renamed, and every new required column has a default. 1.8.0 keeps working on the migrated schema; the new constraints only refuse duplicate charges and invalid new records.
-- **After `promote`:** re-promote `dpl_GqyVZE2MoifC7Gdyg13vr5SAw6Bz` (Vercel → Deployments → Promote).
-- **Data:** if the data itself must go back, restore the Neon branch `pre-1.9.0` (Neon → Branches → Restore). This discards everything written after the branch was created, so decide early and record it.
+- **After `promote`:** re-promote `dpl_GqyVZE2MoifC7Gdyg13vr5SAw6Bz` (Vercel → Deployments → Promote), then re-check aliases and settings as in section 5.
+- **Data:** if the data itself must go back, restore the Neon restore point. This discards everything written after it was created, so decide early and record it.
+- **Single migrations:** each migration's `ROLLBACK.md` describes its own reversal. Reverse them newest first (`20261220090000` back to `20261206090000`), and only with approval.
 
 ## Owner decisions
 1. Version **1.9.0** (2026-12-11).
 2. Family Planning prices as seeded by `20261208090000_fp_consultation_rule` (2026-12-11).
-3. Release to the live project through the GitHub workflow with approval at each stage, with a Neon restore point as the retained backup (2026-12-19).
+3. Release to the live project through the GitHub workflow with approval at each stage, with a Neon restore point as the retained backup (2026-12-18).

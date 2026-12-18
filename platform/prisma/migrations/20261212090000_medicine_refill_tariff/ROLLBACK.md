@@ -11,4 +11,6 @@ with approval.
 2. Only if that count is 0 and the item was created by this migration (its price version has
    reason 'Medicine refill check-in carries no consultation fee'): delete that price version and
    then the item.
-3. Remove the `_prisma_migrations` row for this migration.
+3. The refill clinic may have been opened by this migration. To close it, an administrator closes it
+   in the clinic registry (audited); do not change it in SQL.
+4. Remove the `_prisma_migrations` row for this migration.

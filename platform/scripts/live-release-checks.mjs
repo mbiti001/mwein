@@ -4,13 +4,14 @@
 //   node scripts/live-release-checks.mjs before   -> live is still at the 1.8.0 baseline, safe to migrate
 //   node scripts/live-release-checks.mjs after    -> every release migration finished; tariffs and grants in place
 //   node scripts/live-release-checks.mjs compare  -> DATABASE_URL and COMPARE_DATABASE_URL hold the same data
+//   node scripts/live-release-checks.mjs backfill -> (writes) gives visits checked in by 1.8.0 during the
+//                                                    release window their clinic code; safe to repeat
 import pg from "pg";
 import { readdirSync, appendFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const BASELINE_MIGRATION = "20261109183000_order_price_handoff";
-export const COUNTED_TABLES = ["Patient", "Visit", "Invoice", "AuditEvent"];
 export const REQUIRED_TARIFFS = ["CONSULT-MEDICINE REFILL", "CONSULT-FAMILY PLANNING", "FP-IUCD-INSERTION", "FP-IUCD-REMOVAL", "FP-IMPLANT-REMOVAL"];
 
 export function repositoryMigrations(root = path.resolve(import.meta.dirname, "..")) {
@@ -34,6 +35,13 @@ export function migrationProblems(applied, repository, expectedLatest) {
   return problems;
 }
 
+/** The release must talk to the database directly: a pooled (PgBouncer) address breaks migrations. */
+export function addressProblems(url) {
+  let host;
+  try { host = new URL(url).hostname; } catch { return ["the database address is not a valid URL"]; }
+  return host.includes("-pooler") ? ["the database address is the pooled one; use the direct (unpooled) address"] : [];
+}
+
 /** Problems found after the release: tariffs, clinic prices and the payer grant. */
 export function provisioningProblems({ facilities, tariffs, clinicGaps, payerRoles }) {
   const problems = [];
@@ -48,11 +56,20 @@ export function provisioningProblems({ facilities, tariffs, clinicGaps, payerRol
   return problems;
 }
 
+/**
+ * The restored copy against live, like for like. Live keeps changing after the dump, so every table
+ * may only have grown (rows are not deleted in this system), and the audit chain of the copy must be
+ * exactly the start of the live chain: same events up to the copy's last sequence per facility.
+ * Messages carry table names only, never row counts (the logs are public).
+ */
 export function compareProblems(live, copy) {
   const problems = [];
-  for (const table of COUNTED_TABLES)
-    if (live.counts[table] !== copy.counts[table]) problems.push(`${table}: live ${live.counts[table]}, copy ${copy.counts[table]}`);
-  if (live.auditDigest !== copy.auditDigest) problems.push("the audit chains differ");
+  for (const [table, count] of Object.entries(copy.counts)) {
+    if (!(table in live.counts)) problems.push(`${table} exists in the copy but not in live`);
+    else if (count > live.counts[table]) problems.push(`${table}: the copy has more rows than live`);
+  }
+  for (const table of Object.keys(live.counts)) if (!(table in copy.counts)) problems.push(`${table} is missing from the restored copy`);
+  if (live.auditDigest !== copy.auditDigest) problems.push("the copy's audit chain is not the start of the live audit chain");
   return problems;
 }
 
@@ -60,11 +77,15 @@ async function tableExists(client, table) {
   return (await client.query(`SELECT to_regclass($1) IS NOT NULL AS present`, [`public."${table}"`])).rows[0].present;
 }
 
-async function snapshot(client) {
+async function snapshot(client, auditLimits) {
+  const tables = (await client.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1`)).rows.map(row => row.table_name);
   const counts = {};
-  for (const table of COUNTED_TABLES) counts[table] = Number((await client.query(`SELECT count(*) FROM "${table}"`)).rows[0].count);
-  const auditDigest = (await client.query(`SELECT md5(coalesce(string_agg("eventHash", ',' ORDER BY "eventHash"), '')) AS digest FROM "AuditEvent"`)).rows[0].digest;
-  return { counts, auditDigest };
+  for (const table of tables) counts[table] = Number((await client.query(`SELECT count(*) FROM "${table.replaceAll('"', '""')}"`)).rows[0].count);
+  // Last chain position per facility and chain version; the live digest is taken up to the copy's.
+  const limits = auditLimits ?? Object.fromEntries((await client.query(`SELECT "facilityId" || '|' || "chainVersion" AS key, max(sequence)::text AS last FROM "AuditEvent" WHERE sequence IS NOT NULL GROUP BY 1`)).rows.map(row => [row.key, row.last]));
+  const auditDigest = (await client.query(`SELECT md5(coalesce(string_agg(a."eventHash", ',' ORDER BY a."eventHash"), '')) AS digest FROM "AuditEvent" a
+    WHERE a.sequence IS NULL OR a.sequence <= (SELECT value::bigint FROM jsonb_each_text($1::jsonb) WHERE key = a."facilityId" || '|' || a."chainVersion")`, [JSON.stringify(limits)])).rows[0].digest;
+  return { counts, auditDigest, limits };
 }
 
 async function appliedMigrations(client) {
@@ -75,15 +96,20 @@ async function before(client, repository) {
   const problems = migrationProblems(await appliedMigrations(client), repository, BASELINE_MIGRATION);
   const duplicateOrderCharges = Number((await client.query(`SELECT count(*) FROM (SELECT "orderId" FROM "InvoiceItem" WHERE "orderId" IS NOT NULL AND "serviceCode" NOT LIKE 'MED-%' GROUP BY "orderId" HAVING count(*) > 1) d`)).rows[0].count);
   const duplicateConsultations = Number((await client.query(`SELECT count(*) FROM (SELECT "invoiceId" FROM "InvoiceItem" WHERE "serviceCode" LIKE 'CONSULT-%' GROUP BY "invoiceId" HAVING count(*) > 1) d`)).rows[0].count);
-  if (duplicateOrderCharges) problems.push(`${duplicateOrderCharges} order(s) charged more than once: migration 20261206130000 would abort`);
-  if (duplicateConsultations) problems.push(`${duplicateConsultations} invoice(s) with more than one consultation fee: migration 20261206130000 would abort`);
+  if (duplicateOrderCharges) problems.push("some orders are charged more than once: migration 20261206130000 would abort");
+  if (duplicateConsultations) problems.push("some invoices carry more than one consultation fee: migration 20261206130000 would abort");
+  // Allergies the new severity and substance rules would refuse could never be ended afterwards.
+  const badAllergies = Number((await client.query(`SELECT count(*) FROM "Allergy" WHERE ("severity" IS NOT NULL AND "severity" NOT IN ('MILD', 'MODERATE', 'SEVERE', 'UNKNOWN')) OR length(btrim("substance")) NOT BETWEEN 2 AND 160`)).rows[0].count);
+  if (badAllergies) problems.push("some allergy records break the new severity or substance rules: correct them in 1.8.0 first");
   const zeroClaimLines = await tableExists(client, "ClaimLine") ? Number((await client.query(`SELECT count(*) FROM "ClaimLine" WHERE "amount" <= 0`)).rows[0].count) : 0;
-  return { problems, facts: { duplicateOrderCharges, duplicateConsultations, zeroOrNegativeClaimLines: zeroClaimLines, ...(await snapshot(client)) } };
+  const serverVersion = (await client.query(`SHOW server_version`)).rows[0].server_version.split(" ")[0];
+  return { problems, facts: { zeroOrNegativeClaimLinesPresent: zeroClaimLines > 0, serverVersion } };
 }
 
 async function after(client, repository) {
   const latest = repository.at(-1);
   const problems = migrationProblems(await appliedMigrations(client), repository, latest);
+  if (process.env.EXPECTED_MIGRATION && process.env.EXPECTED_MIGRATION !== latest) problems.push(`the release expects ${process.env.EXPECTED_MIGRATION} but its newest migration is ${latest}`);
   const facilities = (await client.query(`SELECT code FROM "Facility" ORDER BY code`)).rows.map(row => row.code);
   const tariffs = (await client.query(`SELECT f.code AS facility, c.code, c.active, c.currency FROM "CatalogItem" c JOIN "Facility" f ON f.id = c."facilityId" WHERE c.code = ANY($1)`, [REQUIRED_TARIFFS])).rows;
   const clinicGaps = (await client.query(`SELECT f.code AS facility, s.code AS clinic, s."tariffCode" AS tariff FROM "ClinicService" s JOIN "Facility" f ON f.id = s."facilityId"
@@ -91,11 +117,22 @@ async function after(client, repository) {
     WHERE s.active AND s."tariffCode" IS NOT NULL AND s.code <> 'EMERGENCY' AND (c.id IS NULL OR NOT c.active OR c.currency <> 'KES') ORDER BY 1, 2`)).rows;
   const payerRoles = (await client.query(`SELECT r.code FROM "RolePermission" rp JOIN "Role" r ON r.id = rp."roleId" JOIN "Permission" p ON p.id = rp."permissionId" WHERE p.code = 'payers.manage' ORDER BY r.code`)).rows.map(row => row.code);
   problems.push(...provisioningProblems({ facilities, tariffs, clinicGaps, payerRoles }));
-  return { problems, facts: { latestMigration: latest, facilities: facilities.length, payersManage: payerRoles, ...(await snapshot(client)) } };
+  return { problems, facts: { latestMigration: latest, payersManage: payerRoles } };
 }
 
-async function withClient(url, run) {
+// Visits checked in on 1.8.0 between the migration and the promotion have no clinic code; the
+// migration's own backfill, repeated. Only rows still without a code change.
+async function backfill(client) {
+  if (!(await tableExists(client, "ClinicService"))) return { problems: ["the clinic registry is not migrated yet"], facts: {} };
+  const matched = await client.query(`UPDATE "Visit" v SET "clinicCode" = c."code" FROM "ClinicService" c
+    WHERE c."facilityId" = v."facilityId" AND c."checkInName" = v."clinic" AND v."clinicCode" IS NULL`);
+  const diabetes = await client.query(`UPDATE "Visit" SET "clinicCode" = 'DM' WHERE "clinic" = 'DM' AND "clinicCode" IS NULL`);
+  return { problems: [], facts: { visitsUpdated: matched.rowCount + diabetes.rowCount > 0 } };
+}
+
+async function withClient(url, run, { direct = false } = {}) {
   if (!url) throw new Error("The database address is not set");
+  if (direct) { const problems = addressProblems(url); if (problems.length) throw new Error(problems[0]); }
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try { return await run(client); } finally { await client.end(); }
@@ -104,14 +141,16 @@ async function withClient(url, run) {
 async function main(mode) {
   const repository = repositoryMigrations();
   let result;
-  if (mode === "before") result = await withClient(process.env.DATABASE_URL, client => before(client, repository));
-  else if (mode === "after") result = await withClient(process.env.DATABASE_URL, client => after(client, repository));
+  const live = { direct: true };
+  if (mode === "before") result = await withClient(process.env.DATABASE_URL, client => before(client, repository), live);
+  else if (mode === "after") result = await withClient(process.env.DATABASE_URL, client => after(client, repository), live);
+  else if (mode === "backfill") result = await withClient(process.env.DATABASE_URL, client => backfill(client), live);
   else if (mode === "compare") {
-    const live = await withClient(process.env.DATABASE_URL, snapshot);
-    const copy = await withClient(process.env.COMPARE_DATABASE_URL, snapshot);
-    result = { problems: compareProblems(live, copy), facts: { live: live.counts, copy: copy.counts, auditMatches: live.auditDigest === copy.auditDigest } };
-  } else throw new Error("Use: live-release-checks.mjs before | after | compare");
-  const facts = JSON.parse(JSON.stringify(result.facts, (key, value) => key === "auditDigest" ? `${value.slice(0, 12)}…` : value));
+    const copy = await withClient(process.env.COMPARE_DATABASE_URL, client => snapshot(client));
+    const current = await withClient(process.env.DATABASE_URL, client => snapshot(client, copy.limits), live);
+    result = { problems: compareProblems(current, copy), facts: { tablesCompared: Object.keys(current.counts).length, auditChainMatches: current.auditDigest === copy.auditDigest } };
+  } else throw new Error("Use: live-release-checks.mjs before | after | compare | backfill");
+  const { facts } = result;
   const report = { mode, ok: result.problems.length === 0, problems: result.problems, facts };
   console.log(JSON.stringify(report, null, 2));
   if (process.env.GITHUB_STEP_SUMMARY)
@@ -123,6 +162,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try { await main(process.argv[2]); }
   catch (error) {
     // Database errors can echo connection details; print the message class only.
+    // Our own errors (no code) carry fixed text only.
     console.error(`Release check could not run: ${error?.code ? `database error ${error.code}` : error?.message ?? "error"}`);
     process.exitCode = 1;
   }

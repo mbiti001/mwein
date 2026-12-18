@@ -505,12 +505,22 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   const seed = registrySql.slice(registrySql.indexOf('INSERT INTO "ClinicService"'), registrySql.indexOf('ALTER TABLE "Visit" ADD COLUMN "clinicCode"'));
   const backfill = registrySql.slice(registrySql.indexOf('UPDATE "Visit" v SET "clinicCode"'));
   await db.exec(`DELETE FROM "ClinicService" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`);
+  // Priced clinics open; Dialysis, Cancer care, Sickle-cell and Refill have no tariff here and stay closed.
+  await db.exec(`INSERT INTO "CatalogItem" ("id", "facilityId", "category", "code", "name", "unitPrice", "currency", "active", "createdAt", "updatedAt")
+    SELECT gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'PROCEDURE', t.code, t.code, 100, 'KES', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    FROM (VALUES ('CONSULT-OUTPATIENT'), ('CONSULT-ANC'), ('CONSULT-MCH / PNC'), ('CONSULT-DIABETES'), ('CONSULT-HTN'), ('CONSULT-PAEDIATRICS'), ('CONSULT-WALK-IN'), ('CONSULT-OTHER')) AS t(code)
+    ON CONFLICT ("facilityId", "code") DO NOTHING`);
+  await db.exec(`DELETE FROM "CatalogItem" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111' AND "code" IN ('CONSULT-DIALYSIS', 'CONSULT-EMERGENCY', 'CONSULT-MEDICINE REFILL')
+    AND NOT EXISTS (SELECT 1 FROM "InvoiceItem" i WHERE i."catalogItemId" = "CatalogItem"."id")`);
+  await db.exec(`UPDATE "CatalogItem" SET "active" = false WHERE "facilityId" = '11111111-1111-4111-8111-111111111111' AND "code" IN ('CONSULT-DIALYSIS', 'CONSULT-EMERGENCY', 'CONSULT-MEDICINE REFILL')`);
   await db.exec(seed);
   await db.exec(backfill);
   const clinics = (await db.query(`SELECT "code", "checkInName", "tariffCode", "active" FROM "ClinicService" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`)).rows;
   const byCode = Object.fromEntries(clinics.map(row => [row.code, row]));
   for (const code of ["OPD", "ANC", "PNC", "CWC", "FP", "NCD", "DM", "HTN"]) if (!byCode[code]) throw new Error(`Clinic ${code} was not seeded`);
   if (!byCode.OPD.active || byCode.OPD.tariffCode !== "CONSULT-OUTPATIENT" || byCode.CWC.active || byCode.CWC.checkInName !== null) throw new Error("Clinic registry seed opened the wrong clinics");
+  if (byCode.DIALYSIS.active || byCode.REFILL.active || !byCode.EMERGENCY.active || !byCode.ANC.active)
+    throw new Error("Clinic registry seed must open only clinics with an active KES tariff, and always Emergency");
   const visitCodes = (await db.query(`SELECT "clinic", "clinicCode" FROM "Visit" WHERE "facilityId" = '11111111-1111-4111-8111-111111111111'`)).rows;
   if (visitCodes.some(row => row.clinic === "Outpatient" && row.clinicCode !== "OPD")) throw new Error("Visit clinic codes were not backfilled");
   const clinicRejects = async (statement, label) => {
@@ -614,10 +624,15 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
     throw new Error("Medicine refill tariff was not seeded as one active KES 0.00 item with one price version");
   const tariffCode = (await db.query(`SELECT "tariffCode", "active" FROM "ClinicService" WHERE "code" = 'REFILL' AND "facilityId" = '${facility}'`)).rows[0];
   if (!tariffCode || tariffCode.tariffCode !== "CONSULT-MEDICINE REFILL") throw new Error("The REFILL clinic does not point at the seeded tariff");
+  if (!tariffCode.active) throw new Error("The REFILL clinic registered closed for want of a tariff was not opened once the tariff exists");
+  await db.exec(`UPDATE "ClinicService" SET "active" = false, "updatedAt" = "createdAt" + interval '1 minute' WHERE "code" = 'REFILL' AND "facilityId" = '${facility}'`);
   await db.exec(`UPDATE "CatalogItem" SET "unitPrice" = 50 WHERE "code" = 'CONSULT-MEDICINE REFILL' AND "facilityId" = '${facility}'`);
   await db.exec(refillSql);
   rows = await refillItem();
   if (rows.length !== 1 || rows[0].price !== "50.00" || rows[0].versions !== 1) throw new Error("Re-running the refill tariff seed overwrote or duplicated an existing item");
+  if ((await db.query(`SELECT "active" FROM "ClinicService" WHERE "code" = 'REFILL' AND "facilityId" = '${facility}'`)).rows[0].active)
+    throw new Error("Re-running the refill tariff seed reopened a refill clinic an administrator had closed");
+  await db.exec(`UPDATE "ClinicService" SET "active" = true WHERE "code" = 'REFILL' AND "facilityId" = '${facility}'`);
   console.log("verified Medicine refill tariff seeded once per facility without overwriting");
 }
 // ANC pregnancy episodes: one open pregnancy per patient, closure is final, contacts are fixed.

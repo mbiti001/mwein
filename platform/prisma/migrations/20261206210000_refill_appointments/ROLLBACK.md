@@ -10,3 +10,6 @@ ALTER TABLE "Appointment" DROP CONSTRAINT IF EXISTS "Appointment_refill_clinic";
 ALTER TABLE "Appointment" DROP CONSTRAINT IF EXISTS "Appointment_refillPrescriptionId_fkey";
 ALTER TABLE "Appointment" DROP COLUMN IF EXISTS "refillPrescriptionId";
 ```
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261206210000_refill_appointments';`

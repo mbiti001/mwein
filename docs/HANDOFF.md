@@ -4,36 +4,54 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
-## 2026-12-19 — Claude — Release 1.9.0 to the live site: candidate and release workflow
+## 2026-12-18 — Claude — Release 1.9.0 to the live site: candidate and release workflow
 
 **Branch:** `claude/release-1.9.0`, from main after PR 96.
 
 **Why:** the owner asked to put the new EMR on the live project `mwein-hmis-platform` instead of a separate test site. They chose a GitHub release workflow with their approval at each stage. The live database is on Neon.
 
 **What changed:**
-- `.github/workflows/live-release.yml`: runs by hand only. Stages `check`, `migrate-and-stage` and `promote` all run in the `live-release` environment, so the owner approves each one.
-  - Every stage first confirms that the source is the `mwein-v1.9.0` tag and that the live site is still on 1.8.0 (`e24baeaf`).
-  - **check:** read-only on live. Backup, restore into the runner, compare, and a full rehearsal on the copy.
-  - **migrate-and-stage:** needs the owner's Neon restore point. Migrates live, provisions `payers.manage`, then deploys with `--prod --skip-domain`.
-  - **promote:** promotes, runs `ops:release-verify`, and keeps `autoAssignCustomDomains` off and previews disabled.
-- `platform/scripts/live-release-checks.mjs` (`before`, `after`, `compare`) with unit tests. It prints counts and codes only, because the repository is public.
-- `RELEASE_CHECKLIST_1.9.0.md` rewritten for 19 migrations and the workflow. `versions.json` 1.9.0 is now `candidate`.
+- `.github/workflows/live-release.yml`: runs by hand only, from the `mwein-v1.9.0` tag (it refuses any other ref, and the SHA given must equal the tag, the run and the workflow file). Every stage runs in the `live-release` environment, so the owner approves each one. Secrets are given only to the steps that use them; checkout keeps no credentials.
+  - Every stage confirms the source and the live site (still 1.8.0 `e24baeaf` before promotion) and reads back the Vercel settings and alias inventory.
+  - **check:** read-only on live. Audit coverage, `before`, exactly 19 pending migrations, backup → restore into the runner → like-for-like compare, and a full rehearsal on the copy.
+  - **migrate-and-stage:** `before`, creates the Neon restore point through the Neon API and waits until it is ready, migrates live, provisions `payers.manage`, `after`, then deploys a `git archive` of the tagged `platform` folder with `--prod --skip-domain` and checks the deployment's project, target, source and version.
+  - **stage-only:** for a deploy that failed after a good migration.
+  - **promote:** re-checks the deployment, promotes, backfills clinic codes for visits checked in during the window, runs `ops:release-verify`, requires HTTP 200 on the sign-in page, keeps `autoAssignCustomDomains` off, and fails if previews, protection, any alias other than the canonical one, or any of the 307 redirects changed.
+  - **verify:** the after-promotion checks again, read-only.
+  - Migration, restore and backup errors go to files in the runner; the log shows migration names and Prisma error codes only.
+- `platform/scripts/live-release-checks.mjs` (`before`, `after`, `compare`, `backfill`) with unit tests. It prints yes/no results, names and codes only, because the repository is public. It refuses a pooled (`-pooler`) address, and `before` refuses legacy allergies that break the new rules.
+- Migration fixes from the retest gate. These migrations are not yet applied on live, so they could still be corrected:
+  - `20261207090000_clinic_registry` registers a clinic open only where its consultation tariff is an active KES item (Emergency always open). Previously every clinic opened whether priced or not.
+  - `20261212090000_medicine_refill_tariff` opens the refill clinic once its tariff exists, unless the clinic was changed since it was registered.
+  - `20261206100000_allergy_lifecycle` leaves `recordedAt` empty on existing allergies instead of stamping them with the migration time.
+- Route fixes from the retest gate:
+  - a register layout cannot be verified by the person who drafted it;
+  - the consultation-charge response is private (no caching);
+  - discount, discount-reversal and appointment audit events carry the session and facility;
+  - the audit-coverage inventory now follows the immunization routes into `immunization-db.ts`, and eight route reviews are re-pinned.
+- ROLLBACK.md fixes: the `_prisma_migrations` step in ten files; CWC and FP rollbacks no longer suggest edits the identity trigger refuses; FP price history is deleted before its items.
+- `RELEASE_CHECKLIST_1.9.0.md` rewritten for 19 migrations, the five stages, the owner's setup (now including `NEON_API_KEY` and `NEON_PROJECT_ID`) and what to do if a stage fails. The owner's check of the staged build is sign-in and viewing only, because it uses the live database. `versions.json` 1.9.0 is now `candidate`. PRODUCTION_LINKS now names `main` and the workflow.
 
-**Checks run:**
-- `npx tsc --noEmit`: clean.
-- `npx vitest run` on the new checks: 7 passed.
-- actionlint on both workflows: clean.
-- Local rehearsal on PostgreSQL 16: a database built from 1.8.0's own migrations and bootstrap passed `before`; `ops:backup` then `pg_restore` then `compare` matched; `prisma migrate deploy` (19 migrations) then the payer script then `after` passed.
+**Independent retest gate (three reviewers, before the fixes above):** migrations (`npm run test:migrations` passed), authorization and facility isolation, and the workflow. None found a blocker; their must-fix items are the changes above.
+
+**Backlog from the reviews (not in 1.9.0):**
+- a second approver for care schedules;
+- a coverage change after a claim or discount exists;
+- a clear 409 when a share-locked line is cancelled or re-covered;
+- an audit event when the clinic list is seeded on first read;
+- Family Planning method recording; cross-form and family links; PDF; KHIS.
+
+**Checks run:** see the commit message and PR for the final results.
 - 1.8.0 could not be built here: its `unzipper` import needs an uninstalled package. Its compatibility with the migrated schema was assessed from the migration SQL instead: no drops or renames, and every new NOT NULL column has a default.
 
 **Not done:**
-- The owner's setup: the `live-release` environment and its secrets.
-- The independent retest gate and the tag.
+- The owner's setup: the `live-release` environment and its four secrets.
+- The final retest on the frozen SHA and the tag.
 - Every live stage.
 
 ---
 
-## 2026-12-19 — Claude — Test site for the owner (made-up data only)
+## 2026-12-18 — Claude — Test site for the owner (made-up data only)
 
 **Branch:** `claude/demo-test-site`, from main after PR 95.
 

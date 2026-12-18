@@ -46,7 +46,16 @@ END $$;
 CREATE TRIGGER "ClinicService_identity_locked" BEFORE UPDATE ON "ClinicService" FOR EACH ROW EXECUTE FUNCTION "clinic_service_identity_locked"();
 
 INSERT INTO "ClinicService" ("id", "facilityId", "code", "name", "department", "checkInName", "tariffCode", "parentCode", "operatingHours", "population", "active", "sortOrder", "updatedAt")
-SELECT gen_random_uuid(), f."id", s.code, s.name, s.department, s.check_in, s.tariff, s.parent, s.hours, s.population, s.active, s.sort, CURRENT_TIMESTAMP
+SELECT gen_random_uuid(), f."id", s.code, s.name, s.department, s.check_in, s.tariff, s.parent, s.hours, s.population,
+  -- A clinic opens only where its consultation tariff is an active KES item, the same test an
+  -- administrator's opening passes; Emergency stays open so no one is turned away.
+  CASE WHEN s.code = 'EMERGENCY' THEN true
+       ELSE s.active AND EXISTS (
+         SELECT 1 FROM "CatalogItem" t
+         WHERE t."facilityId" = f."id" AND t."code" = s.tariff AND t."active" AND t."currency" = 'KES'
+       )
+  END,
+  s.sort, CURRENT_TIMESTAMP
 FROM "Facility" f
 CROSS JOIN (VALUES
   ('OPD', 'General Outpatient Clinic', 'Outpatient Services', 'Outpatient', 'CONSULT-OUTPATIENT', NULL, '24 hours', 'All ages', true, 10),

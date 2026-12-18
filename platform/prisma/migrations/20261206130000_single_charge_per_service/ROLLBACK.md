@@ -13,3 +13,6 @@ DROP FUNCTION IF EXISTS diagnostic_order_not_duplicated();
 DROP INDEX IF EXISTS "InvoiceItem_single_consultation_fee_key";
 DROP INDEX IF EXISTS "InvoiceItem_single_order_charge_key";
 ```
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261206130000_single_charge_per_service';`

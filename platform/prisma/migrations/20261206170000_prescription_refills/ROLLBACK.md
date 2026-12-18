@@ -11,3 +11,6 @@ ALTER TABLE "Prescription" DROP CONSTRAINT IF EXISTS "Prescription_refillOfId_fk
 ALTER TABLE "Prescription" DROP COLUMN IF EXISTS "refillNumber";
 ALTER TABLE "Prescription" DROP COLUMN IF EXISTS "refillOfId";
 ```
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261206170000_prescription_refills';`

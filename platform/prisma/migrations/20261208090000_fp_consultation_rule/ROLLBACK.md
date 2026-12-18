@@ -9,6 +9,9 @@ approval (destructive for configuration).
 3. Remove the catalogue entries only if no invoice line references them:
    `SELECT count(*) FROM "InvoiceItem" i JOIN "CatalogItem" c ON c.id = i."catalogItemId"
     WHERE c.code IN ('CONSULT-FAMILY PLANNING','FP-IUCD-INSERTION','FP-IUCD-REMOVAL','FP-IMPLANT-REMOVAL');`
+   If that count is 0, delete each item's price history first (`DELETE FROM "CatalogPriceVersion"
+   WHERE "catalogItemId" IN (SELECT id FROM "CatalogItem" WHERE code IN (...the four codes...))`),
+   then the items; the price history refers to them.
    Otherwise deactivate them instead (`active = false`) and keep the price history.
 4. The check-in name of a clinic cannot be cleared once set (identity trigger). Leave the FP row
    inactive rather than editing it.

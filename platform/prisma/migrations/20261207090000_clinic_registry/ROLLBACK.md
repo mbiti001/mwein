@@ -17,3 +17,6 @@ DROP TRIGGER "ClinicService_identity_locked" ON "ClinicService";
 DROP FUNCTION "clinic_service_identity_locked"();
 DROP TABLE "ClinicService";
 ```
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261207090000_clinic_registry';`

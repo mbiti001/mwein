@@ -13,3 +13,6 @@ ALTER TABLE "Prescription" DROP COLUMN IF EXISTS "substitutionAllowed";
 ALTER TABLE "Prescription" DROP COLUMN IF EXISTS "earliestRefillDate";
 ALTER TABLE "Prescription" DROP COLUMN IF EXISTS "refillsAllowed";
 ```
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261206150000_eprescription_portal_fields';`
