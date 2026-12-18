@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import BuildStamp from "@/components/BuildStamp";
 import { releaseIdentity } from "@/lib/release";
+import { isDemoSite } from "@/lib/demo-site";
 import "./styles.css";
 import "./triage.css";
 import "./privacy.css";
@@ -48,7 +49,7 @@ export default async function RootLayout({
   await connection();
   return (
     <html lang="en">
-      <body>{children}<BuildStamp release={releaseIdentity()} /></body>
+      <body>{isDemoSite() && <div className="demoSiteBanner" role="note">TEST SITE – made-up data only. Do not enter real patients.</div>}{children}<BuildStamp release={releaseIdentity()} /></body>
     </html>
   );
 }
