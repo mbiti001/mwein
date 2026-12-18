@@ -121,6 +121,10 @@ jobs:
           curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v4/aliases?projectId=$VERCEL_PROJECT_ID&teamId=$VERCEL_ORG_ID&limit=50" | jq -r '.aliases[] | "\(.alias) -> \(.deploymentId // "redirect")"' | sort | tee -a "$GITHUB_STEP_SUMMARY"
 
       # ---------- check ----------
+      - name: Every API route's audit coverage is reviewed for this source
+        if: inputs.stage == 'check'
+        working-directory: platform
+        run: ENFORCE_AUDIT_COVERAGE=true node scripts/audit-coverage.mjs | jq '{routes, gaps, unclassified, aliases}' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Live database is at the 1.8.0 baseline and safe to migrate
         if: inputs.stage == 'check'
         working-directory: platform

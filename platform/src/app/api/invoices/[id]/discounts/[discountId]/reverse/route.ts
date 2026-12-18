@@ -25,7 +25,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const balance = Math.max(0, Math.round((eligible - credited) * 100) / 100);
       await tx.invoice.update({ where: { id }, data: { status: balance < 0.005 ? "PAID" : paid > 0 ? "PART_PAID" : "OPEN" } });
       await appendAudit(tx, {
-        userId: user.id, action: "INVOICE_DISCOUNT_REVERSED", entityType: "Invoice", entityId: id,
+        userId: user.id, sessionId: user.sessionId, facilityId: user.facilityId, action: "INVOICE_DISCOUNT_REVERSED", entityType: "Invoice", entityId: id,
         beforeHash: `${discount.id}:${Number(discount.amount).toFixed(2)}:active`, afterHash: `${discount.id}:reversed:balance:${balance.toFixed(2)}`, reason,
       });
       return { discount: reversed, balance };

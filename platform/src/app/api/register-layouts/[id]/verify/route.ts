@@ -14,9 +14,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { id } = await params;
     const { verificationNote } = verifyLayoutSchema.parse(await request.json());
     const layout = await workflowTransaction(async tx => {
-      const current = await tx.registerLayout.findFirst({ where: { id, facilityId: user.facilityId }, select: { kind: true, version: true, status: true } });
+      const current = await tx.registerLayout.findFirst({ where: { id, facilityId: user.facilityId }, select: { kind: true, version: true, status: true, createdById: true } });
       if (!current) throw Object.assign(new Error("Register layout not found"), { status: 404 });
       if (current.status !== "DRAFT") throw Object.assign(new Error("Only a draft can be verified"), { status: 409 });
+      // A second person checks the layout against the printed register.
+      if (current.createdById === user.id) throw Object.assign(new Error("Someone other than the person who drafted this layout must verify it"), { status: 403 });
       const now = new Date();
       const previous = await tx.registerLayout.findFirst({ where: { facilityId: user.facilityId, kind: current.kind, status: "ACTIVE" }, select: { id: true, version: true } });
       if (previous) await tx.registerLayout.update({ where: { id: previous.id }, data: { status: "RETIRED", retiredAt: now } });

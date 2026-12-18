@@ -49,7 +49,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         && dueBeforeService({ lines: invoice.items, paid: credited, pendingMedicines: invoice.visit.orders.filter(order => order.type === "MEDICATION") }) < 0.005)
         await tx.queueEntry.updateMany({ where: { visitId: invoice.visitId, servicePoint: "BILLING", status: { in: ["WAITING", "CALLED", "IN_PROGRESS"] } }, data: { status: "COMPLETED", completedAt: new Date() } });
       await appendAudit(tx, {
-        userId: user.id, action: "INVOICE_DISCOUNT_GIVEN", entityType: "Invoice", entityId: id,
+        userId: user.id, sessionId: user.sessionId, facilityId: user.facilityId, action: "INVOICE_DISCOUNT_GIVEN", entityType: "Invoice", entityId: id,
         beforeHash: `charges:${eligible.toFixed(2)}:discounted:${alreadyDiscounted.toFixed(2)}`,
         afterHash: `${discount.id}:${input.amount.toFixed(2)}:balance:${newBalance.toFixed(2)}`, reason: input.reason,
       });

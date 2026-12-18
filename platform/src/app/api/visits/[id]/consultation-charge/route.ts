@@ -1,8 +1,7 @@
-import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { apiError } from "@/lib/http";
+import { apiError, privateJson } from "@/lib/http";
 import { appendAudit } from "@/lib/audit";
 import { workflowTransaction } from "@/lib/workflow-transaction";
 import { effectiveCatalogPrice } from "@/lib/catalog-pricing";
@@ -76,12 +75,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       });
       return { item, alreadyCharged: false };
     });
-    return NextResponse.json(result, { status: result.alreadyCharged ? 200 : 201 });
+    return privateJson(result, { status: result.alreadyCharged ? 200 : 201 });
   } catch (error) {
     // Two clinicians at once: the single-fee index refuses the second; report the fee that won.
     if (scope && (error as { code?: string })?.code === "P2002") {
       const item = await chargedConsultation(scope.facilityId, scope.id).catch(() => null);
-      if (item) return NextResponse.json({ item, alreadyCharged: true });
+      if (item) return privateJson({ item, alreadyCharged: true });
     }
     return apiError(error);
   }

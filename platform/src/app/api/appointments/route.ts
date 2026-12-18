@@ -63,7 +63,7 @@ export async function POST(request: Request) {
         data: { facilityId: user.facilityId, patientId: patient.id, scheduledAt, clinic: input.clinic, notes: input.notes, sourceEncounterId: input.sourceEncounterId },
         include: { patient: { include: { contacts: { where: { primary: true }, take: 1 }, consents: { where: { type: "MESSAGING", granted: true, withdrawnAt: null }, take: 1 } } }, reminderDeliveries: true },
       });
-      await appendAudit(tx, { userId: user.id, action: input.sourceEncounterId ? "FOLLOW_UP_APPOINTMENT_BOOKED" : "APPOINTMENT_BOOKED", entityType: "Appointment", entityId: created.id, afterHash: `${created.scheduledAt.toISOString()}:${created.clinic}`, ...(input.sourceEncounterId ? { reason: JSON.stringify({ sourceEncounterId: input.sourceEncounterId }) } : {}) });
+      await appendAudit(tx, { userId: user.id, sessionId: user.sessionId, facilityId: user.facilityId, action: input.sourceEncounterId ? "FOLLOW_UP_APPOINTMENT_BOOKED" : "APPOINTMENT_BOOKED", entityType: "Appointment", entityId: created.id, afterHash: `${created.scheduledAt.toISOString()}:${created.clinic}`, ...(input.sourceEncounterId ? { reason: JSON.stringify({ sourceEncounterId: input.sourceEncounterId }) } : {}) });
       return created;
     });
     return privateJson({ appointment }, { status: 201 });

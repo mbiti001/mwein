@@ -76,7 +76,7 @@
       "methodExceptions": {}
     },
     "appointments": {
-      "sourceSha256": "d40778b31aa75fc33496170cf81b73f68df7fe5c4f743d8ef610a0596f349d00",
+      "sourceSha256": "97313cdbf3e9747469de513c88f99e3519b20deea471944302918cc947ac5da7",
       "methodExceptions": {}
     },
     "auth/login": {
@@ -156,11 +156,11 @@
       "methodExceptions": {}
     },
     "invoices/[id]/claims": {
-      "sourceSha256": "7b2bc59487b688a337c1107569c8583763c8b21bff178405ffeb9875808bf837",
+      "sourceSha256": "d51fbf07ca90ab3df91380b0e5f73dda9dc812a1201cf6dda41793233037fc5d",
       "methodExceptions": {}
     },
     "invoices/[id]/payments": {
-      "sourceSha256": "b12d04f8de12e9bd4858fd840dfd94a5efe3a85243459a964fed0adf0dcbb39d",
+      "sourceSha256": "3dbc7751449bdc3571dcb3acaebff2a98690fa6176c8642ab1c5e55d44790a3a",
       "methodExceptions": {}
     },
     "orders/[id]/dispense": {
@@ -266,7 +266,7 @@
       "methodExceptions": {}
     },
     "visits/[id]/complete": {
-      "sourceSha256": "5c752474612784beaf12d5c39ffb8b34c32566406048667010c5d799e02272c1",
+      "sourceSha256": "95a72da4878fdc1e89885f5e92750708cd5c52a7ed144309c2298095d69ccecc",
       "methodExceptions": {}
     },
     "visits/[id]/consultation": {
@@ -336,11 +336,11 @@
       }
     },
     "invoices/[id]/discounts/[discountId]/reverse": {
-      "sourceSha256": "1b2c17acf1b88b94b289dd8c582ff71309c04c84c0e1649263ca6adf203d171f",
+      "sourceSha256": "3e5cef777a796efe5f496887ca9a7a5c4a891b12dd879b23fca2834b845330f7",
       "methodExceptions": {}
     },
     "invoices/[id]/discounts": {
-      "sourceSha256": "9dd0bb4874c766c755910e12c0c5b3700da2bb589edc3e6fe5a7783d1ef828db",
+      "sourceSha256": "0acf10a1e0c48c3cfc6d58cd2b024c7e1dbb6edf0a80823fa06315b19852e3fe",
       "methodExceptions": {}
     },
     "invoices/[id]/shares": {
@@ -392,7 +392,7 @@
       "methodExceptions": {}
     },
     "visits/[id]/consultation-charge": {
-      "sourceSha256": "31e6f486ce44ce610a1e5e4b8ae25078211c8f91debc551a355a0a2a70b6fe47",
+      "sourceSha256": "89d4fd23a260407327448aefe7952a940840958bc333884cb2ccd53b96894bd0",
       "methodExceptions": {}
     },
     "visits/[id]/coverage": {
@@ -456,7 +456,7 @@
       "methodExceptions": {}
     },
     "register-layouts/[id]/verify": {
-      "sourceSha256": "6dc5c9d76ab99e4f8e84aacd1615b8021edb62640e2ae3d17be56731fa4a00b9",
+      "sourceSha256": "753006df1caf492cf0d7a4bc9965b0b27adb6afdcd235cd86065d45f6c985060",
       "methodExceptions": {}
     },
     "register-layouts/[id]/copy": {
