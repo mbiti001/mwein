@@ -124,9 +124,9 @@
     {
       "version": "1.9.0",
       "displayName": "1.9.0",
-      "status": "reserved",
+      "status": "candidate",
       "branch": "main",
-      "note": "Payer coverage, allergy lifecycle, follow-up and refill appointments, prescription refills, clinic registry, invoice discounts, Family Planning tariff, ANC pregnancy episodes, delivery and PNC linkage, and audited-writer retry. Schema migrations through 20261212090000_medicine_refill_tariff. Patient use remains on hold."
+      "note": "Payer coverage, allergy lifecycle, follow-up and refill appointments, prescription refills, clinic registry, invoice discounts, Family Planning tariff, ANC pregnancy episodes, delivery and PNC linkage, care schedules (drafts), Child Welfare and immunization, register layouts and MOH 405 / PNC exports, monthly MOH 717 and MOH 711, and the test-site tooling. 19 schema migrations through 20261220090000_summary_reports. Released by the 'Release to the live site' workflow. Patient use remains on hold."
     }
   ]
 }

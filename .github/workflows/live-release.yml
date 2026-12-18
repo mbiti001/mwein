@@ -1,0 +1,231 @@
+name: Release to the live site
+
+# Releases a frozen, tagged version of the EMR to the live Vercel project in three stages, each started
+# by hand and each waiting for the owner's approval (GitHub environment "live-release"):
+#   check             read-only: live baseline, migration pre-checks, Vercel settings, backup restored and
+#                     the whole migration rehearsed on the restored copy inside this runner
+#   migrate-and-stage after the owner creates the Neon restore point: migrate live, provision, deploy
+#                     the build without moving the live address (--prod --skip-domain)
+#   promote           after the owner's smoke tests on the staged build: move the live address to it
+# This repository is public: steps print counts, names of migrations and settings, never patient data.
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Which stage to run
+        type: choice
+        options: [check, migrate-and-stage, promote]
+        required: true
+      sha:
+        description: Full 40-character source SHA of the release tag
+        type: string
+        required: true
+      restore_point:
+        description: "migrate-and-stage only: name of the Neon branch you created just now (for example pre-1.9.0)"
+        type: string
+        required: false
+      deployment:
+        description: "promote only: the staged deployment URL printed by migrate-and-stage"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: mwein-v1.9.0
+  RELEASE_VERSION: 1.9.0
+  BASELINE_SHA: e24baeafc2b312649c116c70538acb7f273d4e95
+  EXPECTED_MIGRATION: 20261220090000_summary_reports
+  LIVE_ORIGIN: https://mwein-hmis-platform.vercel.app
+  VERCEL_ORG_ID: team_cLGnYT9Z7jo4xZtFNkQTF7Ms
+  VERCEL_PROJECT_ID: prj_dhuD47K8aNRoAteqQnSK3mu9j4DS
+  VERCEL_CLI: vercel@69.5.1
+
+jobs:
+  release:
+    name: ${{ inputs.stage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: live-release
+    defaults:
+      run:
+        shell: bash
+    services:
+      scratch:
+        image: postgres:18.3
+        env:
+          POSTGRES_USER: scratch
+          POSTGRES_PASSWORD: scratch-only-password
+          POSTGRES_DB: restored
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U scratch -d restored"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: ${{ secrets.LIVE_DATABASE_URL }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      RESTORED_URL: postgresql://scratch:scratch-only-password@127.0.0.1:5432/restored
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+
+      - name: The source is the frozen release tag
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the full 40-character SHA"; exit 1; }
+          git fetch --force origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          test "$(git rev-parse "$RELEASE_TAG^{commit}")" = "$INPUT_SHA" || { echo "The SHA is not the $RELEASE_TAG tag"; exit 1; }
+          test "$(git rev-parse HEAD)" = "$INPUT_SHA"
+          test "$(node -p "require('./platform/package.json').version")" = "$RELEASE_VERSION"
+          test -n "$DATABASE_URL" || { echo "Add the LIVE_DATABASE_URL secret to the live-release environment"; exit 1; }
+          test -n "$VERCEL_TOKEN" || { echo "Add the VERCEL_TOKEN secret to the live-release environment"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - name: Install
+        working-directory: platform
+        run: npm ci && npx prisma generate
+
+      - name: PostgreSQL 18 client tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18 > /dev/null
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+
+      - name: Live site still serves the expected version
+        run: |
+          health=$(curl -fsS --max-time 20 "$LIVE_ORIGIN/api/health")
+          commit=$(jq -r '.release.commit' <<< "$health"); version=$(jq -r '.release.version' <<< "$health")
+          echo "Live: version $version, source $commit, migration $(jq -r '.migration' <<< "$health")" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Every stage runs before promotion, so the live site must still be on the 1.8.0 source.
+          test "$commit" = "$BASELINE_SHA" || { echo "The live site is not on $BASELINE_SHA. Another release went out; stop and reconcile." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+
+      - name: Vercel project settings (read-only)
+        run: |
+          project=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
+          jq '{name, autoAssignCustomDomains, previewDeploymentsDisabled, ssoProtection: .ssoProtection.deploymentType, productionBranch: .link.productionBranch, rootDirectory}' <<< "$project" | tee -a "$GITHUB_STEP_SUMMARY"
+          curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v4/aliases?projectId=$VERCEL_PROJECT_ID&teamId=$VERCEL_ORG_ID&limit=50" | jq -r '.aliases[] | "\(.alias) -> \(.deploymentId // "redirect")"' | sort | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # ---------- check ----------
+      - name: Live database is at the 1.8.0 baseline and safe to migrate
+        if: inputs.stage == 'check'
+        working-directory: platform
+        run: node scripts/live-release-checks.mjs before
+      - name: Back up the live database and restore it into this runner
+        if: inputs.stage == 'check'
+        working-directory: platform
+        run: |
+          export BACKUP_DIR="$RUNNER_TEMP/backup"
+          result=$(npm run --silent ops:backup)
+          dump=$(jq -r '.backup' <<< "$result")
+          echo "Backup: $(stat -c %s "$dump") bytes, sha256 $(sha256sum "$dump" | cut -c1-16)…" | tee -a "$GITHUB_STEP_SUMMARY"
+          pg_restore --no-owner --no-acl --exit-on-error -d "$RESTORED_URL" "$dump"
+          rm -rf "$BACKUP_DIR"
+      - name: The restored copy matches the live database
+        if: inputs.stage == 'check'
+        working-directory: platform
+        run: COMPARE_DATABASE_URL="$RESTORED_URL" node scripts/live-release-checks.mjs compare
+      - name: Rehearse the whole release on the restored copy
+        if: inputs.stage == 'check'
+        working-directory: platform
+        env:
+          DATABASE_URL: postgresql://scratch:scratch-only-password@127.0.0.1:5432/restored
+        run: |
+          npx prisma migrate deploy
+          APPROVE_PAYER_ROLE_MAP=true node scripts/release-payer-permissions.mjs
+          node scripts/live-release-checks.mjs after
+          echo "Rehearsal on the restored copy passed. Next: create the Neon restore point, then run migrate-and-stage." >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------- migrate-and-stage ----------
+      - name: Restore point was created
+        if: inputs.stage == 'migrate-and-stage'
+        env:
+          RESTORE_POINT: ${{ inputs.restore_point }}
+        run: |
+          [[ "$RESTORE_POINT" =~ ^[A-Za-z0-9._-]{3,63}$ ]] || { echo "Create a Neon branch of the live database first and give its name in restore_point"; exit 1; }
+          echo "Neon restore point (owner-created): $RESTORE_POINT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Live database is still at the baseline
+        if: inputs.stage == 'migrate-and-stage'
+        working-directory: platform
+        run: node scripts/live-release-checks.mjs before
+      - name: Migrate the live database
+        if: inputs.stage == 'migrate-and-stage'
+        working-directory: platform
+        run: npm run release:migrate
+      - name: Provision the payer permission
+        if: inputs.stage == 'migrate-and-stage'
+        working-directory: platform
+        run: APPROVE_PAYER_ROLE_MAP=true node scripts/release-payer-permissions.mjs
+      - name: Live database after the release
+        if: inputs.stage == 'migrate-and-stage'
+        working-directory: platform
+        run: node scripts/live-release-checks.mjs after
+      - name: Deploy the build without moving the live address
+        if: inputs.stage == 'migrate-and-stage'
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          url=$(npx --yes "$VERCEL_CLI" deploy --prod --skip-domain --yes --token "$VERCEL_TOKEN" \
+            --build-env DEPLOYMENT_VERSION="$SHA" --build-env RELEASE_BRANCH=main --env DEPLOYMENT_VERSION="$SHA" --env RELEASE_BRANCH=main \
+            --meta release="$RELEASE_VERSION" --meta source="$SHA")
+          deployment=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v13/deployments/${url#https://}?teamId=$VERCEL_ORG_ID")
+          test "$(jq -r '.readyState' <<< "$deployment")" = "READY" || { echo "The deployment is not ready"; exit 1; }
+          { echo "Staged deployment (not live yet): $url"; echo "Deployment ID: $(jq -r '.id' <<< "$deployment")";
+            echo "Next: open it while signed in to Vercel, sign in with MFA and do the smoke tests with made-up patients only. Then run promote with this URL."; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # ---------- promote ----------
+      - name: Live database is at the release migration
+        if: inputs.stage == 'promote'
+        working-directory: platform
+        run: node scripts/live-release-checks.mjs after
+      - name: Promote the staged deployment
+        if: inputs.stage == 'promote'
+        env:
+          DEPLOYMENT: ${{ inputs.deployment }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$DEPLOYMENT" =~ ^https://[a-z0-9.-]+\.vercel\.app$ ]] || { echo "Give the staged deployment URL"; exit 1; }
+          deployment=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v13/deployments/${DEPLOYMENT#https://}?teamId=$VERCEL_ORG_ID")
+          test "$(jq -r '.projectId' <<< "$deployment")" = "$VERCEL_PROJECT_ID" || { echo "That deployment is not in the live project"; exit 1; }
+          test "$(jq -r '.meta.source' <<< "$deployment")" = "$SHA" || { echo "That deployment was not built from $SHA"; exit 1; }
+          test "$(jq -r '.readyState' <<< "$deployment")" = "READY"
+          npx --yes "$VERCEL_CLI" promote "$DEPLOYMENT" --yes --token "$VERCEL_TOKEN"
+          echo "Promoted $(jq -r '.id' <<< "$deployment")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify the live release
+        if: inputs.stage == 'promote'
+        working-directory: platform
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            RELEASE_ORIGIN="$LIVE_ORIGIN" EXPECTED_RELEASE_SHA="$SHA" EXPECTED_RELEASE_VERSION="$RELEASE_VERSION" EXPECTED_MIGRATION="$EXPECTED_MIGRATION" npm run --silent ops:release-verify && break
+            [ "$attempt" = 6 ] && exit 1; sleep 20
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+          curl -fsS --max-time 20 -o /dev/null -w "Login page: HTTP %{http_code}\n" "$LIVE_ORIGIN/" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep automatic domain assignment off and previews disabled
+        if: inputs.stage == 'promote'
+        run: |
+          project=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
+          if [ "$(jq -r '.autoAssignCustomDomains' <<< "$project")" != "false" ]; then
+            curl -fsS -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" -d '{"autoAssignCustomDomains":false}' \
+              "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID" > /dev/null
+            echo "Promotion had turned automatic domain assignment on; it was turned off again." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          project=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
+          jq -e '.autoAssignCustomDomains == false' <<< "$project" > /dev/null
+          jq -e '.previewDeploymentsDisabled == true' <<< "$project" > /dev/null || { echo "Preview deployments are no longer disabled: check the project settings" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          echo "Settings re-checked: automatic domain assignment off, previews disabled." | tee -a "$GITHUB_STEP_SUMMARY"

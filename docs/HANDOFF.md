@@ -4,6 +4,35 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-19 — Claude — Release 1.9.0 to the live site: candidate and release workflow
+
+**Branch:** `claude/release-1.9.0`, from main after PR 96.
+
+**Why:** the owner asked to put the new EMR on the live project `mwein-hmis-platform` instead of a separate test site. They chose a GitHub release workflow with their approval at each stage. The live database is on Neon.
+
+**What changed:**
+- `.github/workflows/live-release.yml`: runs by hand only. Stages `check`, `migrate-and-stage` and `promote` all run in the `live-release` environment, so the owner approves each one.
+  - Every stage first confirms that the source is the `mwein-v1.9.0` tag and that the live site is still on 1.8.0 (`e24baeaf`).
+  - **check:** read-only on live. Backup, restore into the runner, compare, and a full rehearsal on the copy.
+  - **migrate-and-stage:** needs the owner's Neon restore point. Migrates live, provisions `payers.manage`, then deploys with `--prod --skip-domain`.
+  - **promote:** promotes, runs `ops:release-verify`, and keeps `autoAssignCustomDomains` off and previews disabled.
+- `platform/scripts/live-release-checks.mjs` (`before`, `after`, `compare`) with unit tests. It prints counts and codes only, because the repository is public.
+- `RELEASE_CHECKLIST_1.9.0.md` rewritten for 19 migrations and the workflow. `versions.json` 1.9.0 is now `candidate`.
+
+**Checks run:**
+- `npx tsc --noEmit`: clean.
+- `npx vitest run` on the new checks: 7 passed.
+- actionlint on both workflows: clean.
+- Local rehearsal on PostgreSQL 16: a database built from 1.8.0's own migrations and bootstrap passed `before`; `ops:backup` then `pg_restore` then `compare` matched; `prisma migrate deploy` (19 migrations) then the payer script then `after` passed.
+- 1.8.0 could not be built here: its `unzipper` import needs an uninstalled package. Its compatibility with the migrated schema was assessed from the migration SQL instead: no drops or renames, and every new NOT NULL column has a default.
+
+**Not done:**
+- The owner's setup: the `live-release` environment and its secrets.
+- The independent retest gate and the tag.
+- Every live stage.
+
+---
+
 ## 2026-12-19 — Claude — Test site for the owner (made-up data only)
 
 **Branch:** `claude/demo-test-site`, from main after PR 95.
