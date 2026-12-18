@@ -131,6 +131,7 @@ model Facility {
   clinicDocuments         ClinicDocument[]
   surveillanceRecords     SurveillanceRecord[]
   localReportRevisions    LocalReportRevision[]
+  summaryReports          SummaryReport[]
   payers                  PayerRecord[]
   payerContributionRules  PayerContributionRule[]
   visitCoverages          VisitCoverage[]
@@ -299,6 +300,8 @@ model User {
   surveillanceEntries           SurveillanceEntry[]
   preparedLocalReports          LocalReportRevision[]           @relation("LocalReportPreparedBy")
   reviewedLocalReports          LocalReportRevision[]           @relation("LocalReportReviewedBy")
+  preparedSummaryReports        SummaryReport[]                 @relation("SummaryReportPreparedBy")
+  reviewedSummaryReports        SummaryReport[]                 @relation("SummaryReportReviewedBy")
   allergiesRecorded             Allergy[]                       @relation("AllergyRecordedBy")
   allergiesEnded                Allergy[]                       @relation("AllergyEndedBy")
   allergyStatusReviews          Patient[]                       @relation("PatientAllergyStatusReviewedBy")
@@ -2542,3 +2545,39 @@ model RegisterLayout {
   @@unique([facilityId, kind, version])
 }
 
+/// A monthly MOH summary form (MOH 711 or MOH 717) for one facility and month. Revision 1 is the
+/// first report; a correction of an approved revision is a new row pointing to it. Approved rows
+/// are frozen and nothing is deleted (database trigger SummaryReport_guard).
+model SummaryReport {
+  id               String         @id @default(uuid()) @db.Uuid
+  facilityId       String         @db.Uuid
+  /// MOH711 or MOH717
+  formCode         String
+  formVersion      String
+  /// YYYY-MM
+  month            String
+  revision         Int            @default(1)
+  previousId       String?        @unique @db.Uuid
+  version          Int            @default(1)
+  /// DRAFT, IN_REVIEW or APPROVED
+  status           String         @default("DRAFT")
+  payload          Json
+  emrSnapshot      Json
+  payloadHash      String
+  preparedById     String         @db.Uuid
+  contributorIds   String[]       @db.Uuid
+  reviewedById     String?        @db.Uuid
+  reviewedAt       DateTime?
+  reviewNote       String?
+  correctionReason String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  facility         Facility       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  preparedBy       User           @relation("SummaryReportPreparedBy", fields: [preparedById], references: [id], onDelete: Restrict)
+  reviewedBy       User?          @relation("SummaryReportReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  previous         SummaryReport? @relation("SummaryReportCorrection", fields: [previousId], references: [id], onDelete: Restrict)
+  successor        SummaryReport? @relation("SummaryReportCorrection")
+
+  @@unique([facilityId, formCode, month, revision])
+  @@index([facilityId, formCode, month])
+}

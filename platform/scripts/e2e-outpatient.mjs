@@ -11,6 +11,7 @@ import { verifySupplyDocuments } from "./e2e-supply-documents.mjs";
 import { verifyDocumentNumbering } from "./e2e-document-numbering.mjs";
 import { verifyChildWelfare } from "./e2e-cwc.mjs";
 import { verifyRegisterExports } from "./e2e-register-exports.mjs";
+import { verifySummaryReports } from "./e2e-summary-reports.mjs";
 import { createHmac, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
@@ -1184,6 +1185,7 @@ try {
   await verifyChildWelfare({ pg, requestWithCookie, authenticate, facility, assert, steps });
   // MOH 405 ANC and postnatal register exports, draft layout until verified (MWEIN_HMIS §12).
   await verifyRegisterExports({ pg, requestWithCookie, authenticate, facility, origin, assert, steps });
+  await verifySummaryReports({ pg, requestWithCookie, authenticate, facility, origin, assert, steps });
   const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
   await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");

@@ -595,3 +595,73 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
   - PDF export.
   - Columns the register has but the system does not record, such as MUAC, blood group and Rhesus, urinalysis, partner testing, referral details and the register's own serial numbers. These columns are left out, not shown blank.
   - Child welfare (MOH 510) and immunization (MOH 710) registers.
+
+## 23. Monthly MOH summary forms: shared engine and MOH 717 (I-15)
+
+**Why:** the owner pointed out that MOH 711 sums up more than ANC, sent a photo of the facility's completed MOH 711, and supplied the MOH 717 Workload Summary (Revised April 2019) PDF, asking to "include this in reports". Owner decisions:
+- boxes the EMR can count are filled in; the rest are typed in; a different person approves;
+- family planning (MOH 711 D) is typed in until FP method recording is built;
+- weight-for-age and height-for-age classes are typed in (no WHO growth tables);
+- the output is Excel laid out like the form.
+
+This increment builds the shared engine and MOH 717. MOH 711 follows as I-16 on the same engine.
+
+- **Forms as data (`src/lib/summary-forms.ts`, `src/lib/forms/moh717.ts`):**
+  - Structure: sections → tables → rows → cells.
+  - Row codes and labels are copied from the printed form, including its own repeated codes ("A.1.5", "A.3.8").
+  - Each cell is one of:
+    - typed in;
+    - counted from the EMR by a named rule, with a plain-English "how counted" text shown beside it;
+    - a total;
+    - shaded, as on the paper form.
+  - Values: whole numbers, `NS` (no service) or `NR` (not recorded). The form says "leave no blanks", so review needs every box filled.
+  - Totals treat NS and NR as zero.
+  - The printed A.6 formula names A.3.7. The total uses A.3.8 (total special clinics) and says so on screen and in the file.
+- **Data entered once, reused:**
+  - Ages come from the date of birth recorded at registration, on the day of the visit; the estimate is used only when no date of birth exists.
+  - Visits, deliveries, registrations and payments are counted from what each service already recorded. Nothing is asked again.
+  - The county, sub-county and KMHFL code carry over from the facility's last report.
+- **MOH 717 counts (proposed rules, checked by the facility):**
+
+  | Rows | Counted from |
+  |---|---|
+  | A.1, A.2, A.3, A.4 | Visits by registry clinic. New = the patient's first visit to that service this calendar year. |
+  | B.2 maternity | Delivery records |
+  | F.1 | New registrations |
+  | G.1 | Confirmed payments |
+
+  Laboratory, imaging and dispensed-prescription totals are shown as hints for C and D. Everything else is typed in.
+- **Migration `20261220090000_summary_reports`** (additive; ROLLBACK.md). Table `SummaryReport`, one revision chain per facility, form and month. Database guards:
+  - inserted as a draft;
+  - status moves DRAFT → IN_REVIEW → DRAFT or APPROVED only;
+  - a report waiting for review cannot be edited;
+  - approval needs a reviewer who did not prepare the report, a time and a note;
+  - approved revisions are frozen;
+  - a correction must follow the approved revision with a reason of at least 10 characters;
+  - nothing is deleted.
+- **APIs:**
+
+  | Route | What it does | Permission | Audit |
+  |---|---|---|---|
+  | `GET /api/summary-reports?form&month` | List | `reports.prepare` or `reports.review` | — |
+  | `POST /api/summary-reports` | Start a report | `reports.prepare` | `SUMMARY_REPORT_DRAFTED` |
+  | `PATCH /api/summary-reports/[id]` | SAVE, RECOUNT, REQUEST_REVIEW, CORRECT | `reports.prepare` | `SUMMARY_REPORT_<action>` |
+  | `PATCH /api/summary-reports/[id]` | RETURN, APPROVE | `reports.review` | `SUMMARY_REPORT_<action>` |
+  | `GET /api/summary-reports/[id]/export` | Excel download | `reports.clinical` | Disclosure `SUMMARY_REPORT_EXPORT` |
+
+  Stored figures are fingerprinted and checked on every change and download.
+- **Reports → Monthly MOH forms** (`SummaryReportsPanel.tsx`):
+  - form tabs and a month picker;
+  - collapsible sections;
+  - counted boxes in blue with the EMR figure beside them;
+  - a "No service (NS)" button per table;
+  - changed counts must be explained;
+  - blank and invalid boxes are counted;
+  - save, count again, send for review, approve or return, correct, and download.
+
+  On a phone, the grids scroll inside their own box.
+- **Not built:**
+  - MOH 711 (next increment);
+  - PDF;
+  - KHIS submission;
+  - inpatient, theatre, mortuary and dental data (typed in).

@@ -3,6 +3,7 @@ import { RecordFields } from "./RecordFields";
 
 import LocalReportingWorkstation from "./LocalReportingWorkstation";
 import RegisterExportsPanel from "./RegisterExportsPanel";
+import SummaryReportsPanel from "./SummaryReportsPanel";
 import { FormEvent, useEffect, useState } from "react";
 
 type Report = {
@@ -120,6 +121,7 @@ export default function ReportingWorkstation({ permissions }: { permissions: str
         </>
       )}
       {canClinical && <div className="noPrint"><LocalReportingWorkstation permissions={permissions} /></div>}
+      {(canClinical || permissions.includes("reports.prepare") || permissions.includes("reports.review")) && <SummaryReportsPanel permissions={permissions} />}
       {canClinical && <RegisterExportsPanel permissions={permissions} />}
       {canClinical && <section className="card noPrint">
         <div className="cardHead"><div><h2>Monthly MOH/KHIS source summary</h2><p>Aggregate outpatient activity for review before entry or import into KHIS. This is not an automatic Ministry submission.</p></div></div>

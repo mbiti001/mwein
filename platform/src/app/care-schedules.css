@@ -52,3 +52,52 @@
   .layoutColumn label, .layoutColumn .rowActions { grid-column: 1 / -1; }
   .layoutPreview { columns: 1; }
 }
+
+/* Monthly MOH forms (Reports → Monthly MOH forms) */
+.summaryReports .reportFilters { align-items: end; flex-wrap: wrap; }
+.summaryEmpty { display: grid; gap: .6rem; justify-items: start; padding: 1rem; border: 1px dashed #9cc3ec; border-radius: 10px; background: #f6faff; margin-top: .75rem; }
+.summaryReport { display: grid; gap: .9rem; margin-top: .75rem; }
+.summaryStatus { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; padding: .7rem .9rem; border: 1px solid #bcd6f2; border-radius: 10px; background: #f2f8ff; }
+.summaryStatus .statusChip { padding: .1rem .6rem; border-radius: 999px; font-size: .8rem; font-weight: 800; background: #e2e8f0; color: var(--ink); }
+.summaryStatus .statusChip.in_review { background: #fef3c7; color: #8a4b08; }
+.summaryStatus .statusChip.approved { background: #dcfce7; color: #14532d; }
+.summaryStatus .warningText { color: var(--warning); font-weight: 700; }
+.formInstructions { font-size: .85rem; color: var(--muted); }
+.summaryHeader { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; border: 1px solid var(--line); border-radius: 10px; padding: .75rem 1rem 1rem; }
+.summaryHeader legend { font-weight: 800; padding: 0 .3rem; }
+.summarySection { border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.summarySection > summary { cursor: pointer; padding: .75rem 1rem; font-weight: 800; color: var(--blue); }
+.summaryTable { padding: 0 1rem 1rem; display: grid; gap: .45rem; }
+.summaryTableHead { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.summaryTableHead h3 { margin: .4rem 0 0; font-size: 1rem; }
+.emrHint { font-size: .85rem; padding: .4rem .6rem; border-left: 3px solid #1d6fb8; background: #f2f8ff; }
+.howCounted { font-size: .85rem; }
+.howCounted summary { cursor: pointer; color: #1d4f8a; font-weight: 700; }
+.howCounted ul { margin: .4rem 0; padding-left: 1.2rem; display: grid; gap: .25rem; }
+.summaryGridWrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.summaryGrid { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.summaryGrid th, .summaryGrid td { border-bottom: 1px solid var(--line); border-right: 1px solid #eef2f6; padding: .3rem .4rem; text-align: left; vertical-align: middle; }
+.summaryGrid thead th { background: #eaf3fc; font-size: .78rem; text-align: center; white-space: nowrap; }
+.summaryGrid tbody th { font-weight: 600; min-width: 14rem; }
+.summaryGrid td:first-child { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.summaryGrid input { width: 5.2rem; padding: .3rem .4rem; text-align: right; font-variant-numeric: tabular-nums; }
+.summaryGrid input[readonly] { background: #f8fafc; border-color: #e2e8f0; }
+.summaryGrid input[aria-invalid="true"] { border-color: var(--danger); background: #fff1f0; }
+.summaryGrid td.fromEmr input { border-color: #4a90d9; background: #f2f8ff; }
+.summaryGrid .emrChip { display: block; font-size: .68rem; color: #1d4f8a; font-weight: 700; text-align: right; }
+.summaryGrid td.computed { text-align: right; font-weight: 800; color: #1d4ed8; background: #f8fbff; font-variant-numeric: tabular-nums; }
+.summaryGrid td.shaded { background: repeating-linear-gradient(45deg, #e5e7eb, #e5e7eb 4px, #f3f4f6 4px, #f3f4f6 8px); }
+.summaryGrid tr.totalRow th { color: #1d4ed8; font-weight: 800; }
+.summaryOverrides { display: grid; gap: .5rem; border: 1px solid #f3d19c; border-radius: 10px; padding: .75rem 1rem 1rem; background: #fffaf0; }
+.summaryOverrides legend { font-weight: 800; padding: 0 .3rem; }
+.summaryOverrides label { font-weight: 600; }
+.summaryActions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.summaryActions > p { flex-basis: 100%; }
+.summaryDecision { display: grid; gap: .5rem; justify-items: start; padding: .9rem 1rem; border: 1px solid #9cc3ec; border-radius: 10px; background: #f2f8ff; }
+.summaryDecision label { width: 100%; }
+.summaryHistory summary { cursor: pointer; font-weight: 700; }
+@media (max-width: 700px) {
+  .summaryHeader { grid-template-columns: 1fr; }
+  .summaryTable { padding: 0 .6rem .8rem; }
+  .summaryGrid tbody th { min-width: 10rem; }
+}
