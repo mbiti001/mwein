@@ -1,8 +1,9 @@
 import type { SummaryFormCode, SummaryFormDef } from "../summary-forms";
+import { MOH711 } from "./moh711";
 import { MOH717 } from "./moh717";
 
-/** Forms that can be prepared. MOH 711 is added once its definition is transcribed. */
-export const SUMMARY_FORMS: Partial<Record<SummaryFormCode, SummaryFormDef>> = { MOH717 };
+/** Forms that can be prepared. */
+export const SUMMARY_FORMS: Partial<Record<SummaryFormCode, SummaryFormDef>> = { MOH711, MOH717 };
 
 export function summaryForm(code: string): SummaryFormDef {
   const form = SUMMARY_FORMS[code as SummaryFormCode];

@@ -38,8 +38,8 @@ export async function POST(request: Request) {
     const report = await workflowTransaction(async tx => {
       const existing = await tx.summaryReport.findFirst({ where: { facilityId: user.facilityId, formCode: form.code, month: input.month }, select: { id: true } });
       if (existing) throw Object.assign(new Error("This month's report has already been started. Open it instead."), { status: 409 });
-      // County, sub-county and KMHFL code carry over from the facility's last report of this form.
-      const last = input.header ? null : await tx.summaryReport.findFirst({ where: { facilityId: user.facilityId, formCode: form.code }, orderBy: [{ month: "desc" }, { revision: "desc" }], select: { payload: true } });
+      // County, sub-county and KMHFL code carry over from the facility's latest monthly report of any form, so they are typed once.
+      const last = input.header ? null : await tx.summaryReport.findFirst({ where: { facilityId: user.facilityId }, orderBy: [{ month: "desc" }, { createdAt: "desc" }], select: { payload: true } });
       const header = input.header ?? (last ? storedPayload(last.payload).header : emptyHeader);
       const payload = initialPayload(form, snapshot, header);
       const created = await tx.summaryReport.create({

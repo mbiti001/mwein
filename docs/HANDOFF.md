@@ -4,6 +4,43 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-18 — Claude — MOH 711 Integrated Programme Summary Report
+
+**Branch:** `claude/moh-711`, from main after PR 94. BUILD_PLAN §24; DHA I-16.
+
+**Why:** the owner said MOH 711 "sums up more than ANC" and sent a photo of the facility's completed November 2026 copy. The owner also asked that data captured once be reused across services and the mother–baby link. The photo, its figures and its names are not in the repository.
+
+**What changed:**
+- `src/lib/forms/moh711.ts`: sections A–M transcribed from the facility's copy, with a "Wording to compare with your printed form" list of five unclear places.
+- `src/lib/moh711-counts.ts` (pure rules) and `countMoh711` in `summary-reports-db.ts`:
+  - ANC: new and re-visit by contact position in the pregnancy; IPTp, Hb < 11, LLIN, syphilis and IFAS from the ANC form; early first contact and age bands from the date of birth on the visit day; 4th and 8th contacts.
+  - Deliveries at this facility by mode, and live births.
+  - PNC: new and revisit from postnatal reviews linked to a delivery; timing (≤ 2 days, 3–42 days, > 42 days) for mother or baby via the delivery episode.
+  - CHANIS: weighed and measured per child by age band and sex; MUAC colour (WHO cut-offs, to be confirmed); first CWC visits of under-fives.
+  - FP (D), growth classes and everything else are typed in.
+- `api/summary-reports` POST: the heading (county, sub-county, KMHFL code) now carries over from the facility's latest report of any form; audit pin re-hashed.
+- `SummaryReportsPanel.tsx`: shows the wording list. MOH 711 is the first tab.
+
+**Checks run:**
+- `npx tsc --noEmit`: clean.
+- `npx vitest run`: 176 files, 1769 passed.
+- `node scripts/verify-migrations.mjs`: passed (no schema change).
+- Native E2E (held, production build): 285 steps passed, including 2 new MOH 711 steps.
+  - ANC new + re-visit equals the database count of ANC forms on linked, non-cancelled visits (2).
+  - PNC equals the database count of linked postnatal reviews (0: every postnatal visit in the fixture is cancelled later in the run, so the PNC rules are covered by unit tests).
+  - Weighed ≤ children weighed (1).
+  - No FP box counted; reception refused; the draft downloads as NOT-APPROVED.
+- Full Playwright suite: the first run had 239 passed and 3 failed. The 3 were in `summary-reports.spec.ts`, which assumed MOH 717 was the default tab. The helper now selects the tab. A re-run of that spec against the same held build passed 3 of 3, including the new MOH 711 test and the 390 px phone check. The full suite was not re-run after that one-line test fix.
+
+**Gaps:**
+- The wording list must be checked against the printed form.
+- Counting rules are proposals.
+- FP method recording, growth classes (WHO tables), PDF and KHIS are not built.
+
+**Next:** structured FP method recording in the FP clinic, so MOH 711 D and MOH 717 A.4.4 are counted. Then cross-service and family links.
+
+---
+
 ## 2026-12-18 — Claude — Monthly MOH forms: shared engine and MOH 717
 
 **Branch:** `claude/summary-reports-engine`, from main after PR 93. BUILD_PLAN §23; DHA I-15.
