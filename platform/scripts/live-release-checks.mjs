@@ -4,6 +4,7 @@
 //   node scripts/live-release-checks.mjs before   -> live is still at the 1.8.0 baseline, safe to migrate
 //   node scripts/live-release-checks.mjs after    -> every release migration finished; tariffs and grants in place
 //   node scripts/live-release-checks.mjs compare  -> DATABASE_URL and COMPARE_DATABASE_URL hold the same data
+//   node scripts/live-release-checks.mjs resume   -> a release migration was already started (for finish-migration)
 //   node scripts/live-release-checks.mjs backfill -> (writes) gives visits checked in by 1.8.0 during the
 //                                                    release window their clinic code; safe to repeat
 import pg from "pg";
@@ -35,6 +36,12 @@ export function migrationProblems(applied, repository, expectedLatest) {
   return problems;
 }
 
+/** finish-migration may only continue a release that migrate-and-stage started on this database. */
+export function resumeProblems(applied, baseline = BASELINE_MIGRATION) {
+  const started = applied.some(row => row.name > baseline);
+  return started ? [] : ["no release migration has been applied yet: start with migrate-and-stage, which takes the restore point and runs the baseline checks"];
+}
+
 /** The release must talk to the database directly: a pooled (PgBouncer) address breaks migrations. */
 export function addressProblems(url) {
   let host;
@@ -57,7 +64,7 @@ export function provisioningProblems({ facilities, tariffs, clinicGaps, payerRol
 }
 
 /** Tables the application deletes from in normal use (sign-outs, logins, re-priced lines, role changes). */
-export const DELETING_TABLES = ["Session", "LoginThrottle", "InvoiceItem", "PatientIdentifier", "UserRole", "CareScheduleItem"];
+export const DELETING_TABLES = ["Session", "LoginThrottle", "InvoiceItem", "PatientIdentifier", "UserRole", "LaboratoryResultItem", "CareScheduleItem"];
 
 /**
  * The restored copy against live, like for like. Live keeps changing after the dump, so every other
@@ -153,12 +160,13 @@ async function main(mode) {
   const live = { direct: true };
   if (mode === "before") result = await withClient(process.env.DATABASE_URL, client => before(client, repository), live);
   else if (mode === "after") result = await withClient(process.env.DATABASE_URL, client => after(client, repository), live);
+  else if (mode === "resume") result = await withClient(process.env.DATABASE_URL, async client => ({ problems: resumeProblems(await appliedMigrations(client)), facts: {} }), live);
   else if (mode === "backfill") result = await withClient(process.env.DATABASE_URL, client => backfill(client), live);
   else if (mode === "compare") {
     const copy = await withClient(process.env.COMPARE_DATABASE_URL, client => snapshot(client));
     const current = await withClient(process.env.DATABASE_URL, client => snapshot(client, copy.limits), live);
     result = { problems: compareProblems(current, copy), facts: { tablesCompared: Object.keys(current.counts).length, auditChainMatches: current.auditDigest === copy.auditDigest } };
-  } else throw checkError("Use: live-release-checks.mjs before | after | compare | backfill");
+  } else throw checkError("Use: live-release-checks.mjs before | after | compare | resume | backfill");
   const { facts } = result;
   const report = { mode, ok: result.problems.length === 0, problems: result.problems, facts };
   console.log(JSON.stringify(report, null, 2));

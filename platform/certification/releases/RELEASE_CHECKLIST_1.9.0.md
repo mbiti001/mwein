@@ -33,7 +33,7 @@ How to start a stage: **Actions → Release to the live site → Run workflow**.
 
 ## 3. Stage `check` (read-only on live)
 - [ ] Live `/api/health` reports source `e24baeaf…`. Vercel settings match PRODUCTION_LINKS.md (automatic domain assignment off, previews disabled, root `platform`, protection `all_except_custom_domains`); the alias inventory is recorded.
-- [ ] Audit coverage of every API route is reviewed for this source.
+- [ ] Audit coverage of every API route is reviewed for this source. The Vercel command line accepts the token. All 13 redirect hosts are present (every stage before promotion stops otherwise).
 - [ ] `live-release-checks before`:
   - the live migrations end at the baseline, with none failed, and the address is the direct one;
   - no duplicate order charges or consultation fees (migration `20261206130000` would abort);
@@ -60,7 +60,9 @@ How to start a stage: **Actions → Release to the live site → Run workflow**.
   - restore the Neon restore point onto the live branch (Neon → Branches → the restore point → Restore), then start again from `check`; or
   - correct the cause, mark the failed migration with `prisma migrate resolve --rolled-back <name>` (or `--applied` if it did finish), then run `finish-migration`. It applies the remaining migrations, provisions the payer permission, checks `after` and deploys.
 - **After the migration (payer permission, `after` or the deploy failed):** run `finish-migration`. With nothing left to apply it only provisions, checks and deploys.
-- **After promotion (backfill, verification or settings check failed):** once the address has moved, all three run even if one fails, so the summary shows every problem. Fix the cause and run `verify`, which repeats the backfill, turns automatic domain assignment off again and repeats every check. If the alias check fails only because Vercel also moved the team-qualified alias, compare with the 1.8.0 promotion record before deciding; it must end as a redirect.
+- `finish-migration` refuses to run unless a release migration is already on live and a `pre-1.9.0-*` restore point of the live branch exists, so it can never be the first stage.
+- **The promote step itself failed:** open `https://mwein-hmis-platform.vercel.app/api/health`. If it still shows `e24baeaf…`, fix the cause and run `promote` again. If it shows the release, the address moved anyway: run `verify`.
+- **After promotion (backfill, verification or settings check failed):** once the address has moved, all three run even if one fails, so the summary shows every problem. Fix the cause and run `verify`, which repeats the backfill, turns automatic domain assignment off again and repeats the release, settings, protection and redirect checks (13 hosts, 307). It does not repeat the alias comparison with the pre-promotion inventory: compare the aliases in the promote run's summary by hand. If the alias check fails only because Vercel also moved the team-qualified alias, compare with the 1.8.0 promotion record before deciding; it must end as a redirect.
 
 ## 5. Stage `promote`
 - [ ] Live is still `e24baeaf…` and `after` passes. The staged deployment belongs to the live project, targets production, was built from the SHA with `release=1.9.0` and is READY.

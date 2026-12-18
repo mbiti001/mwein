@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASELINE_MIGRATION, DELETING_TABLES, addressProblems, compareProblems, migrationProblems, provisioningProblems, repositoryMigrations } from "./live-release-checks.mjs";
+import { BASELINE_MIGRATION, DELETING_TABLES, resumeProblems, addressProblems, compareProblems, migrationProblems, provisioningProblems, repositoryMigrations } from "./live-release-checks.mjs";
 
 const repo = ["a_init", BASELINE_MIGRATION, "20261206090000_payer_coverage", "20261220090000_summary_reports"];
 const rows = names => names.map(name => ({ name, finished: true, rolledBack: false }));
@@ -63,5 +63,12 @@ describe("live release compare with normal deletions", () => {
     const copy = { counts: { Session: 5, Patient: 3 }, auditDigest: "a" };
     expect(compareProblems({ counts: { Session: 2, Patient: 3 }, auditDigest: "a" }, copy)).toEqual([]);
     expect(compareProblems({ counts: { Session: 5, Patient: 2 }, auditDigest: "a" }, copy)).toHaveLength(1);
+  });
+});
+
+describe("live release resume", () => {
+  it("continues only a release that has started", () => {
+    expect(resumeProblems([{ name: BASELINE_MIGRATION, finished: true, rolledBack: false }])).toHaveLength(1);
+    expect(resumeProblems([{ name: BASELINE_MIGRATION, finished: true, rolledBack: false }, { name: "20261206090000_payer_coverage", finished: false, rolledBack: false }])).toEqual([]);
   });
 });

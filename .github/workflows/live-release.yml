@@ -172,10 +172,17 @@ jobs:
           domains=$(api "/v9/projects/$VERCEL_PROJECT_ID/domains?teamId=$VERCEL_ORG_ID&limit=100")
           jq -e '.pagination.next == null' <<< "$domains" > /dev/null || { echo "More than 100 project domains: the inventory would be incomplete"; exit 1; }
           jq -r '.domains[] | "\(.name) \(.redirect // "-") \(.redirectStatusCode // "-")"' <<< "$domains" | sort > "$RUNNER_TEMP/domains-before.txt"
-          echo "Alternate hosts redirecting to $LIVE_HOST: $(awk -v host="$LIVE_HOST" '$2 == host' "$RUNNER_TEMP/domains-before.txt" | wc -l) (expected $REDIRECT_HOSTS)" | tee -a "$GITHUB_STEP_SUMMARY"
+          redirects=$(awk -v host="$LIVE_HOST" '$2 == host' "$RUNNER_TEMP/domains-before.txt" | wc -l)
+          echo "Alternate hosts redirecting to $LIVE_HOST: $redirects (expected $REDIRECT_HOSTS)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$STAGE" != verify ] && [ "$redirects" != "$REDIRECT_HOSTS" ]; then echo "The redirect domains are not the recorded ones (PRODUCTION_LINKS.md). Stop and reconcile." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; fi
           { echo '```'; cat "$RUNNER_TEMP/aliases-before.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # ---------- check ----------
+      - name: The Vercel command line accepts the token
+        if: inputs.stage == 'check'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes "$VERCEL_CLI" whoami --token "$VERCEL_TOKEN" > /dev/null 2>&1 || { echo "The Vercel command line refused the token"; exit 1; }
       - name: Every API route's audit coverage is reviewed for this source
         if: inputs.stage == 'check'
         working-directory: platform
@@ -260,6 +267,25 @@ jobs:
           neon "$NEON_API/projects/$NEON_PROJECT_ID/branches/$branch" | jq -e --arg parent "$parent" '.branch.parent_id == $parent' > /dev/null \
             || { echo "The restore point is not a branch of the live branch"; exit 1; }
           echo "Neon restore point ready: $name ($branch), branched from the live branch $parent before migration" | tee -a "$GITHUB_STEP_SUMMARY"
+      # ---------- finish-migration ----------
+      - name: A release was already started, with its restore point
+        if: inputs.stage == 'finish-migration'
+        working-directory: platform
+        env:
+          DATABASE_URL: ${{ secrets.LIVE_DATABASE_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+        run: |
+          node scripts/live-release-checks.mjs resume
+          endpoint=$(node -e 'const h = new URL(process.env.DATABASE_URL).hostname.split(".")[0]; process.stdout.write(h.replace(/-pooler$/, ""))')
+          [[ "$endpoint" =~ ^ep-[a-z0-9-]+$ ]] || { echo "The database address is not a Neon endpoint"; exit 1; }
+          neon() { curl -fsS -H "Authorization: Bearer $NEON_API_KEY" -H "Accept: application/json" "$@"; }
+          parent=$(neon "$NEON_API/projects/$NEON_PROJECT_ID/endpoints/$endpoint" | jq -r '.endpoint.branch_id')
+          point=$(neon "$NEON_API/projects/$NEON_PROJECT_ID/branches" | jq -r --arg parent "$parent" --arg prefix "pre-$RELEASE_VERSION-" \
+            '[.branches[] | select(.parent_id == $parent and (.name | startswith($prefix)))] | sort_by(.created_at) | last | .name // empty')
+          [ -n "$point" ] || { echo "No pre-$RELEASE_VERSION restore point of the live branch exists: start with migrate-and-stage"; exit 1; }
+          echo "Continuing the release; restore point $point exists" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Migrate the live database
         if: inputs.stage == 'migrate-and-stage' || inputs.stage == 'finish-migration'
         working-directory: platform
@@ -267,7 +293,7 @@ jobs:
           DATABASE_URL: ${{ secrets.LIVE_DATABASE_URL }}
         run: |
           npm run --silent release:migrate > "$RUNNER_TEMP/migrate.log" 2>&1 || {
-            echo "MIGRATION FAILED. Stop: do not re-run. Follow 'If a stage fails' in RELEASE_CHECKLIST_1.9.0.md." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "MIGRATION FAILED. Stop and follow 'If a stage fails' in RELEASE_CHECKLIST_1.9.0.md before running anything again." | tee -a "$GITHUB_STEP_SUMMARY"
             grep -oE '[0-9]{14}_[a-z0-9_]+|P[0-9]{4}' "$RUNNER_TEMP/migrate.log" | sort -u | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
           grep -oE 'Applying migration `[0-9]{14}_[a-z0-9_]+`' "$RUNNER_TEMP/migrate.log" | tr -d '`' | sed 's/Applying migration //' | tee -a "$GITHUB_STEP_SUMMARY"
           rm -f "$RUNNER_TEMP/migrate.log"
@@ -298,7 +324,7 @@ jobs:
           echo "Uploaded source: git archive of $SHA (platform, .vercelignore), sha256 $(sha256sum "$RUNNER_TEMP/source.tar" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
           tar -xf "$RUNNER_TEMP/source.tar" -C "$src"
           cd "$src"
-          url=$(npx --yes "$VERCEL_CLI" deploy --prod --skip-domain --yes \
+          url=$(npx --yes "$VERCEL_CLI" deploy --prod --skip-domain --yes --token "$VERCEL_TOKEN" \
             --build-env DEPLOYMENT_VERSION="$SHA" --build-env RELEASE_BRANCH=main --env DEPLOYMENT_VERSION="$SHA" --env RELEASE_BRANCH=main \
             --meta release="$RELEASE_VERSION" --meta source="$SHA" 2> "$RUNNER_TEMP/deploy.err") || { echo "The deployment failed; see the Vercel dashboard for its build log"; exit 1; }
           deployment=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" "$VERCEL_API/v13/deployments/${url#https://}?teamId=$VERCEL_ORG_ID")
@@ -323,7 +349,7 @@ jobs:
             '.readyState == "READY" and .target == "production" and .projectId == $project and .meta.source == $sha and .meta.release == $version' <<< "$deployment" > /dev/null \
             || { echo "That is not a ready production build of this release in the live project"; exit 1; }
           id=$(jq -r '.id' <<< "$deployment"); echo "$id" > "$RUNNER_TEMP/promoted.txt"
-          npx --yes "$VERCEL_CLI" promote "$DEPLOYMENT" --yes > /dev/null 2>&1 || { echo "Promotion failed"; exit 1; }
+          npx --yes "$VERCEL_CLI" promote "$DEPLOYMENT" --yes --token "$VERCEL_TOKEN" > /dev/null 2>&1 || { echo "Promotion failed"; exit 1; }
           echo "Promoted $id" | tee -a "$GITHUB_STEP_SUMMARY"
       # Once the address has moved, these run even if an earlier one fails, so the settings are always
       # repaired and checked. verify repeats them.
