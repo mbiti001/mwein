@@ -4,6 +4,43 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-18 — Claude — Care schedules: ANC, postnatal and immunization drafts the facility edits and switches on
+
+**Branch:** `claude/care-schedules`, from main d5e1ffb. BUILD_PLAN §20; DHA I-12.
+
+**Why:** the owner's instruction: "No, you don't need a schedule. Make it as it should appear, we will sort it ourselves." Each schedule ships as a standard draft with a source note. Nothing uses a draft until a clinical-safety administrator switches it on and records who checked it and against which guidance.
+
+**What changed:**
+- **Migration `20261218090000_care_schedules`** (additive; ROLLBACK.md). Tables `CareSchedule` and `CareScheduleItem`. The database enforces:
+  - schedules are inserted as drafts;
+  - one switched on per facility and kind;
+  - switching on needs an approver, a time and a note;
+  - status is forward-only;
+  - active and retired versions and their rows are frozen;
+  - vaccine details appear only in immunization rows.
+- **`src/lib/care-schedules.ts`:** standard drafts (ANC 8 contacts; PNC 48 h, 1–2 wk, 4–6 wk, 4–6 mo; KEPI childhood schedule with malaria and yellow fever optional), row validation, and next-contact and dose-status rules.
+- **APIs** under `/api/care-schedules` (all `admin.clinical_safety`, audited). Administration → **Care schedules** (`CareSchedulesPanel.tsx`).
+- **ANC and Postnatal registers** show a "Scheduled:" line once a schedule is switched on. Without one, they say the schedule is not switched on yet.
+- **`certification/audit-route-review.json`:** pins for the 4 new routes, and re-pins for `anc/register` and `pnc/register`. Each write branch calls `appendAudit` in its transaction; the GET uses `auditedOperationalJson`; the register GETs keep `recordDisclosure`.
+
+**Checks run:**
+- `npx tsc --noEmit`: clean.
+- `npx vitest run`: 169 files, 1699 passed.
+- `node scripts/verify-migrations.mjs`: passed, including the new care-schedule block.
+- Native E2E (`scripts/e2e-outpatient.mjs`, held, production build): all 268 steps passed up to "Browser fixture ready".
+- **Full Playwright run (235 tests):** 233 passed; the 2 failures were the new `care-schedules.spec.ts`.
+  - The editor sent each row's `sortOrder` back on save, which the strict schema refused. Fixed: only the editable fields are sent.
+  - The phone test's alert locator also matched Next's route announcer. Fixed: scoped to the Care schedules region.
+- **After the fix:** a rebuild, then `care-schedules` + `anc-register` + `pnc-register` specs passed (14 of 15 in the first pass, with the locator failure). After the spec fixes, `care-schedules.spec.ts` passed 3/3 twice against the same database, which exercises both "start a draft" and "make a new draft from version N".
+- The full suite was not re-run after the fix; CI runs it.
+
+**Not done / next:**
+- No schedule is switched on anywhere. That is the facility's clinical decision.
+- `audit-coverage` still lists 3 routes as unclassified from earlier PRs on main (`invoices/[id]/claims`, `invoices/[id]/payments`, `visits/[id]/complete`); they are not touched here.
+- **Next:** the Child Welfare and Immunization clinic (BUILD_PLAN §21): dose record, growth, CWC register.
+
+---
+
 ## 2026-12-07 — Claude — Audit route coverage complete: 2 gaps resolved, 44 routes classified
 
 **Branch:** `claude/hopeful-wozniak-haux4o`, on top of the re-pin commit cd9aaf1 (PR #51). Done at the owner's request.

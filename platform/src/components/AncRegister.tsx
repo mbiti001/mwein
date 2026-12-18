@@ -10,10 +10,11 @@ type Patient = { id: string; patientNumber: string; fullName: string };
 type ActiveRow = {
   id: string; patient: Patient; registeredOn: string; estimatedDeliveryDate: string; gestationToday: { weeks: number; days: number } | null;
   gravida: number; para: number; contacts: number; lastContact: string; lastVisitId: string; latestRisk: string | null; nextContact: string | null;
+  nextScheduled?: { label: string; dueDate: string; overdue: boolean } | null;
   flags: { highRisk: boolean; overdue: boolean; pastEdd: boolean; noFollowUp: boolean };
 };
 type ClosedRow = { id: string; patient: Patient; registeredOn: string; estimatedDeliveryDate: string; gravida: number; para: number; outcome: EpisodeOutcome; outcomeDate: string | null; closedOn: string; contacts: number };
-type RegisterData = { today: string; view: RegisterView; summary: { active: number; highRisk: number; overdue: number; pastEdd: number }; episodes: ActiveRow[]; closed: ClosedRow[]; truncated: boolean };
+type RegisterData = { today: string; view: RegisterView; scheduleActive?: boolean; summary: { active: number; highRisk: number; overdue: number; pastEdd: number }; episodes: ActiveRow[]; closed: ClosedRow[]; truncated: boolean };
 
 const views: { key: RegisterView; label: string; count?: keyof RegisterData["summary"] }[] = [
   { key: "active", label: "Open pregnancies", count: "active" },
@@ -67,7 +68,7 @@ export default function AncRegister({ permissions, onRecord }: { permissions: st
     </nav>
     <section className="card">
       <div className="cardHead"><div><h2>{views.find(item => item.key === view)!.label}</h2>
-        <p>{view === "closed" ? "Pregnancies closed with an outcome in the last 12 months." : "The ANC contact schedule is not configured yet: next-contact dates come from each clinician's follow-up date."}</p></div></div>
+        <p>{view === "closed" ? "Pregnancies closed with an outcome in the last 12 months." : data?.scheduleActive ? "Next-contact dates come from each clinician's follow-up date; the scheduled contact comes from the ANC schedule switched on in Administration." : "The ANC contact schedule is not switched on yet (Administration → Care schedules): next-contact dates come from each clinician's follow-up date."}</p></div></div>
       <div className="queueTools noPrint"><label>Find a patient<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name or patient number" /></label>
         {data && <span role="status">{view === "closed" ? `${closed.length} of ${data.closed.length}` : `${active.length} of ${data.episodes.length}`} listed</span>}</div>
       {loading && !data && <p role="status">Loading the ANC register…</p>}
@@ -89,7 +90,8 @@ export default function AncRegister({ permissions, onRecord }: { permissions: st
           <td data-label="Contacts"><strong>{row.contacts}</strong><span className="workflowCellMeta">Last {displayDate(row.lastContact)} · registered {displayDate(row.registeredOn)}</span></td>
           <td data-label="Next contact">{row.nextContact
             ? <><strong className={row.flags.overdue ? "dangerText" : ""}>{displayDate(row.nextContact)}</strong>{row.flags.overdue && <span className="workflowCellMeta">Missed — contact the client</span>}</>
-            : <span className="workflowCellMeta">No follow-up date recorded</span>}</td>
+            : <span className="workflowCellMeta">No follow-up date recorded</span>}
+            {row.nextScheduled && <span className={`workflowCellMeta scheduledContact ${row.nextScheduled.overdue ? "dangerText" : ""}`}>Scheduled: {row.nextScheduled.label} · {displayDate(row.nextScheduled.dueDate)}{row.nextScheduled.overdue ? " — window passed" : ""}</span>}</td>
           <td data-label="Action" className="noPrint"><div className="followUpActions">
             {permissions.includes("clinical.summary.read") && <button type="button" className="secondary" onClick={() => onRecord(row.lastVisitId)}>Latest ANC record</button>}
             {canClose && closing !== row.id && <button type="button" className="secondary" onClick={() => { setClosing(row.id); setOutcome("DELIVERED"); setCloseError(""); setNotice(""); }}>Record outcome</button>}

@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { apiError, privateJson } from "@/lib/http";
 import { dateInTimeZone } from "@/lib/pregnancy-dating";
+import { nextAncContact } from "@/lib/care-schedules";
+import { activeScheduleItems } from "@/lib/care-schedules-db";
 import { gestationOn, inRegisterView, REGISTER_VIEWS, registerFlags, type RegisterContact } from "@/lib/anc-episodes";
 
 const LIMIT = 200;
@@ -28,6 +30,8 @@ const contactSelect = {
 /**
  * ANC register and pregnancy dashboard (MWEIN_HMIS §5). Lists open pregnancies with what the
  * clinicians recorded; flags are derived from that record, never from an unapproved schedule.
+ * When the facility has switched an ANC schedule on, each pregnancy also shows its next scheduled
+ * contact.
  */
 export async function GET(request: Request) {
   try {
@@ -35,7 +39,7 @@ export async function GET(request: Request) {
     const view = z.enum(REGISTER_VIEWS).catch("active").parse(new URL(request.url).searchParams.get("view") ?? "active");
     const today = dateInTimeZone(new Date(), user.facility.timezone);
     const closedSince = new Date(Date.now() - 365 * 86_400_000);
-    const [active, closed] = await Promise.all([
+    const [active, closed, schedule] = await Promise.all([
       db.pregnancyEpisode.findMany({
         where: { facilityId: user.facilityId, status: "ACTIVE", source: "ANC" },
         orderBy: [{ estimatedDeliveryDate: "asc" }, { id: "asc" }],
@@ -55,6 +59,7 @@ export async function GET(request: Request) {
           _count: { select: { contacts: { where: { visit: { status: { not: "CANCELLED" } } } } } },
         },
       }),
+      activeScheduleItems(db, user.facilityId, "ANC"),
     ]);
     const rows = active.flatMap(episode => {
       const contacts: RegisterContact[] = episode.contacts
@@ -76,6 +81,7 @@ export async function GET(request: Request) {
         estimatedDeliveryDate: edd, gestationToday: gestationOn(edd, today), gravida: episode.gravida!, para: episode.para!,
         contacts: contacts.length, lastContact: latest.date, lastVisitId: latest.visitId, latestRisk: [...contacts].reverse().find(item => item.riskLevel)?.riskLevel ?? null,
         nextContact: latest.followUpAt, flags,
+        nextScheduled: schedule ? nextAncContact(edd, latest.date, today, schedule.items) : null,
       }];
     });
     const summary = {
@@ -94,7 +100,7 @@ export async function GET(request: Request) {
     const episodes = listed.slice(0, LIMIT);
     await recordDisclosure(user, "ANC_REGISTER", view === "closed" ? closedRows.map(row => row.id) : episodes.map(row => row.id));
     return privateJson({
-      today, view, summary,
+      today, view, summary, scheduleActive: Boolean(schedule),
       episodes: view === "closed" ? [] : episodes,
       closed: closedRows,
       truncated: view === "closed" ? closed.length > LIMIT : listed.length > LIMIT,

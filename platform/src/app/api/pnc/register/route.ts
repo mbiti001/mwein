@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { recordDisclosure } from "@/lib/disclosure-audit";
 import { apiError, privateJson } from "@/lib/http";
 import { dateInTimeZone } from "@/lib/pregnancy-dating";
+import { nextPncContact } from "@/lib/care-schedules";
+import { activeScheduleItems } from "@/lib/care-schedules-db";
 import { daysBetween, POSTNATAL_REVIEW_TYPES } from "@/lib/pnc";
 
 const LIMIT = 200;
@@ -13,7 +15,8 @@ const person = { select: { id: true, patientNumber: true, fullName: true } } as 
 /**
  * Postnatal register (MWEIN_HMIS §6). "deliveries": deliveries of the last 12 months with their
  * linked babies and postnatal contacts. "visits": every postnatal attendance of the last 12
- * months, one line each, including mothers whose delivery is not recorded here.
+ * months, one line each, including mothers whose delivery is not recorded here. When the facility
+ * has switched a postnatal schedule on, each delivery also shows its next scheduled contact.
  */
 export async function GET(request: Request) {
   try {
@@ -23,6 +26,7 @@ export async function GET(request: Request) {
     const today = dateInTimeZone(new Date(), timeZone);
     const since = new Date(Date.now() - 365 * 86_400_000);
 
+    const schedule = await activeScheduleItems(db, user.facilityId, "PNC");
     const deliveries = await db.pregnancyEpisode.findMany({
       where: { facilityId: user.facilityId, outcome: "DELIVERED", outcomeDate: { gte: since } },
       orderBy: [{ outcomeDate: "desc" }, { id: "asc" }],
@@ -52,6 +56,7 @@ export async function GET(request: Request) {
         babiesToLink: Math.max(0, (delivery.liveBirths ?? 0) - delivery.newborns.length),
         pncContacts: contacts.length, lastContact: latest ? dateInTimeZone(latest.at, timeZone) : null,
         nextContact: followUps[0] ?? null, overdue: followUps.some(date => date < today),
+        nextScheduled: schedule ? nextPncContact(deliveryDate, latest ? dateInTimeZone(latest.at, timeZone) : null, today, schedule.items) : null,
       };
     });
 
@@ -98,7 +103,7 @@ export async function GET(request: Request) {
     const disclosed = view === "visits" ? (visitRows as { id: string }[]).map(row => row.id) : deliveryRows.map(row => row.id);
     await recordDisclosure(user, "PNC_REGISTER", disclosed);
     return privateJson({
-      today, view, summary,
+      today, view, summary, scheduleActive: Boolean(schedule),
       deliveries: view === "deliveries" ? deliveryRows : [],
       visits: visitRows,
       truncated: view === "visits" ? visitsTruncated : deliveries.length > LIMIT,

@@ -30,6 +30,7 @@ import "./public-entry.css";
 import "./workflow-refinements.css";
 import "./encounter-workspace.css";
 import "./clinic-registry.css";
+import "./care-schedules.css";
 import "./invoice-discounts.css";
 import "./today-queues.css";
 import "./consultation-charge.css";

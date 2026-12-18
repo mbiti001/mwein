@@ -146,7 +146,7 @@ Legend:
 | Integrated PNC with separate documentation and billing (§6) | Functionality, Billing | Postnatal reviews are linked per person and numbered per person. Each visit keeps its own record and invoice, and no combined charge is created. Child-welfare reviews are not counted. A contact can only belong to the mother or a linked baby (trigger). | `lib/pnc-db.ts`, `api/service-points` | unit; verify-migrations (forged contact refused); native E2E | Done |
 | Dedicated postnatal register (§6) | Functionality | Deliveries (babies to link, contacts, next contact) and all postnatal attendances. The next contact comes only from clinicians' follow-up dates. | `api/pnc/register`, `PncRegister.tsx` | route tests; native E2E; Playwright `pnc-register.spec.ts` (including 390 px) | Done |
 | Least privilege, audit and data minimization | Security | Linking needs `encounter.write` (so reception gets 403). The register needs `clinical.summary.read` and every read is a `SENSITIVE_DATA_ACCESSED` disclosure (`PNC_REGISTER`). Audit events: `NEWBORN_LINKED_TO_DELIVERY` and `PNC_CONTACT_LINKED`. Register rows show only names, numbers, dates and counts. | routes | route tests; native E2E | Done |
-| PNC contact schedule | Functionality, Clinical safety | Not configured and not invented. Needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
+| PNC contact schedule | Functionality, Clinical safety | Built in I-12 as an editable draft. It is used only once the facility switches it on, with a recorded approval. | — | — | Done (I-12); switching on is the facility's clinical decision |
 | Delivery for mothers with no ANC record here | Functionality | Built in I-11. | — | — | Done (I-11) |
 | MOH postnatal register export and KHIS indicators | Reporting | Not built. Needs verified forms and approved mapping (D5). | — | — | Gap |
 | Immunization / CWC (KEPI schedule); labour and delivery documentation | Functionality | Not built. The schedule needs validation before activation. | — | — | Gap |
@@ -168,6 +168,16 @@ Legend:
 | No implied clinical history | Clinical safety | No EDD, LMP, gravida or parity is stored or shown for these mothers; the ANC register does not list them. | lib, `api/anc/register` | unit; native E2E | Done |
 | Least privilege, audit, minimization | Security | `encounter.write` is required (reception gets 403). Audit event `DELIVERY_RECORDED_WITHOUT_ANC` with ids only, no free text. A mother with an open ANC pregnancy is sent to the ANC register instead. | route, lib | route tests; native E2E | Done |
 | Gravida/parity for these mothers; MOH postnatal register export | Functionality, Reporting | Not built. | — | — | Gap |
+
+### I-12 Care schedules as editable drafts (MWEIN_HMIS §5–7, §12, §20; BUILD_PLAN §20; branch `claude/care-schedules`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| ANC, postnatal and immunization schedules | Functionality | Standard drafts laid out as the schedules normally appear (owner instruction 2026-12-18), each with a source note. The facility can edit rows, versions are kept, and next scheduled contacts appear in the ANC and Postnatal registers once a schedule is switched on. | `lib/care-schedules.ts`, `CareSchedulesPanel.tsx`, `api/anc/register`, `api/pnc/register` | unit (drafts valid, due-date rules); route tests; Playwright `care-schedules.spec.ts` (desktop and 390 px) | Done |
+| Schedules verified before activation (AGENTS.md, §12, §20) | Clinical safety | Drafts are never used. Switching on needs `admin.clinical_safety`, a note of who checked it and against which guidance (at least 10 characters), and an explicit confirmation. The approver and time are stored with the version. Nothing is switched on by the software. | `api/care-schedules/[id]/activate`, migration CHECK | route tests; verify-migrations; Playwright | Done; switching on is the facility's decision |
+| Versioning and integrity (§16) | Integrity | A schedule is inserted as a draft only. One switched-on version per kind. Status is forward-only. Active and retired versions and their rows are frozen (triggers). Each change is a new version; old versions stay. | migration `20261218090000_care_schedules` | verify-migrations (direct SQL bypasses refused) | Done |
+| Least privilege and audit | Security | Every route needs `admin.clinical_safety` (clinicians get no Care schedules tab). Audit events: `CARE_SCHEDULE_DRAFTED`, `CARE_SCHEDULE_DRAFT_UPDATED`, and `CARE_SCHEDULE_ACTIVATED`, which carries the approval note and the versions retired and switched on. The reads are operational configuration, with no patient data. | routes | route tests; Playwright (clinician sees no tab) | Done |
+| Immunization record, Child Welfare clinic; reminders; MOH immunization reports | Functionality, Reporting | Not built here. The immunization record and Child Welfare clinic are next (I-13). Reports need verified forms (D5). | — | — | Gap |
 
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 
