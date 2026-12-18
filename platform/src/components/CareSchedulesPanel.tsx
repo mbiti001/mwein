@@ -49,7 +49,12 @@ export default function CareSchedulesPanel() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    setItems(draft ? draft.items.map(({ id: _id, ...item }) => item) : []);
+    // Only the editable fields go back to the server: the row id and order are not sent.
+    setItems(draft ? draft.items.map(item => ({
+      label: item.label, dueDay: item.dueDay, windowStartDay: item.windowStartDay, windowEndDay: item.windowEndDay,
+      vaccineCode: item.vaccineCode, vaccineName: item.vaccineName, doseNumber: item.doseNumber, route: item.route, site: item.site,
+      optional: item.optional, note: item.note,
+    })) : []);
     setTitle(draft?.title ?? ""); setSourceNote(draft?.sourceNote ?? ""); setDirty(false); setSwitching(false);
   }, [draft]);
 

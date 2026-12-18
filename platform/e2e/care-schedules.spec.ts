@@ -31,11 +31,13 @@ test("a clinical-safety administrator edits the postnatal draft and switches it 
   await ensureDraft(page);
   await expect(page.getByLabel("Row 1 name")).toHaveValue(/48 hours/);
   // Switching on is held back until the edit is saved.
-  await page.getByLabel("Row 4 note").fill("Synthetic test: checked by the E2E team");
+  // A note unique to this run, so the edit is a change even when the test runs again.
+  const note = `Synthetic test: checked by the E2E team (${Date.now()})`;
+  await page.getByLabel("Row 4 note").fill(note);
   await expect(page.getByRole("button", { name: "Switch on…" })).toBeDisabled();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved.")).toBeVisible();
-  await expect(page.getByLabel("Row 4 note")).toHaveValue("Synthetic test: checked by the E2E team");
+  await expect(page.getByLabel("Row 4 note")).toHaveValue(note);
 
   await page.getByRole("button", { name: "Switch on…" }).click();
   const form = page.getByRole("form", { name: "Switch the schedule on" });
@@ -59,7 +61,7 @@ test("the immunization draft lists vaccine doses and refuses an invalid row on a
   await expect(page.getByLabel("Row 1 vaccine code")).toHaveValue("BCG");
   await page.getByLabel("Row 1 due day").fill("400");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByRole("alert")).toContainText("Row 1");
+  await expect(page.getByRole("region", { name: "Care schedules" }).getByRole("alert")).toContainText("Row 1: the window cannot end before the due day");
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(392);
 });
