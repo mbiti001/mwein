@@ -865,4 +865,44 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   await db.exec(`DELETE FROM "RegisterLayout" WHERE "id" = '${l3}'`);
   console.log("verified register layouts: drafts editable, one verified per register with a reviewer note, frozen once verified, forward-only status");
 }
+// Monthly MOH summary forms: inserted as drafts; DRAFT -> IN_REVIEW -> DRAFT | APPROVED only;
+// approval by someone who did not prepare it, with a note; approved revisions frozen; corrections
+// follow the approved revision; nothing deleted; one revision chain per facility, form and month.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222", r = "22222222-2222-4222-8222-222222222223";
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Summary report constraint not enforced: ${label}`);
+  };
+  const s1 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcd0001", s2 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcd0002", s3 = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcd0003";
+  const report = (id, { form = "MOH717", month = "2026-11", revision = 1, previous = "NULL", status = "DRAFT", reason = "NULL" } = {}) => `INSERT INTO "SummaryReport" ("id", "facilityId", "formCode", "formVersion", "month", "revision", "previousId", "status", "payload", "emrSnapshot", "payloadHash", "preparedById", "contributorIds", "correctionReason", "updatedAt")
+    VALUES ('${id}', '${f}', '${form}', 'MOH717-2019-04', '${month}', ${revision}, ${previous}, '${status}', '{"cells":{}}'::jsonb, '{"cells":{}}'::jsonb, 'synthetic-hash', '${u}', ARRAY['${u}']::uuid[], ${reason}, CURRENT_TIMESTAMP)`;
+  const approve = (id, reviewer = r, note = "'Checked against the registers'") => `UPDATE "SummaryReport" SET "status" = 'APPROVED', "reviewedById" = '${reviewer}', "reviewedAt" = CURRENT_TIMESTAMP, "reviewNote" = ${note} WHERE "id" = '${id}'`;
+  await refused(report(s1, { status: "APPROVED" }), "A report was inserted already approved");
+  await refused(report(s1, { form: "MOH705" }), "An unknown form was accepted");
+  await refused(report(s1, { month: "2026-13" }), "An impossible month was accepted");
+  await refused(report(s1, { revision: 2 }), "A correction without a previous revision was accepted");
+  await db.exec(report(s1));
+  await refused(report(s3), "A second first revision of one form and month was accepted");
+  await db.exec(`UPDATE "SummaryReport" SET "payload" = '{"cells":{"A.7|number":1}}'::jsonb WHERE "id" = '${s1}'`);
+  await refused(approve(s1), "A draft was approved without review");
+  await db.exec(`UPDATE "SummaryReport" SET "status" = 'IN_REVIEW' WHERE "id" = '${s1}'`);
+  await refused(`UPDATE "SummaryReport" SET "payload" = '{"cells":{}}'::jsonb WHERE "id" = '${s1}'`, "A report waiting for review was edited");
+  await refused(approve(s1, u), "A report was approved by the person who prepared it");
+  await refused(approve(s1, r, "NULL"), "A report was approved without a note");
+  await refused(`UPDATE "SummaryReport" SET "month" = '2026-10' WHERE "id" = '${s1}'`, "A report's month changed");
+  await db.exec(approve(s1));
+  await refused(`UPDATE "SummaryReport" SET "payload" = '{"cells":{"A.7|number":2}}'::jsonb WHERE "id" = '${s1}'`, "An approved report was edited");
+  await refused(`UPDATE "SummaryReport" SET "status" = 'DRAFT' WHERE "id" = '${s1}'`, "An approved report moved back to draft");
+  await refused(`DELETE FROM "SummaryReport" WHERE "id" = '${s1}'`, "A report was deleted");
+  await refused(report(s2, { revision: 2, previous: `'${s1}'`, reason: "'short'" }), "A correction without a proper reason was accepted");
+  await refused(report(s2, { revision: 3, previous: `'${s1}'`, reason: "'Late registers found for the month'" }), "A correction skipped a revision number");
+  await refused(report(s2, { month: "2026-10", revision: 2, previous: `'${s1}'`, reason: "'Late registers found for the month'" }), "A correction of another month was accepted");
+  await db.exec(report(s2, { revision: 2, previous: `'${s1}'`, reason: "'Late registers found for the month'" }));
+  await refused(report(s3, { revision: 2, previous: `'${s1}'`, reason: "'A second correction of the same revision'" }), "One revision was corrected twice");
+  await refused(report(s3, { revision: 3, previous: `'${s2}'`, reason: "'Correcting a revision that is still a draft'" }), "A draft revision was corrected");
+  await db.exec(report(s3, { form: "MOH711" }));
+  console.log("verified summary reports: drafted, reviewed and approved by someone else with a note, frozen once approved, corrected by a following revision, never deleted");
+}
 await db.close();

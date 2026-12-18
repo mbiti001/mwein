@@ -466,6 +466,18 @@
     "reports/registers/[kind]": {
       "sourceSha256": "08042aaec7e2b3d2b5de85b2038c9954ef435d8e5c78d0b2ec4785ae1232cc73",
       "methodExceptions": {}
+    },
+    "summary-reports": {
+      "sourceSha256": "b95b3de0b9687e1580437aa3cb48e729d9ba74cee2bed855541d7920cfb86734",
+      "methodExceptions": {}
+    },
+    "summary-reports/[id]": {
+      "sourceSha256": "e2976196cd06b666614ecf90a202b816fc5036d6e8582f74ced90e89f6134f0c",
+      "methodExceptions": {}
+    },
+    "summary-reports/[id]/export": {
+      "sourceSha256": "10c38502d538ff090946aafb8c6f77a342e048da0b22f5577ccbcf4ee6d9d7dd",
+      "methodExceptions": {}
     }
   }
 }

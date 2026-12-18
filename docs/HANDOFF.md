@@ -4,6 +4,57 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-18 — Claude — Monthly MOH forms: shared engine and MOH 717
+
+**Branch:** `claude/summary-reports-engine`, from main after PR 93. BUILD_PLAN §23; DHA I-15.
+
+**Why:** the owner noted that MOH 711 sums up more than ANC, sent a photo of the facility's completed MOH 711, and supplied the MOH 717 (Revised April 2019) PDF, asking to include it in reports. Owner decisions:
+- counted boxes are filled in and the rest typed in; a different person approves;
+- FP (MOH 711 D) is typed in for now;
+- growth classes are typed in;
+- output is Excel like the form.
+
+The owner also asked that data captured once be reused (for example age from the registration date of birth) and that sections link up without asking for the same data twice.
+
+**What changed:**
+- `src/lib/summary-forms.ts`: the forms engine.
+  - Typed-in, EMR-counted, total and shaded cells; NS / NR.
+  - Validation: a changed count needs a reason.
+  - "No blanks" check before review.
+  - Totals, recount, and a canonical fingerprint.
+- `src/lib/forms/moh717.ts`: MOH 717 row for row. The printed A.6 formula names A.3.7; the total uses A.3.8, and a note on the form says so.
+- `src/lib/summary-reports-db.ts`: MOH 717 counts.
+  - Visits by registry clinic, new vs re-attendance per calendar year, age from the date of birth on the visit day.
+  - Deliveries, registrations and confirmed payments.
+  - Hints for laboratory, imaging and dispensing.
+  - The Excel workbook laid out like the form.
+- **Migration `20261220090000_summary_reports`** (additive; ROLLBACK.md): `SummaryReport` with a guard trigger and CHECKs.
+- **Routes:** `/api/summary-reports`, `[id]` (PATCH actions) and `[id]/export`; pins added.
+- **UI:** Reports → Monthly MOH forms (`SummaryReportsPanel.tsx`).
+
+**Checks run:**
+- `npx tsc --noEmit`: clean.
+- `npx vitest run`: 175 files, 1760 passed.
+- `node scripts/verify-migrations.mjs`: passed, including the summary-report block.
+- Native E2E (held, production build): 283 steps passed, including 4 new MOH 717 steps (`scripts/e2e-summary-reports.mjs`).
+- Full Playwright suite against the held build: 241 passed, including `summary-reports.spec.ts` (desktop and 390 px).
+- `audit-coverage`: 115 routes; the same 3 unclassified routes as on main.
+
+**Found and fixed while testing:**
+- PostgreSQL returns JSONB keys in its own order, so the payload fingerprint is now computed over sorted keys (unit-tested).
+- The success message was lost when the editor reloaded; it now shows at panel level.
+
+**Gaps:**
+- MOH 711: next; its definition is transcribed from the facility's photo.
+- PDF.
+- KHIS submission.
+- Inpatient, theatre, mortuary and dental figures are typed in.
+- The counting rules are proposals for the facility to confirm.
+
+**Next:** MOH 711 on this engine (I-16). Then structured FP method recording, so MOH 711 D and MOH 717 A.4.4 come from the FP clinic.
+
+---
+
 ## 2026-12-18 — Claude — MOH 405 ANC register and postnatal register exports (Excel, draft layouts)
 
 **Branch:** `claude/moh-405-pnc-export`, from main after PR 92. BUILD_PLAN §22; DHA I-14.
