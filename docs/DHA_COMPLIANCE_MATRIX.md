@@ -133,7 +133,8 @@ Legend:
 | Outcome recording | Functionality, Security | `encounter.write` is required. The outcome must be one of a fixed set, with a date or a note where needed. Audit event `ANC_PREGNANCY_CLOSED`; free-text notes are kept out of the audit trail. | `api/anc/episodes/[id]` | route tests; native E2E (422, repeat 409) | Done |
 | Least privilege and audited reads | Security | The register needs `clinical.summary.read` (clinician and medical director), so reception gets 403. Every register read is a `SENSITIVE_DATA_ACCESSED` disclosure (`ANC_REGISTER`), and data is withheld if that audit fails. Rows show only name, number, G/P, dates and flags. | route | route tests; native E2E | Done |
 | Configurable ANC contact schedule | Functionality, Clinical safety | Not configured. No schedule is invented; it needs verified current Kenyan guidance and clinical approval (§12, §20). The register says so. | — | — | Gap (needs clinical approval) |
-| MOH ANC register (MOH 405) and KHIS indicators | Reporting | Not built. Needs verified current forms and approved KHIS mapping (D5). | — | — | Gap |
+| MOH ANC register (MOH 405) export | Reporting | Built in I-14 as an Excel export in a draft layout, marked not for submission until the facility verifies the layout against its printed register. | — | — | Done (I-14); verification is the facility's decision |
+| KHIS indicators for ANC | Reporting | Not built. Needs approved KHIS mapping and definitions (D5). | — | — | Gap |
 | Delivery and PNC linkage | Functionality | Built in I-9. | — | — | Done (I-9) |
 | Ultrasound re-dating | Functionality | Not built. | — | — | Gap |
 
@@ -148,7 +149,8 @@ Legend:
 | Least privilege, audit and data minimization | Security | Linking needs `encounter.write` (so reception gets 403). The register needs `clinical.summary.read` and every read is a `SENSITIVE_DATA_ACCESSED` disclosure (`PNC_REGISTER`). Audit events: `NEWBORN_LINKED_TO_DELIVERY` and `PNC_CONTACT_LINKED`. Register rows show only names, numbers, dates and counts. | routes | route tests; native E2E | Done |
 | PNC contact schedule | Functionality, Clinical safety | Built in I-12 as an editable draft. It is used only once the facility switches it on, with a recorded approval. | — | — | Done (I-12); switching on is the facility's clinical decision |
 | Delivery for mothers with no ANC record here | Functionality | Built in I-11. | — | — | Done (I-11) |
-| MOH postnatal register export and KHIS indicators | Reporting | Not built. Needs verified forms and approved mapping (D5). | — | — | Gap |
+| MOH postnatal register export | Reporting | Built in I-14, as for MOH 405. | — | — | Done (I-14); verification is the facility's decision |
+| KHIS indicators for postnatal care | Reporting | Not built. Needs approved mapping (D5). | — | — | Gap |
 | Immunization / CWC (KEPI schedule) | Functionality | Built in I-13: doses, growth and register, using the immunization schedule only once the facility switches it on (I-12). | — | — | Done (I-13) |
 | Labour and delivery documentation | Functionality | Not built. | — | — | Gap |
 
@@ -190,6 +192,17 @@ Legend:
 | Dose integrity and traceability (§16) | Integrity, Clinical safety | Batch and expiry required for doses given here, expiry not before the date given; no dose before birth or in the future; one valid dose per vaccine and dose number; no delete; entered-in-error once, with a reason; visit must be the child's own at this facility (triggers and CHECKs). | migration `20261218120000_cwc_immunization` | verify-migrations (direct SQL refused); native E2E | Done |
 | Least privilege, audit and disclosure | Security | Writes need `encounter.write` and are audited in the same transaction (`IMMUNIZATION_DOSE_RECORDED`, `IMMUNIZATION_DOSE_ENTERED_IN_ERROR`, `GROWTH_MEASUREMENT_RECORDED/_UPDATED`). Reads need `clinical.summary.read` and record a disclosure (`IMMUNIZATION_RECORD`, `CWC_REGISTER`). Reception is refused. | routes | route tests; native E2E (reception 403) | Done |
 | Growth z-scores; vaccine stock; MOH 710/510; reminders; defaulter tracing | Functionality, Reporting | Not built. WHO growth tables are not loaded; stock deduction was declined by the owner; reports need verified forms and approved mapping (D5); county-specific vaccines left optional. Nurses lack `encounter.write` in seeded roles: the facility decides who records doses. | — | — | Gap |
+
+### I-14 MOH 405 ANC register and postnatal register exports (MWEIN_HMIS §12, §16; BUILD_PLAN §22; branch `claude/moh-405-pnc-export`)
+
+| Requirement | Area | Control implemented | Evidence | Test | Status |
+|---|---|---|---|---|---|
+| ANC and postnatal register exports (Excel) | Reporting, Functionality | One row per ANC contact or postnatal review in a period, in the facility's days, in the columns of the layout. | `lib/register-exports*.ts`, `api/reports/registers/[kind]`, `RegisterExportsPanel.tsx` | unit (workbook, rows); route tests; native E2E `e2e-register-exports.mjs`; Playwright `register-exports.spec.ts` | Done |
+| Verify official forms before use; do not invent indicators (§12) | Reporting, Clinical safety | The official column lists could not be verified. Layouts ship as drafts with a source note saying so. Every export from an unverified layout is marked "Draft layout – not for submission" in its file name and second line. A reviewer (`reports.review`) verifies a version with a note of who compared it with which printed register. Columns can only name recorded fields; no totals or indicators are computed. | `api/register-layouts/[id]/verify`, migration CHECK | route tests; verify-migrations; native E2E; Playwright | Done; verification is the facility's decision |
+| Structured ANC data for the register | Functionality, Integrity | ANC template `KE-ANC-2026.5` adds HIV test, syphilis test, haemoglobin, IPTp-SP, Td/TT, IFAS and LLIN. Dropdown values are checked against the listed options on the server. No new alert thresholds. | `care-service-points.ts`, `care-assessment-validation.ts` | unit; native E2E (value outside options refused) | Done |
+| Layout integrity and versioning (§16) | Integrity | Inserted as a draft only; one verified layout per register; forward-only status; verified and retired versions frozen; only drafts deleted (trigger). | migration `20261219090000_register_layouts` | verify-migrations (direct SQL refused) | Done |
+| Least privilege, data minimization and disclosure | Security, Privacy | Patient-level downloads need `reports.clinical` and `clinical.summary.read`; the facility administrator prepares layouts but cannot download. Each download records a disclosure fingerprinting every exported record, the period, the layout version and the columns. Free-text care plans are not in the standard layouts. Files are served `no-store` and state that they contain patient information. Cell values are written as text, never as formulas. | routes | route tests; native E2E (reception and facility administrator 403) | Done |
+| KHIS / MOH 711 aggregates; PDF; unrecorded register columns; MOH 510 / 710 | Reporting | Not built. Aggregates need approved definitions (D5). Columns the system does not record are left out. | — | — | Gap |
 
 ## Pending increments (from `docs/BUILD_PLAN.md` §8 and MWEIN_HMIS §18). Each gets a full row set when built.
 

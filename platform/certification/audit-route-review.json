@@ -446,6 +446,26 @@
     "cwc/register": {
       "sourceSha256": "741de7d9858292daab3bad92752a3696d8989b8270d4ea40a07686d7eec0985a",
       "methodExceptions": {}
+    },
+    "register-layouts": {
+      "sourceSha256": "d9a29c125cfd1c6178eceb452d7e83a45cfc5701115957ad99babb536fc112b5",
+      "methodExceptions": {}
+    },
+    "register-layouts/[id]": {
+      "sourceSha256": "2d93d7bc53702e4e66e1209ea0c4c04010162f81621b5fbea799fde8e6a8dfab",
+      "methodExceptions": {}
+    },
+    "register-layouts/[id]/verify": {
+      "sourceSha256": "6dc5c9d76ab99e4f8e84aacd1615b8021edb62640e2ae3d17be56731fa4a00b9",
+      "methodExceptions": {}
+    },
+    "register-layouts/[id]/copy": {
+      "sourceSha256": "63c2343109c06c57f2b5a01341af6af876eac86b88704c4500ef36cc4ecf7967",
+      "methodExceptions": {}
+    },
+    "reports/registers/[kind]": {
+      "sourceSha256": "08042aaec7e2b3d2b5de85b2038c9954ef435d8e5c78d0b2ec4785ae1232cc73",
+      "methodExceptions": {}
     }
   }
 }

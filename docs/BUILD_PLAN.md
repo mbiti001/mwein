@@ -548,3 +548,50 @@ The brief keeps the OPD-first order and adds owner rules. Slade360 is a workflow
 
   Doses and growth are recorded only on an open Child Welfare or MCH/PNC visit.
 - **Not built:** WHO growth z-scores and charts; vaccine stock deduction; MOH 710 / 510 immunization reports (need verified forms, D5); reminders to caregivers; defaulter tracing. County-specific vaccines stay optional in the draft. Nurses do not hold `encounter.write` in the seeded roles, so only clinicians record doses until the facility decides who may.
+
+## 22. Implemented: MOH 405 ANC register and postnatal register exports (MWEIN_HMIS §12)
+
+- **Owner answers (2026-12-18):**
+  - The official MOH 405 and postnatal register column lists could not be verified: the web search found no column list, and the KenyaEMR job aids on kenyahmis.org are not reachable from this environment. The owner chose a **draft layout**, as with the care schedules: build the register as it normally appears, and the facility checks it against its printed registers and verifies it.
+  - Add the missing ANC fields as structured fields.
+  - Export to **Excel**.
+- **ANC visit form `KE-ANC-2026.5`** (Investigations and prevention), all optional:
+  - HIV test this visit; syphilis test this visit; haemoglobin (g/dL, 2–25); IPTp-SP given this visit; Td/TT given this visit; IFAS given; LLIN given.
+  - The dropdown values must be one of the listed options (`strictOptions`, checked on the server too) because they feed the register. Older ANC records keep their version and stay valid.
+  - No clinical alert thresholds were added.
+- **Reports → Register exports** (`RegisterExportsPanel.tsx`), tabs ANC register (MOH 405) · Postnatal register:
+  - **Download Excel** for a period of up to 366 days: one row per ANC contact or postnatal review, at most 5,000 rows, in facility days.
+  - **Column layout:** start a draft from the standard layout. Each column is a recorded field plus an editable heading; columns can be added, removed and reordered. Then **Verify against the printed register…**, with a note of who compared it with which register and version, and a confirmation.
+  - Until a layout is verified, every file is named `…-DRAFT-LAYOUT.xlsx` and its second line reads "DRAFT LAYOUT – NOT FOR SUBMISSION". A verified file names the verifier, the date and the note.
+- **Who can do what:**
+
+  | Action | Permission |
+  |---|---|
+  | Download | `reports.clinical` **and** `clinical.summary.read` (patient-level data, including HIV results). The facility administrator can prepare layouts but cannot download. |
+  | Prepare a layout | `reports.prepare` |
+  | Verify a layout | `reports.review` |
+
+- **What the export contains:** columns name only fields the system records (`REGISTER_SOURCES`). Values are what was recorded at the visit: patient details, latest measured vitals of the visit, the ANC or PNC assessment, and the delivery. Visit numbers are the 1st, 2nd, … contact of that pregnancy (or of that person after that delivery) at this facility. **No indicators or totals are computed.**
+- **Migration `20261219090000_register_layouts`:** additive; rollback in `ROLLBACK.md`. The `RegisterLayout` table enforces:
+  - inserted as a draft;
+  - one verified layout per register;
+  - verifying needs a reviewer, a time and a note of at least 10 characters;
+  - forward-only status;
+  - verified and retired versions are frozen;
+  - only drafts can be deleted;
+  - columns are a non-empty list.
+- **APIs:**
+
+  | Route | Audit |
+  |---|---|
+  | `GET/POST /api/register-layouts` | `REGISTER_LAYOUT_DRAFTED` |
+  | `PUT /api/register-layouts/[id]` | `REGISTER_LAYOUT_DRAFT_UPDATED` |
+  | `POST /api/register-layouts/[id]/verify` | `REGISTER_LAYOUT_VERIFIED` (the note is the reason) |
+  | `POST /api/register-layouts/[id]/copy` | `REGISTER_LAYOUT_DRAFTED` |
+  | `GET /api/reports/registers/[kind]?from&to` | disclosure `ANC_REGISTER_EXPORT` / `PNC_REGISTER_EXPORT`, fingerprinting every exported record, the period, the layout version and the columns |
+
+- **Not built:**
+  - KHIS / MOH 711 aggregate indicators: these need the verified definitions (D5).
+  - PDF export.
+  - Columns the register has but the system does not record, such as MUAC, blood group and Rhesus, urinalysis, partner testing, referral details and the register's own serial numbers. These columns are left out, not shown blank.
+  - Child welfare (MOH 510) and immunization (MOH 710) registers.

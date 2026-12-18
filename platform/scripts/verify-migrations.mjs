@@ -827,4 +827,42 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   await refused(`DELETE FROM "GrowthMeasurement" WHERE "visitId" = '${visit}'`, "A growth record was deleted");
   console.log("verified child welfare: CWC registered closed without a price; doses batch-checked, single, never deleted, corrected only by an entered-in-error mark; growth one per visit");
 }
+// Register export layouts: inserted as drafts; verifying needs a reviewer and a note; one verified
+// layout per register; verified and retired versions are frozen; only drafts can be deleted.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Register layout constraint not enforced: ${label}`);
+  };
+  const l1 = "abababab-abab-4bab-8bab-abababab0001", l2 = "abababab-abab-4bab-8bab-abababab0002", l3 = "abababab-abab-4bab-8bab-abababab0003";
+  const columns = `'[{"source":"fullName","heading":"Full names"}]'::jsonb`;
+  const layout = (id, version, kind = "ANC_MOH405", status = "DRAFT", cols = columns) => `INSERT INTO "RegisterLayout" ("id", "facilityId", "kind", "version", "status", "title", "sourceNote", "columns", "createdById", "updatedAt")
+    VALUES ('${id}', '${f}', '${kind}', ${version}, '${status}', 'Synthetic layout', 'Synthetic source note', ${cols}, '${u}', CURRENT_TIMESTAMP)`;
+  const verify = id => `UPDATE "RegisterLayout" SET "status" = 'ACTIVE', "verifiedById" = '${u}', "verifiedAt" = CURRENT_TIMESTAMP, "verificationNote" = 'Synthetic: compared with the printed register' WHERE "id" = '${id}'`;
+  await refused(layout(l1, 1, "ANC_MOH405", "ACTIVE"), "A layout was inserted already verified");
+  await refused(layout(l1, 1, "MOH_705"), "An unknown register was accepted");
+  await refused(layout(l1, 1, "ANC_MOH405", "DRAFT", `'[]'::jsonb`), "A layout without columns was accepted");
+  await refused(layout(l1, 1, "ANC_MOH405", "DRAFT", `'{"source":"fullName"}'::jsonb`), "Layout columns that are not a list were accepted");
+  await db.exec(layout(l1, 1));
+  await db.exec(`UPDATE "RegisterLayout" SET "columns" = '[{"source":"hivTest","heading":"HIV"}]'::jsonb WHERE "id" = '${l1}'`);
+  await refused(`UPDATE "RegisterLayout" SET "status" = 'ACTIVE' WHERE "id" = '${l1}'`, "A layout was verified without a reviewer and note");
+  await refused(`UPDATE "RegisterLayout" SET "status" = 'ACTIVE', "verifiedById" = '${u}', "verifiedAt" = CURRENT_TIMESTAMP, "verificationNote" = 'short' WHERE "id" = '${l1}'`, "A layout was verified with a too-short note");
+  await db.exec(verify(l1));
+  await refused(`UPDATE "RegisterLayout" SET "columns" = '[{"source":"fullName","heading":"Changed"}]'::jsonb WHERE "id" = '${l1}'`, "A verified layout's columns were edited");
+  await refused(`UPDATE "RegisterLayout" SET "title" = 'Changed' WHERE "id" = '${l1}'`, "A verified layout was edited");
+  await refused(`UPDATE "RegisterLayout" SET "kind" = 'PNC_REGISTER' WHERE "id" = '${l1}'`, "A layout's register changed");
+  await refused(`UPDATE "RegisterLayout" SET "status" = 'DRAFT', "verifiedById" = NULL, "verifiedAt" = NULL, "verificationNote" = NULL WHERE "id" = '${l1}'`, "A verified layout moved back to draft");
+  await refused(`DELETE FROM "RegisterLayout" WHERE "id" = '${l1}'`, "A verified layout was deleted");
+  await db.exec(layout(l2, 2));
+  await refused(verify(l2), "A second layout of one register was verified");
+  await db.exec(`UPDATE "RegisterLayout" SET "status" = 'RETIRED', "retiredAt" = CURRENT_TIMESTAMP WHERE "id" = '${l1}'`);
+  await db.exec(verify(l2));
+  await refused(`UPDATE "RegisterLayout" SET "status" = 'ACTIVE', "retiredAt" = NULL WHERE "id" = '${l1}'`, "A retired layout was verified again");
+  await refused(layout(l3, 2), "Two layouts of one register shared a version");
+  await db.exec(layout(l3, 1, "PNC_REGISTER"));
+  await db.exec(`DELETE FROM "RegisterLayout" WHERE "id" = '${l3}'`);
+  console.log("verified register layouts: drafts editable, one verified per register with a reviewer note, frozen once verified, forward-only status");
+}
 await db.close();

@@ -37,3 +37,18 @@
   .scheduleRow .rowLabel,.scheduleRow .rowNote,.scheduleRow.vaccine .rowNote{grid-column:1/-1}
   .rowActions{grid-column:1/-1;justify-content:flex-end}
 }
+
+/* Register export layouts (Reports → Register exports) */
+.registerExports .reportFilters { align-items: end; flex-wrap: wrap; }
+.registerLayout { margin-top: 1.25rem; border-top: 1px solid var(--line, #dbe4f0); padding-top: 1rem; }
+.registerLayout h3 { margin: 0 0 .5rem; }
+.layoutColumns { list-style: none; margin: .75rem 0; padding: 0; display: grid; gap: .4rem; }
+.layoutColumn { display: grid; grid-template-columns: 2rem minmax(10rem, 1fr) minmax(12rem, 1.4fr) auto; gap: .5rem; align-items: center; padding: .4rem .5rem; border: 1px solid var(--line, #dbe4f0); border-radius: 8px; background: #fff; }
+.layoutSource small { display: block; color: var(--muted, #52657d); font-size: .8rem; }
+.layoutColumn label { display: grid; gap: .2rem; font-size: .8rem; }
+.layoutPreview { columns: 2; font-size: .9rem; }
+@media (max-width: 700px) {
+  .layoutColumn { grid-template-columns: 2rem 1fr; }
+  .layoutColumn label, .layoutColumn .rowActions { grid-column: 1 / -1; }
+  .layoutPreview { columns: 1; }
+}

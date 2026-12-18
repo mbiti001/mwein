@@ -10,6 +10,7 @@ import { verifyPrivacy } from "./e2e-privacy.mjs";
 import { verifySupplyDocuments } from "./e2e-supply-documents.mjs";
 import { verifyDocumentNumbering } from "./e2e-document-numbering.mjs";
 import { verifyChildWelfare } from "./e2e-cwc.mjs";
+import { verifyRegisterExports } from "./e2e-register-exports.mjs";
 import { createHmac, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
@@ -553,7 +554,7 @@ try {
       action: "SAVE_ASSESSMENT", expectedRevision: null,
       visitId: adolescentAnc.body.visit.id,
       servicePoint: "ANC",
-      templateVersion: "KE-ANC-2026.4",
+      templateVersion: "KE-ANC-2026.5",
       data: { gravida: "1", para: "0", abortions: "0", livingChildren: "0", lmp: ancLnmp, edd: "1900-01-01", gestationWeeks: "99", dangerSigns: "Reviewed — none reported", birthPreparedness: "Initial counselling started", carePlan: "Continue ANC and clinical review" },
       riskLevel: "INCREASED",
     }),
@@ -566,7 +567,7 @@ try {
       action: "SAVE_ASSESSMENT", expectedRevision: null,
       visitId: adolescentAnc.body.visit.id,
       servicePoint: "ANC",
-      templateVersion: "KE-ANC-2026.4",
+      templateVersion: "KE-ANC-2026.5",
       data: { gravida: "31", para: "30", abortions: "0", livingChildren: "30", lmp: ancLnmp, edd: "1900-01-01", gestationWeeks: "99", dangerSigns: "Reviewed — none reported", safeguardingAssessment: "Private, non-judgemental immediate-safety assessment completed", safeguardingAction: "Senior clinical review and facility child-protection pathway initiated", birthPreparedness: "Initial counselling started", carePlan: "Continue ANC and clinical review" },
       riskLevel: "HIGH",
     }),
@@ -579,7 +580,7 @@ try {
       action: "SAVE_ASSESSMENT", expectedRevision: null,
       visitId: adolescentAnc.body.visit.id,
       servicePoint: "ANC",
-      templateVersion: "KE-ANC-2026.4",
+      templateVersion: "KE-ANC-2026.5",
       data: { gravida: "1", para: "0", abortions: "0", livingChildren: "0", lmp: ancLnmp, edd: "1900-01-01", gestationWeeks: "99", dangerSigns: "Reviewed — none reported", safeguardingAssessment: "Private, non-judgemental immediate-safety assessment completed", safeguardingAction: "Senior clinical review and facility child-protection pathway initiated", birthPreparedness: "Initial counselling started", carePlan: "Continue ANC and clinical review" },
       riskLevel: "INCREASED",
     }),
@@ -1181,6 +1182,8 @@ try {
   await verifyPncLinkage({ pg, requestWithCookie, authenticate, facility, assert, steps });
   // Child welfare clinic, immunization doses, growth and register (MWEIN_HMIS §7).
   await verifyChildWelfare({ pg, requestWithCookie, authenticate, facility, assert, steps });
+  // MOH 405 ANC and postnatal register exports, draft layout until verified (MWEIN_HMIS §12).
+  await verifyRegisterExports({ pg, requestWithCookie, authenticate, facility, origin, assert, steps });
   const { verifyCashPrepayment } = await import("./e2e-prepayment.mjs");
   await verifyCashPrepayment({ pg, requestWithCookie, sessionCookie, facility, admin, assert, steps });
   const { verifyAllergyRecord } = await import("./e2e-allergies.mjs");
