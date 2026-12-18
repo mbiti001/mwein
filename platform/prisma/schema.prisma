@@ -170,6 +170,8 @@ model Facility {
   ancAdmissionEvidence    AncAdmissionEvidence[]
   pregnancyEpisodes       PregnancyEpisode[]
   careSchedules           CareSchedule[]
+  immunizationDoses       ImmunizationDose[]
+  growthMeasurements      GrowthMeasurement[]
   visitCancellations      VisitCancellation[]
   visitDispositions       VisitDisposition[]
   shaContractProfile      ShaContractProfile?
@@ -378,6 +380,9 @@ model User {
   pregnancyEpisodesClosed       PregnancyEpisode[]              @relation("PregnancyEpisodeClosedBy")
   careSchedulesCreated          CareSchedule[]                  @relation("CareScheduleCreatedBy")
   careSchedulesActivated        CareSchedule[]                  @relation("CareScheduleActivatedBy")
+  immunizationDosesRecorded     ImmunizationDose[]              @relation("ImmunizationDoseRecordedBy")
+  immunizationDosesVoided       ImmunizationDose[]              @relation("ImmunizationDoseEnteredInErrorBy")
+  growthMeasurementsRecorded    GrowthMeasurement[]
   pregnancyNewbornsLinked       PregnancyNewborn[]              @relation("PregnancyNewbornLinkedBy")
 
   @@unique([facilityId, email])
@@ -499,6 +504,8 @@ model Patient {
   pregnancyEpisodes         PregnancyEpisode[]
   birthRecord               PregnancyNewborn?               @relation("PregnancyNewbornPatient")
   pncContacts               PncContact[]
+  immunizationDoses         ImmunizationDose[]
+  growthMeasurements        GrowthMeasurement[]
   rightsRequests            PatientRightsRequest[]
   exchangeSubmissions       ExchangeSubmission[]
   identityReconciliations   PatientIdentityReconciliation[] @relation("IdentityReconciliationPatient")
@@ -688,6 +695,8 @@ model Visit {
   ancAdmissionEvidence  AncAdmissionEvidence?
   ancContact            AncContact?
   pncContact            PncContact?
+  immunizationDoses     ImmunizationDose[]
+  growthMeasurement     GrowthMeasurement?
   openedPregnancy       PregnancyEpisode?      @relation("PregnancyEpisodeOpenedVisit")
   cancellation          VisitCancellation?
   dispositionRecord     VisitDisposition?
@@ -2422,8 +2431,8 @@ model CareSchedule {
 /// One contact or vaccine dose of a care schedule. Days count from the anchor: gestational age
 /// (ANC), delivery date (PNC) or date of birth (IMMUNIZATION).
 model CareScheduleItem {
-  id             String       @id @default(uuid()) @db.Uuid
-  scheduleId     String       @db.Uuid
+  id             String             @id @default(uuid()) @db.Uuid
+  scheduleId     String             @db.Uuid
   sortOrder      Int
   label          String
   dueDay         Int
@@ -2435,9 +2444,68 @@ model CareScheduleItem {
   route          String?
   site           String?
   /// Optional rows (for example county-specific vaccines) are listed but never counted as due.
-  optional       Boolean      @default(false)
+  optional       Boolean            @default(false)
   note           String?
-  schedule       CareSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  schedule       CareSchedule       @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  doses          ImmunizationDose[]
 
   @@unique([scheduleId, sortOrder])
+}
+
+/// A vaccine dose given here at a visit (with batch and expiry) or copied from the child's health
+/// booklet. Never deleted: a wrong entry is marked entered in error, once (database trigger).
+/// One dose of a vaccine per child unless entered in error (ImmunizationDose_one_dose_key).
+model ImmunizationDose {
+  id                 String            @id @default(uuid()) @db.Uuid
+  facilityId         String            @db.Uuid
+  patientId          String            @db.Uuid
+  visitId            String?           @db.Uuid
+  scheduleItemId     String?           @db.Uuid
+  vaccineCode        String
+  vaccineName        String
+  doseNumber         Int
+  givenOn            DateTime          @db.Date
+  givenHere          Boolean
+  batchNumber        String?
+  batchExpiry        DateTime?         @db.Date
+  site               String?
+  route              String?
+  /// Where a booklet dose was given, when known.
+  givenElsewhereAt   String?
+  recordedById       String            @db.Uuid
+  createdAt          DateTime          @default(now())
+  enteredInErrorAt   DateTime?
+  enteredInErrorById String?           @db.Uuid
+  errorReason        String?
+  facility           Facility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient            Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  visit              Visit?            @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  scheduleItem       CareScheduleItem? @relation(fields: [scheduleItemId], references: [id], onDelete: Restrict)
+  recordedBy         User              @relation("ImmunizationDoseRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  enteredInErrorBy   User?             @relation("ImmunizationDoseEnteredInErrorBy", fields: [enteredInErrorById], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([facilityId, givenOn])
+}
+
+/// Growth measured at a visit (one set per visit). No z-scores: WHO growth tables are not loaded.
+model GrowthMeasurement {
+  id           String   @id @default(uuid()) @db.Uuid
+  facilityId   String   @db.Uuid
+  patientId    String   @db.Uuid
+  visitId      String   @unique @db.Uuid
+  measuredOn   DateTime @db.Date
+  weightKg     Decimal? @db.Decimal(5, 2)
+  lengthCm     Decimal? @db.Decimal(5, 1)
+  muacCm       Decimal? @db.Decimal(4, 1)
+  headCm       Decimal? @db.Decimal(4, 1)
+  recordedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  facility     Facility @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  patient      Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  visit        Visit    @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  recordedBy   User     @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([patientId, measuredOn])
 }

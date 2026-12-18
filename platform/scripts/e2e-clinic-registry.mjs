@@ -7,7 +7,8 @@ export async function verifyClinicRegistry({ pg, requestWithCookie, sessionCooki
   const listed = await requestWithCookie("/api/clinics", reception.cookie);
   const byCode = Object.fromEntries((listed.body.clinics || []).map(clinic => [clinic.code, clinic]));
   assert(listed.response.ok && byCode.OPD?.name === "General Outpatient Clinic" && byCode.OPD.active && byCode.OPD.operatingHours === "24 hours" && byCode.OPD.tariffCode === "CONSULT-OUTPATIENT", `Clinic registry did not list the General Outpatient Clinic: ${JSON.stringify(byCode.OPD)}`);
-  assert(["CWC", "NCD"].every(code => byCode[code] && !byCode[code].active && byCode[code].checkInName === null), "Clinics without a built module were open");
+  assert(byCode.NCD && !byCode.NCD.active && byCode.NCD.checkInName === null, "A clinic without a built module was open");
+  assert(byCode.CWC && !byCode.CWC.active && byCode.CWC.checkInName === "Child Welfare" && byCode.CWC.tariffCode === "CONSULT-CWC", "Child welfare did not start closed with its tariff code");
   assert(byCode.FP && byCode.FP.active && byCode.FP.checkInName === "Family Planning" && byCode.FP.consultationRule === "ON_CLINICIAN_REQUEST", `Family Planning should be open with its consultation rule: ${JSON.stringify(byCode.FP)}`);
   assert(Object.values(byCode).filter(clinic => clinic.code !== "FP").every(clinic => clinic.consultationRule === "AT_CHECK_IN"), "A clinic other than Family Planning stopped charging its consultation at check-in");
   const denied = await requestWithCookie("/api/clinics/PAEDS", reception.cookie, { method: "PATCH", body: JSON.stringify({ active: false, reason: "Reception may not close clinics" }) });
@@ -24,8 +25,10 @@ export async function verifyClinicRegistry({ pg, requestWithCookie, sessionCooki
   assert(visitsAfterRefusal === 0, "A refused check-in still created a visit");
   const emergencyClose = await requestWithCookie("/api/clinics/EMERGENCY", sessionCookie, { method: "PATCH", body: JSON.stringify({ active: false, reason: "Synthetic attempt to close emergency" }) });
   assert(emergencyClose.response.status === 422, "Emergency could be switched off");
-  const unbuilt = await requestWithCookie("/api/clinics/CWC", sessionCookie, { method: "PATCH", body: JSON.stringify({ active: true, reason: "Synthetic attempt to open child welfare" }) });
+  const unbuilt = await requestWithCookie("/api/clinics/NCD", sessionCookie, { method: "PATCH", body: JSON.stringify({ active: true, reason: "Synthetic attempt to open NCD early" }) });
   assert(unbuilt.response.status === 422 && /not built yet/.test(unbuilt.body.error || ""), "A clinic without a module could be opened");
+  const unpriced = await requestWithCookie("/api/clinics/CWC", sessionCookie, { method: "PATCH", body: JSON.stringify({ active: true, reason: "Synthetic attempt to open child welfare unpriced" }) });
+  assert(unpriced.response.status === 422 && /active KES item/.test(unpriced.body.error || ""), "Child welfare opened without a priced consultation");
   steps.push("close a clinic to routine check-in, keep emergency open and keep unbuilt clinics closed");
 
   const emergency = await requestWithCookie("/api/visits", reception.cookie, { method: "POST", body: JSON.stringify({ idempotencyKey: randomUUID(), patientId, clinic: "Paediatrics", priority: "EMERGENCY", visitType: "EMERGENCY" }) });

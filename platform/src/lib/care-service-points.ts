@@ -25,7 +25,7 @@ export type CareSection = {
 };
 
 export type CareServiceProfile = {
-  code: "REFERRAL" | "ANC" | "MCH_PNC" | "DIABETES" | "DIALYSIS" | "CANCER" | "SICKLE_CELL" | "WALK_IN";
+  code: "REFERRAL" | "ANC" | "MCH_PNC" | "CWC" | "DIABETES" | "DIALYSIS" | "CANCER" | "SICKLE_CELL" | "WALK_IN";
   label: string;
   clinic?: string;
   description: string;
@@ -143,6 +143,41 @@ export const careServiceProfiles: readonly CareServiceProfile[] = [
           { key: "socialWellbeing", label: "Social wellbeing and safeguarding", type: "textarea" },
           { key: "education", label: "Health education and counselling", type: "textarea" },
           { key: "carePlan", label: "Treatment, referral and follow-up plan", type: "textarea", required: true },
+        ],
+      },
+    ],
+  },
+  {
+    code: "CWC",
+    label: "Child welfare",
+    clinic: "Child Welfare",
+    description: "Immunization, growth monitoring and child health for children under 5.",
+    templateVersion: "KE-CWC-2026.1",
+    accent: "#0f766e",
+    sections: [
+      {
+        title: "Contact",
+        description: "Record vaccine doses and growth in the immunization and growth cards above.",
+        fields: [
+          { key: "caregiver", label: "Caregiver present and relationship", type: "text", required: true, placeholder: "For example: mother" },
+          { key: "childWellbeing", label: "Child wellbeing", type: "select", options: reviewStatus, required: true },
+          { key: "dangerSigns", label: "Danger signs and action", type: "textarea" },
+        ],
+      },
+      {
+        title: "Feeding, growth and development",
+        fields: [
+          { key: "feeding", label: "Breastfeeding or feeding assessment", type: "textarea", required: true },
+          { key: "growthReview", label: "Growth and nutrition review", type: "textarea" },
+          { key: "developmentReview", label: "Developmental milestones", type: "textarea" },
+          { key: "vitaminADeworming", label: "Vitamin A and deworming given or due", type: "textarea" },
+        ],
+      },
+      {
+        title: "Plan",
+        fields: [
+          { key: "education", label: "Health education and counselling", type: "textarea" },
+          { key: "carePlan", label: "Treatment, referral and next visit plan", type: "textarea", required: true },
         ],
       },
     ],
@@ -309,6 +344,7 @@ export const careServiceProfiles: readonly CareServiceProfile[] = [
 const clinicAliases: Record<string, CareServiceProfile["code"]> = {
   ANC: "ANC",
   "MCH / PNC": "MCH_PNC",
+  "Child Welfare": "CWC",
   Diabetes: "DIABETES",
   DM: "DIABETES",
   Dialysis: "DIALYSIS",
@@ -322,6 +358,7 @@ export const careClinicNames = [
   "Outpatient",
   "ANC",
   "MCH / PNC",
+  "Child Welfare",
   "Diabetes",
   "Dialysis",
   "Cancer care",

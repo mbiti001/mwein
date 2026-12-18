@@ -31,8 +31,7 @@ test("administrators see the clinic registry and closed clinics leave check-in",
   const opd = admin.getByRole("listitem", { name: "General Outpatient Clinic clinic" });
   await expect(opd).toContainText("OPD"); await expect(opd).toContainText("24 hours"); await expect(opd).toContainText("CONSULT-OUTPATIENT");
   await expect(opd.getByText("Open", { exact: true })).toBeVisible();
-  for (const name of ["Child Welfare and Immunization", "Non-Communicable Diseases"])
-    await expect(admin.getByRole("listitem", { name: `${name} clinic` }).getByText("Module not built")).toBeVisible();
+  await expect(admin.getByRole("listitem", { name: "Non-Communicable Diseases clinic" }).getByText("Module not built")).toBeVisible();
   // Family Planning is open, with its clinician-request charging rule.
   const fp = admin.getByRole("listitem", { name: "Family Planning clinic" });
   await expect(fp.getByText("Open", { exact: true })).toBeVisible();
@@ -44,13 +43,13 @@ test("administrators see the clinic registry and closed clinics leave check-in",
   await expect(admin.getByRole("form", { name: "Edit Emergency" }).getByLabel("Open for check-in")).toBeDisabled();
   await admin.getByRole("form", { name: "Edit Emergency" }).getByRole("button", { name: "Cancel" }).click();
 
-  const cwc = admin.getByRole("listitem", { name: "Child Welfare and Immunization clinic" });
-  await cwc.getByRole("button", { name: "Edit" }).click();
-  const cwcForm = admin.getByRole("form", { name: "Edit Child Welfare and Immunization" });
-  await cwcForm.getByLabel("Open for check-in").check(); await cwcForm.getByLabel("Reason for the change *").fill("Trying to open early");
-  await cwcForm.getByRole("button", { name: "Save clinic" }).click();
+  const ncd = admin.getByRole("listitem", { name: "Non-Communicable Diseases clinic" });
+  await ncd.getByRole("button", { name: "Edit" }).click();
+  const ncdForm = admin.getByRole("form", { name: "Edit Non-Communicable Diseases" });
+  await ncdForm.getByLabel("Open for check-in").check(); await ncdForm.getByLabel("Reason for the change *").fill("Trying to open early");
+  await ncdForm.getByRole("button", { name: "Save clinic" }).click();
   await expect(admin.getByRole("alert").filter({ hasText: "not built yet" })).toBeVisible();
-  await cwcForm.getByRole("button", { name: "Cancel" }).click();
+  await ncdForm.getByRole("button", { name: "Cancel" }).click();
 
   await setOpen(admin, "Paediatrics", false, "Synthetic: paediatrician on leave");
   const reception = await login(browser, "reception@example.test");

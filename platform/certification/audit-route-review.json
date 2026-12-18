@@ -426,6 +426,26 @@
     "care-schedules/[id]/copy": {
       "sourceSha256": "395c9125b15a4764512020b14d949da9becab62fd3cbde08ec0c18f9548d292a",
       "methodExceptions": {}
+    },
+    "immunizations": {
+      "sourceSha256": "abf4b2221c4566fcf6a454f4c81f3e496bb09abc8798ea024613921e13c9670d",
+      "methodExceptions": {}
+    },
+    "immunizations/[id]/entered-in-error": {
+      "sourceSha256": "c4567257b1d0216213163ff2bace29b0fb3ac9f239b1934e3eb8aaacd69efb8f",
+      "methodExceptions": {}
+    },
+    "visits/[id]/growth": {
+      "sourceSha256": "b2e3f8a54293886ba6d618b92675ebb39909f17a92d88b4d10f3db0db154cca9",
+      "methodExceptions": {}
+    },
+    "patients/[id]/immunizations": {
+      "sourceSha256": "d5bc2c68cab6024d59e21eae16bb29c2f380dc4546c4e6a2ad975ae349abcae7",
+      "methodExceptions": {}
+    },
+    "cwc/register": {
+      "sourceSha256": "741de7d9858292daab3bad92752a3696d8989b8270d4ea40a07686d7eec0985a",
+      "methodExceptions": {}
     }
   }
 }

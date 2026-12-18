@@ -26,6 +26,8 @@ export type ClinicSeed = {
   parentCode?: string;
   operatingHours?: string;
   population?: string;
+  /** Registered with its check-in name but closed until an administrator sets its price and opens it. */
+  startsClosed?: boolean;
 };
 
 const OUTPATIENT = "Outpatient Services";
@@ -35,7 +37,7 @@ export const CLINIC_REGISTRY_SEED: readonly ClinicSeed[] = [
   { code: "OPD", name: "General Outpatient Clinic", department: OUTPATIENT, checkInName: "Outpatient", operatingHours: "24 hours", population: "All ages" },
   { code: "ANC", name: "Antenatal Care", department: SPECIALIZED, checkInName: "ANC" },
   { code: "PNC", name: "Postnatal Care", department: SPECIALIZED, checkInName: "MCH / PNC" },
-  { code: "CWC", name: "Child Welfare and Immunization", department: SPECIALIZED, checkInName: null },
+  { code: "CWC", name: "Child Welfare and Immunization", department: SPECIALIZED, checkInName: "Child Welfare", tariffCode: "CONSULT-CWC", population: "Children under 5", startsClosed: true },
   { code: "FP", name: "Family Planning", department: SPECIALIZED, checkInName: "Family Planning", tariffCode: "CONSULT-FAMILY PLANNING", consultationRule: "ON_CLINICIAN_REQUEST" },
   { code: "NCD", name: "Non-Communicable Diseases", department: SPECIALIZED, checkInName: null },
   { code: "DM", name: "Diabetes Mellitus", department: SPECIALIZED, checkInName: "Diabetes", parentCode: "NCD" },
@@ -68,7 +70,7 @@ export function clinicSeedRows(facilityId: string) {
     consultationRule: seed.consultationRule ?? "AT_CHECK_IN",
     operatingHours: seed.operatingHours ?? null,
     population: seed.population ?? null,
-    active: seed.checkInName !== null,
+    active: seed.checkInName !== null && !seed.startsClosed,
     sortOrder: (index + 1) * 10,
   }));
 }

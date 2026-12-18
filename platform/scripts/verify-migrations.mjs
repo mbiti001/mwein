@@ -765,4 +765,66 @@ console.log("verified payer cover uniqueness, eligibility evidence, contribution
   await db.exec(`DELETE FROM "CareSchedule" WHERE "id" = '${s3}'`);
   console.log("verified care schedules: drafts editable, one switched on per kind with an approval note, frozen once on, forward-only status");
 }
+// Child Welfare: the CWC clinic is named but closed with no price; doses are never deleted,
+// a dose given here needs its batch, one dose of a vaccine per child, only an entered-in-error
+// mark may change a dose; growth stays with its visit and patient.
+{
+  const f = "11111111-1111-4111-8111-111111111111", u = "22222222-2222-4222-8222-222222222222";
+  const refused = async (statement, label) => {
+    let rejected = false;
+    try { await db.exec(statement); } catch { rejected = true; }
+    if (!rejected) throw new Error(`Child welfare constraint not enforced: ${label}`);
+  };
+  // The registry block above renamed this facility's CWC row while testing the identity lock, so
+  // check the CWC migration's registry update on a second facility with the original seed row.
+  const f2 = "cfcfcfcf-cfcf-4fcf-8fcf-cfcfcfcfcf00";
+  await db.exec(`INSERT INTO "Facility" ("id", "code", "name", "updatedAt") VALUES ('${f2}', 'CWCV', 'Synthetic CWC verification facility', CURRENT_TIMESTAMP);
+    INSERT INTO "ClinicService" ("id", "facilityId", "code", "name", "department", "updatedAt") VALUES (gen_random_uuid(), '${f2}', 'CWC', 'Child Welfare and Immunization', 'Specialized clinics', CURRENT_TIMESTAMP);`);
+  const cwcSql = await readFile(path.join(migrationsRoot, "20261218120000_cwc_immunization", "migration.sql"), "utf8");
+  const registryUpdate = cwcSql.slice(cwcSql.indexOf('UPDATE "ClinicService"'), cwcSql.indexOf('"checkInName" IS NULL;') + '"checkInName" IS NULL;'.length);
+  await db.exec(registryUpdate);
+  await db.exec(registryUpdate);
+  const cwc = (await db.query(`SELECT "checkInName", "tariffCode", "active" FROM "ClinicService" WHERE "facilityId" = '${f2}' AND "code" = 'CWC'`)).rows[0];
+  if (!cwc || cwc.checkInName !== "Child Welfare" || cwc.tariffCode !== "CONSULT-CWC" || cwc.active) throw new Error("The CWC clinic is not registered closed as Child Welfare with its tariff code");
+  const priced = (await db.query(`SELECT count(*)::int AS n FROM "CatalogItem" WHERE "code" = 'CONSULT-CWC'`)).rows[0].n;
+  if (priced !== 0) throw new Error("A Child Welfare price was invented by the migration");
+  const child = "cfcfcfcf-cfcf-4fcf-8fcf-cfcfcfcfcf01", other = "cfcfcfcf-cfcf-4fcf-8fcf-cfcfcfcfcf02", visit = "cfcfcfcf-cfcf-4fcf-8fcf-cfcfcfcfcf11";
+  await db.exec(`
+    INSERT INTO "Patient" ("id", "facilityId", "patientNumber", "fullName", "normalizedName", "sexAtBirth", "dateOfBirth", "updatedAt") VALUES
+      ('${child}', '${f}', 'CWC-SMOKE-1', 'Synthetic Child One', 'synthetic child one', 'FEMALE', DATE '2026-10-01', CURRENT_TIMESTAMP),
+      ('${other}', '${f}', 'CWC-SMOKE-2', 'Synthetic Child Two', 'synthetic child two', 'MALE', DATE '2026-10-01', CURRENT_TIMESTAMP);
+    INSERT INTO "Visit" ("id", "facilityId", "patientId", "visitNumber", "clinic", "visitType", "reason", "status", "updatedAt") VALUES
+      ('${visit}', '${f}', '${child}', 'CWC-SMOKE-1-1', 'Child Welfare', 'OUTPATIENT', 'Synthetic CWC', 'REGISTERED', CURRENT_TIMESTAMP);
+  `);
+  const id = () => crypto.randomUUID();
+  const dose = (doseId, patient, code, number, extra = "", values = "") => `INSERT INTO "ImmunizationDose" ("id", "facilityId", "patientId", "visitId", "vaccineCode", "vaccineName", "doseNumber", "givenOn", "givenHere", "recordedById"${extra})
+    VALUES ('${doseId}', '${f}', '${patient}', '${visit}', '${code}', '${code}', ${number}, DATE '2026-12-01', true, '${u}'${values})`;
+  const batch = [`, "batchNumber", "batchExpiry"`, `, 'B-1', DATE '2027-01-01'`];
+  await refused(dose(id(), child, "PENTA", 1), "A dose given here without a batch was accepted");
+  await refused(dose(id(), child, "PENTA", 1, `, "batchNumber", "batchExpiry"`, `, 'B-1', DATE '2026-11-30'`), "A dose from an expired batch was accepted");
+  await refused(dose(id(), other, "PENTA", 1, ...batch), "A dose was recorded at another patient's visit");
+  await refused(dose(id(), child, "PENTA", 1, ...batch).replace("DATE '2026-12-01'", "DATE '2026-09-01'"), "A dose dated before birth was accepted");
+  const d1 = "cfcfcfcf-cfcf-4fcf-8fcf-cfcfcfcfcf21";
+  await db.exec(dose(d1, child, "PENTA", 1, ...batch));
+  await refused(dose(id(), child, "PENTA", 1, ...batch), "The same dose was recorded twice");
+  await refused(`UPDATE "ImmunizationDose" SET "batchNumber" = 'B-2' WHERE "id" = '${d1}'`, "A recorded dose was edited");
+  await refused(`UPDATE "ImmunizationDose" SET "enteredInErrorAt" = CURRENT_TIMESTAMP, "enteredInErrorById" = '${u}' WHERE "id" = '${d1}'`, "A dose was marked in error without a reason");
+  await refused(`DELETE FROM "ImmunizationDose" WHERE "id" = '${d1}'`, "A dose was deleted");
+  await db.exec(`UPDATE "ImmunizationDose" SET "enteredInErrorAt" = CURRENT_TIMESTAMP, "enteredInErrorById" = '${u}', "errorReason" = 'Synthetic wrong child' WHERE "id" = '${d1}'`);
+  await refused(`UPDATE "ImmunizationDose" SET "errorReason" = 'Changed reason' WHERE "id" = '${d1}'`, "An entered-in-error mark was changed");
+  await db.exec(dose(id(), child, "PENTA", 1, ...batch));
+  await db.exec(`INSERT INTO "ImmunizationDose" ("id", "facilityId", "patientId", "visitId", "vaccineCode", "vaccineName", "doseNumber", "givenOn", "givenHere", "givenElsewhereAt", "recordedById")
+    VALUES (gen_random_uuid(), '${f}', '${child}', '${visit}', 'BCG', 'BCG', 1, DATE '2026-10-01', false, 'Synthetic hospital', '${u}')`);
+  const growth = (patient, values) => `INSERT INTO "GrowthMeasurement" ("id", "facilityId", "patientId", "visitId", "measuredOn", "weightKg", "lengthCm", "recordedById", "updatedAt")
+    VALUES (gen_random_uuid(), '${f}', '${patient}', '${visit}', DATE '2026-12-01', ${values}, '${u}', CURRENT_TIMESTAMP)`;
+  await refused(growth(child, "NULL, NULL"), "A growth record with no measurement was accepted");
+  await refused(growth(child, "120, NULL"), "An impossible weight was accepted");
+  await refused(growth(other, "5.2, NULL"), "Growth was recorded at another patient's visit");
+  await db.exec(growth(child, "5.2, 58.5"));
+  await refused(growth(child, "5.3, NULL"), "A second growth record for one visit was accepted");
+  await db.exec(`UPDATE "GrowthMeasurement" SET "weightKg" = 5.3 WHERE "visitId" = '${visit}'`);
+  await refused(`UPDATE "GrowthMeasurement" SET "patientId" = '${other}' WHERE "visitId" = '${visit}'`, "A growth record moved to another patient");
+  await refused(`DELETE FROM "GrowthMeasurement" WHERE "visitId" = '${visit}'`, "A growth record was deleted");
+  console.log("verified child welfare: CWC registered closed without a price; doses batch-checked, single, never deleted, corrected only by an entered-in-error mark; growth one per visit");
+}
 await db.close();
