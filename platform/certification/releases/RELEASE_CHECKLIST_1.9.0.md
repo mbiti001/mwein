@@ -40,7 +40,7 @@ How to start a stage: **Actions → Release to the live site → Run workflow**.
   - no allergy records that break the new severity or substance rules (they could never be ended);
   - whether any 0.00 claim lines exist is recorded (kept: the check is added `NOT VALID`); the live PostgreSQL version is recorded.
 - [ ] `prisma migrate status` on live lists exactly 19 pending migrations.
-- [ ] Backup: `ops:backup` of live is restored into the runner's own PostgreSQL 18. `compare` shows every table present on both sides, no table with more rows in the copy than in live, and the copy's audit chain equal to the start of the live chain. The dump is deleted with the runner and never uploaded.
+- [ ] Backup: `ops:backup` of live is restored into the runner's own PostgreSQL 18. `compare` shows every table present on both sides, no table with more rows in the copy than in live (except tables the app deletes from in normal use, such as sign-in sessions), and the copy's audit chain equal to the start of the live chain. The dump is deleted with the runner and never uploaded.
 - [ ] Rehearsal on the restored copy: all 19 migrations apply (names listed), the payer permission is provisioned and `live-release-checks after` passes.
 
 ## 4. Stage `migrate-and-stage`
@@ -52,23 +52,24 @@ How to start a stage: **Actions → Release to the live site → Run workflow**.
   - payer permission;
   - `after` passes on live;
   - deploys a `git archive` of the tagged `platform` folder with `vercel deploy --prod --skip-domain`, with `DEPLOYMENT_VERSION`/`RELEASE_BRANCH` set; records the archive's sha256 and the deployment URL and ID.
-- [ ] **Owner check** on the staged URL, signed in to Vercel: sign in with MFA and open the main screens (check-in, triage, consultation, pharmacy, billing, specialty clinics, reports). **View only:** this is the live database, so do not create patients, visits or invoices.
+- [ ] **Owner check** on the staged URL, signed in to Vercel: sign in with MFA and open the main screens (check-in, triage, consultation, pharmacy, billing, specialty clinics, reports). **View only:** this is the live database, so do not create patients, visits or invoices. Signing in still records a session and audit events, as it should.
 
 ### If a stage fails
 - **Before the migration step:** nothing changed. Fix the cause and run the stage again.
-- **During the migration:** stop; do not re-run. Live still serves 1.8.0, which keeps working on a partly migrated schema (every migration is additive). The run summary names the migration and the Prisma error code. Choose with the coordinator:
-  - restore the Neon restore point (Neon → Branches → the restore point → Restore onto the live branch), then start again from `check`; or
-  - correct the cause, mark the failed migration with `prisma migrate resolve --rolled-back <name>` (or `--applied` if it did finish) and run `migrate-and-stage` again.
-- **After the migration, before or during the deploy:** run `stage-only`. It checks `after` on live and deploys again; it does not migrate.
+- **During the migration:** live still serves 1.8.0, which keeps working on a partly migrated schema (every migration is additive). The run summary names the migration and the Prisma error code. Do not start `migrate-and-stage` again: its baseline check now refuses. Choose with the coordinator:
+  - restore the Neon restore point onto the live branch (Neon → Branches → the restore point → Restore), then start again from `check`; or
+  - correct the cause, mark the failed migration with `prisma migrate resolve --rolled-back <name>` (or `--applied` if it did finish), then run `finish-migration`. It applies the remaining migrations, provisions the payer permission, checks `after` and deploys.
+- **After the migration (payer permission, `after` or the deploy failed):** run `finish-migration`. With nothing left to apply it only provisions, checks and deploys.
+- **After promotion (backfill, verification or settings check failed):** once the address has moved, all three run even if one fails, so the summary shows every problem. Fix the cause and run `verify`, which repeats the backfill, turns automatic domain assignment off again and repeats every check. If the alias check fails only because Vercel also moved the team-qualified alias, compare with the 1.8.0 promotion record before deciding; it must end as a redirect.
 
 ## 5. Stage `promote`
 - [ ] Live is still `e24baeaf…` and `after` passes. The staged deployment belongs to the live project, targets production, was built from the SHA with `release=1.9.0` and is READY.
 - [ ] `vercel promote`, then the clinic-code backfill for visits checked in during the window.
 - [ ] `ops:release-verify` against `https://mwein-hmis-platform.vercel.app` (SHA, 1.9.0, `EXPECTED_MIGRATION`); the sign-in page returns HTTP 200.
 - [ ] Automatic domain assignment is false (turned off again if promotion flipped it), previews are still disabled, protection is unchanged, and the alias inventory differs from the one before only in `mwein-hmis-platform.vercel.app`, which now points at the promoted deployment.
-- [ ] Every alternate host still redirects to the live address with 307, keeping path and query (PRODUCTION_LINKS.md records 13).
+- [ ] The project domains are unchanged and all 13 alternate hosts (PRODUCTION_LINKS.md) still redirect to the live address with 307, keeping path and query.
 - [ ] The EMR link on the public site still opens the production origin.
-- `verify` re-runs these after-promotion checks at any time without changing anything.
+- `verify` re-runs these after-promotion checks at any time. It changes nothing except to repeat the clinic-code backfill and to turn automatic domain assignment off if it was turned on.
 
 ## 6. Record
 - [ ] `certification/releases/<date>-1.9.0.json` in the 1.8.0 structure, with `changesToPrismaMigrationsOrSchema: true` and `provisioningPerformed: true`, plus the CI run, reviews, backup (Neon restore point, restore-verified compare), deployment ID, archive sha256 and live verification.

@@ -1,7 +1,8 @@
 # Rollback: 20261207090000_clinic_registry
 
 The migration is additive. It creates `ClinicService`, seeds each facility with the clinics
-check-in already offered, and adds the nullable `Visit.clinicCode`, backfilled from the
+check-in already offered (open only where the clinic's consultation tariff is an active KES item;
+Emergency always open), and adds the nullable `Visit.clinicCode`, backfilled from the
 clinic name. Existing visits, invoices and tariffs are unchanged: every seeded tariff code is
 the code check-in already derived from the clinic name.
 

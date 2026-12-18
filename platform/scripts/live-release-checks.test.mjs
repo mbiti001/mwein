@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASELINE_MIGRATION, addressProblems, compareProblems, migrationProblems, provisioningProblems, repositoryMigrations } from "./live-release-checks.mjs";
+import { BASELINE_MIGRATION, DELETING_TABLES, addressProblems, compareProblems, migrationProblems, provisioningProblems, repositoryMigrations } from "./live-release-checks.mjs";
 
 const repo = ["a_init", BASELINE_MIGRATION, "20261206090000_payer_coverage", "20261220090000_summary_reports"];
 const rows = names => names.map(name => ({ name, finished: true, rolledBack: false }));
@@ -54,5 +54,14 @@ describe("live release database address", () => {
     expect(addressProblems("postgresql://u:p@ep-quiet-sun-123-pooler.eu-central-1.aws.neon.tech/db?sslmode=require")).toHaveLength(1);
     expect(addressProblems("postgresql://u:p@ep-quiet-sun-123.eu-central-1.aws.neon.tech/db?sslmode=require")).toEqual([]);
     expect(addressProblems("not a url")).toHaveLength(1);
+  });
+});
+
+describe("live release compare with normal deletions", () => {
+  it("lets live lose sign-in sessions after the dump but not clinical rows", () => {
+    expect(DELETING_TABLES).toContain("Session");
+    const copy = { counts: { Session: 5, Patient: 3 }, auditDigest: "a" };
+    expect(compareProblems({ counts: { Session: 2, Patient: 3 }, auditDigest: "a" }, copy)).toEqual([]);
+    expect(compareProblems({ counts: { Session: 5, Patient: 2 }, auditDigest: "a" }, copy)).toHaveLength(1);
   });
 });

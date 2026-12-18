@@ -15,9 +15,9 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
   - Every stage confirms the source and the live site (still 1.8.0 `e24baeaf` before promotion) and reads back the Vercel settings and alias inventory.
   - **check:** read-only on live. Audit coverage, `before`, exactly 19 pending migrations, backup → restore into the runner → like-for-like compare, and a full rehearsal on the copy.
   - **migrate-and-stage:** `before`, creates the Neon restore point through the Neon API and waits until it is ready, migrates live, provisions `payers.manage`, `after`, then deploys a `git archive` of the tagged `platform` folder with `--prod --skip-domain` and checks the deployment's project, target, source and version.
-  - **stage-only:** for a deploy that failed after a good migration.
+  - **finish-migration:** after a migration stopped part-way (and was resolved) or a later step failed: applies what is left, provisions, checks and deploys.
   - **promote:** re-checks the deployment, promotes, backfills clinic codes for visits checked in during the window, runs `ops:release-verify`, requires HTTP 200 on the sign-in page, keeps `autoAssignCustomDomains` off, and fails if previews, protection, any alias other than the canonical one, or any of the 307 redirects changed.
-  - **verify:** the after-promotion checks again, read-only.
+  - **verify:** the after-promotion checks again; it also repeats the clinic-code backfill and turns automatic domain assignment off if needed. After promotion, the backfill, verification and settings checks always all run.
   - Migration, restore and backup errors go to files in the runner; the log shows migration names and Prisma error codes only.
 - `platform/scripts/live-release-checks.mjs` (`before`, `after`, `compare`, `backfill`) with unit tests. It prints yes/no results, names and codes only, because the repository is public. It refuses a pooled (`-pooler`) address, and `before` refuses legacy allergies that break the new rules.
 - Migration fixes from the retest gate. These migrations are not yet applied on live, so they could still be corrected:
@@ -31,6 +31,8 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
   - the audit-coverage inventory now follows the immunization routes into `immunization-db.ts`, and eight route reviews are re-pinned.
 - ROLLBACK.md fixes: the `_prisma_migrations` step in ten files; CWC and FP rollbacks no longer suggest edits the identity trigger refuses; FP price history is deleted before its items.
 - `RELEASE_CHECKLIST_1.9.0.md` rewritten for 19 migrations, the five stages, the owner's setup (now including `NEON_API_KEY` and `NEON_PROJECT_ID`) and what to do if a stage fails. The owner's check of the staged build is sign-in and viewing only, because it uses the live database. `versions.json` 1.9.0 is now `candidate`. PRODUCTION_LINKS now names `main` and the workflow.
+
+**Retest of the fixes (fourth reviewer, commit 2651c95):** no blocker. Its majors were fixed in the next commit: a recovery path after a partial migration (`finish-migration`), payer provisioning on retry, the post-promotion settings repair running even after an earlier failure, and `compare` allowing normal deletions (sign-in sessions, login throttles, re-priced invoice lines, identifiers, user roles, care-schedule items). Minors fixed too: secret presence checked by expression, the Vercel token read from the environment rather than the command line, project domains compared before and after with exactly 13 redirects, only this script's own error messages printed, legacy allergies listed after recorded ones.
 
 **Independent retest gate (three reviewers, before the fixes above):** migrations (`npm run test:migrations` passed), authorization and facility isolation, and the workflow. None found a blocker; their must-fix items are the changes above.
 

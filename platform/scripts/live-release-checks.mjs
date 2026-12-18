@@ -56,21 +56,28 @@ export function provisioningProblems({ facilities, tariffs, clinicGaps, payerRol
   return problems;
 }
 
+/** Tables the application deletes from in normal use (sign-outs, logins, re-priced lines, role changes). */
+export const DELETING_TABLES = ["Session", "LoginThrottle", "InvoiceItem", "PatientIdentifier", "UserRole", "CareScheduleItem"];
+
 /**
- * The restored copy against live, like for like. Live keeps changing after the dump, so every table
- * may only have grown (rows are not deleted in this system), and the audit chain of the copy must be
- * exactly the start of the live chain: same events up to the copy's last sequence per facility.
+ * The restored copy against live, like for like. Live keeps changing after the dump, so every other
+ * table may only have grown, and the audit chain of the copy must be exactly the start of the live
+ * chain: same events up to the copy's last sequence per facility and chain version.
  * Messages carry table names only, never row counts (the logs are public).
  */
 export function compareProblems(live, copy) {
   const problems = [];
   for (const [table, count] of Object.entries(copy.counts)) {
     if (!(table in live.counts)) problems.push(`${table} exists in the copy but not in live`);
-    else if (count > live.counts[table]) problems.push(`${table}: the copy has more rows than live`);
+    else if (count > live.counts[table] && !DELETING_TABLES.includes(table)) problems.push(`${table}: the copy has more rows than live`);
   }
   for (const table of Object.keys(live.counts)) if (!(table in copy.counts)) problems.push(`${table} is missing from the restored copy`);
   if (live.auditDigest !== copy.auditDigest) problems.push("the copy's audit chain is not the start of the live audit chain");
   return problems;
+}
+
+function checkError(message) {
+  return Object.assign(new Error(message), { releaseCheck: true });
 }
 
 async function tableExists(client, table) {
@@ -131,9 +138,11 @@ async function backfill(client) {
 }
 
 async function withClient(url, run, { direct = false } = {}) {
-  if (!url) throw new Error("The database address is not set");
-  if (direct) { const problems = addressProblems(url); if (problems.length) throw new Error(problems[0]); }
+  if (!url) throw checkError("The database address is not set");
+  if (direct) { const problems = addressProblems(url); if (problems.length) throw checkError(problems[0]); }
   const client = new pg.Client({ connectionString: url });
+  // A dropped connection after connecting must not crash with server text in the public log.
+  client.on("error", () => {});
   await client.connect();
   try { return await run(client); } finally { await client.end(); }
 }
@@ -149,7 +158,7 @@ async function main(mode) {
     const copy = await withClient(process.env.COMPARE_DATABASE_URL, client => snapshot(client));
     const current = await withClient(process.env.DATABASE_URL, client => snapshot(client, copy.limits), live);
     result = { problems: compareProblems(current, copy), facts: { tablesCompared: Object.keys(current.counts).length, auditChainMatches: current.auditDigest === copy.auditDigest } };
-  } else throw new Error("Use: live-release-checks.mjs before | after | compare | backfill");
+  } else throw checkError("Use: live-release-checks.mjs before | after | compare | backfill");
   const { facts } = result;
   const report = { mode, ok: result.problems.length === 0, problems: result.problems, facts };
   console.log(JSON.stringify(report, null, 2));
@@ -162,8 +171,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try { await main(process.argv[2]); }
   catch (error) {
     // Database errors can echo connection details; print the message class only.
-    // Our own errors (no code) carry fixed text only.
-    console.error(`Release check could not run: ${error?.code ? `database error ${error.code}` : error?.message ?? "error"}`);
+    // Only this script's own fixed messages are printed; anything else is reduced to its code.
+    const own = error instanceof Error && error.releaseCheck;
+    console.error(`Release check could not run: ${own ? error.message : error?.code ? `database error ${error.code}` : "unexpected error"}`);
     process.exitCode = 1;
   }
 }
