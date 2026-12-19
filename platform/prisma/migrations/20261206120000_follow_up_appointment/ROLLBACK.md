@@ -13,3 +13,6 @@ ALTER TABLE "Appointment" DROP COLUMN IF EXISTS "sourceEncounterId";
 
 Then remove the `sourceEncounterId` / `followUpAppointment` fields from `schema.prisma` and
 redeploy the previous application version (it ignores the column if the rollback is delayed).
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261206120000_follow_up_appointment';`

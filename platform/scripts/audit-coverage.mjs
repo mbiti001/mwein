@@ -23,6 +23,8 @@ export function exportedFunctionSource(source, name) {
 export function reviewMatches(source, review) {
   return Boolean(review?.sourceSha256 && createHash("sha256").update(source).digest("hex") === review.sourceSha256);
 }
+// Routes whose writes and audit events happen inside one exported helper of immunization-db.ts.
+const immunizationDelegates = { "immunizations": "recordDose", "immunizations/[id]/entered-in-error": "markDoseEnteredInError", "visits/[id]/growth": "saveGrowth" };
 export function auditInventory(platformRoot) {
   const root = path.join(platformRoot, "src/app/api");
   const reviews = JSON.parse(readFileSync(path.join(platformRoot, "certification/audit-route-review.json"), "utf8")).routes;
@@ -32,7 +34,7 @@ export function auditInventory(platformRoot) {
     const source = readFileSync(file, "utf8");
     const review = reviews[route];
     const reviewed = reviewMatches(source, review);
-    const delegates = { auditedOperationalJson: readFileSync(path.join(platformRoot, "src/lib/audited-json.ts"), "utf8"), ...(route === "visits/[id]/discharge" ? { closeClinicalVisit: readFileSync(path.join(platformRoot, "src/lib/close-visit.ts"), "utf8") } : {}), ...(route === "pnc/deliveries" ? { recordDeliveryWithoutAnc: exportedFunctionSource(readFileSync(path.join(platformRoot, "src/lib/pnc-db.ts"), "utf8"), "recordDeliveryWithoutAnc") } : {}) };
+    const delegates = { auditedOperationalJson: readFileSync(path.join(platformRoot, "src/lib/audited-json.ts"), "utf8"), ...(route === "visits/[id]/discharge" ? { closeClinicalVisit: readFileSync(path.join(platformRoot, "src/lib/close-visit.ts"), "utf8") } : {}), ...(route === "pnc/deliveries" ? { recordDeliveryWithoutAnc: exportedFunctionSource(readFileSync(path.join(platformRoot, "src/lib/pnc-db.ts"), "utf8"), "recordDeliveryWithoutAnc") } : {}), ...(immunizationDelegates[route] ? { [immunizationDelegates[route]]: exportedFunctionSource(readFileSync(path.join(platformRoot, "src/lib/immunization-db.ts"), "utf8"), immunizationDelegates[route]) } : {}) };
     const controls = inspectRoute(source, delegates).map(control => ({ ...control, ...(reviewed && review.methodExceptions?.[control.method] ? { exception: review.methodExceptions[control.method] } : {}) }));
     const aliases = [...source.matchAll(/export const (GET|POST|PATCH|PUT|DELETE)\s*=/g)].map(match => match[1]);
     for (const method of aliases) controls.push({ method, auditCallDetected: false, ...(reviewed && review.methodExceptions?.[method] ? { exception: review.methodExceptions[method] } : {}) });

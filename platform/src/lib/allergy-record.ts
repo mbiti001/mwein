@@ -12,7 +12,7 @@ export async function loadAllergyRecord(patientId: string, facilityId: string) {
     select: {
       id: true, allergyStatus: true, allergyStatusReviewedAt: true,
       allergyStatusReviewedBy: { select: { displayName: true } },
-      allergies: { select: allergySelect, orderBy: [{ active: "desc" }, { recordedAt: "desc" }] },
+      allergies: { select: allergySelect, orderBy: [{ active: "desc" }, { recordedAt: { sort: "desc", nulls: "last" } }] },
     },
   });
   if (!patient) throw Object.assign(new Error("Patient not found"), { status: 404 });

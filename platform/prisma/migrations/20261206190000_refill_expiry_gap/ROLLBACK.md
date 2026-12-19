@@ -8,3 +8,6 @@ ALTER TABLE "Prescription" DROP CONSTRAINT IF EXISTS "Prescription_refill_limits
 ALTER TABLE "Prescription" DROP COLUMN IF EXISTS "refillIntervalDays";
 ALTER TABLE "Prescription" DROP COLUMN IF EXISTS "refillValidUntil";
 ```
+
+After reversing the schema, remove this migration's row:
+`DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261206190000_refill_expiry_gap';`

@@ -2,7 +2,7 @@
 
 The single staff entry point is **https://mwein-hmis-platform.vercel.app/**. Bookmark and share that address. It remains stable as a reviewed release is promoted.
 
-The supported Vercel project is `mwein-hmis-platform` (`prj_dhuD47K8aNRoAteqQnSK3mu9j4DS`) in `mbitis-projects` (`team_cLGnYT9Z7jo4xZtFNkQTF7Ms`), with Root Directory `platform`. Application source is maintained on `codex/mwein-platform`. The root legacy pilot is not a second production HMIS.
+The supported Vercel project is `mwein-hmis-platform` (`prj_dhuD47K8aNRoAteqQnSK3mu9j4DS`) in `mbitis-projects` (`team_cLGnYT9Z7jo4xZtFNkQTF7Ms`), with Root Directory `platform`. Application source is maintained on `main`; releases are frozen as `mwein-v*` tags and deployed by the "Release to the live site" workflow (`.github/workflows/live-release.yml`), which uploads a `git archive` of the tagged `platform` folder, stages it with `--prod --skip-domain`, promotes it explicitly and re-checks aliases, redirects, protection and project settings afterwards. Until 1.8.0 the source branch was `codex/mwein-platform`. The root legacy pilot is not a second production HMIS.
 
 ## Link inventory and release controls
 
