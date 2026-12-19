@@ -456,7 +456,7 @@
       "methodExceptions": {}
     },
     "register-layouts/[id]/verify": {
-      "sourceSha256": "753006df1caf492cf0d7a4bc9965b0b27adb6afdcd235cd86065d45f6c985060",
+      "sourceSha256": "6dc5c9d76ab99e4f8e84aacd1615b8021edb62640e2ae3d17be56731fa4a00b9",
       "methodExceptions": {}
     },
     "register-layouts/[id]/copy": {

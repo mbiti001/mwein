@@ -25,12 +25,13 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
   - `20261212090000_medicine_refill_tariff` opens the refill clinic once its tariff exists, unless the clinic was changed since it was registered.
   - `20261206100000_allergy_lifecycle` leaves `recordedAt` empty on existing allergies instead of stamping them with the migration time.
 - Route fixes from the retest gate:
-  - a register layout cannot be verified by the person who drafted it;
   - the consultation-charge response is private (no caching);
   - discount, discount-reversal and appointment audit events carry the session and facility;
   - the audit-coverage inventory now follows the immunization routes into `immunization-db.ts`, and eight route reviews are re-pinned.
 - ROLLBACK.md fixes: the `_prisma_migrations` step in ten files; CWC and FP rollbacks no longer suggest edits the identity trigger refuses; FP price history is deleted before its items.
 - `RELEASE_CHECKLIST_1.9.0.md` rewritten for 19 migrations, the five stages, the owner's setup (now including `NEON_API_KEY` and `NEON_PROJECT_ID`) and what to do if a stage fails. The owner's check of the staged build is sign-in and viewing only, because it uses the live database. `versions.json` 1.9.0 is now `candidate`. PRODUCTION_LINKS now names `main` and the workflow.
+
+**CI on aeeb68f:** the browser suite caught the register-layout self-verification rule refusing the designed flow; the rule was withdrawn (see backlog). The native outpatient E2E failed once on an unrelated concurrent-addendum race (passed on 2651c95).
 
 **Final retest (fifth reviewer, commit aeeb68f):** no blocker. Fixed in the next commit: the Vercel token is passed on the command line again (the `check` stage now proves the CLI accepts it); `finish-migration` refuses unless a release migration is already on live and a `pre-1.9.0-*` restore point of the live branch exists; every stage before promotion stops unless all 13 redirect hosts are present; laboratory result items added to the tables that may shrink; checklist covers a failed promote step and what `verify` does not repeat.
 
@@ -40,6 +41,7 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 **Backlog from the reviews (not in 1.9.0):**
 - a second approver for care schedules;
+- owner decision: whether a register layout must be verified by someone other than the person who drafted or edited it. A creator-only rule was tried and withdrawn: it broke the designed "medical director edits and verifies" flow, and it did not cover later editors (no edited-by field);
 - a coverage change after a claim or discount exists;
 - a clear 409 when a share-locked line is cancelled or re-covered;
 - an audit event when the clinic list is seeded on first read;

@@ -21,7 +21,7 @@ const actor = { id: "reviewer", facilityId: "facility-a", sessionId: "s", displa
 const id = "11111111-1111-4111-8111-111111111111";
 const params = { params: Promise.resolve({ id }) };
 const send = (payload: unknown) => new Request("https://t", { method: "POST", body: JSON.stringify(payload) });
-const draft = { kind: "ANC_MOH405", version: 2, status: "DRAFT", createdById: "preparer", title: "ANC", columns: [{ source: "fullName", heading: "Name" }] };
+const draft = { kind: "ANC_MOH405", version: 2, status: "DRAFT", title: "ANC", columns: [{ source: "fullName", heading: "Name" }] };
 const exportRequest = (kind: string, query = "from=2026-12-01&to=2026-12-18") => exportRegister(new Request(`https://t/api/reports/registers/${kind}?${query}`), { params: Promise.resolve({ kind }) });
 
 beforeEach(() => {
@@ -76,11 +76,6 @@ describe("register layout administration", () => {
     expect(mocks.audit.mock.calls[0][1]).toMatchObject({ action: "REGISTER_LAYOUT_VERIFIED", reason: "Compared with the MOH 405 in use", afterHash: "ANC_MOH405:v2" });
     mocks.findFirst.mockResolvedValue({ ...draft, status: "RETIRED" });
     expect((await verify(send({ verificationNote: "Compared with the MOH 405 in use", confirm: true }), params)).status).toBe(409);
-  });
-  it("refuses verification by the person who drafted the layout", async () => {
-    mocks.findFirst.mockResolvedValue({ ...draft, createdById: "reviewer" });
-    expect((await verify(send({ verificationNote: "Compared with the MOH 405 in use", confirm: true }), params)).status).toBe(403);
-    expect(mocks.update).not.toHaveBeenCalled();
   });
   it("copies any version into the next draft", async () => {
     mocks.findFirst.mockResolvedValue(draft);
