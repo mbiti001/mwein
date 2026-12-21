@@ -1,7 +1,7 @@
 name: Release to the live site
 
 # Releases the frozen, tagged version of the EMR to the live Vercel project in stages. Each stage is
-# started by hand from the release tag (Run workflow -> "Use workflow from" -> Tags -> mwein-v1.9.0) and
+# started by hand from the release tag (Run workflow -> "Use workflow from" -> Tags -> mwein-v1.10.0) and
 # waits for the owner's approval (GitHub environment "live-release", deployments limited to mwein-v* tags):
 #   check              read-only on live: baseline, pending migrations, pre-checks, Vercel settings; the live
 #                      database is backed up, restored inside this runner, compared, and the whole migration
@@ -41,8 +41,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: mwein-v1.9.0
-  RELEASE_VERSION: 1.9.0
+  RELEASE_TAG: mwein-v1.10.0
+  RELEASE_VERSION: 1.10.0
   BASELINE_SHA: e24baeafc2b312649c116c70538acb7f273d4e95
   EXPECTED_MIGRATION: 20261220090000_summary_reports
   PENDING_MIGRATIONS: 19
@@ -293,7 +293,7 @@ jobs:
           DATABASE_URL: ${{ secrets.LIVE_DATABASE_URL }}
         run: |
           npm run --silent release:migrate > "$RUNNER_TEMP/migrate.log" 2>&1 || {
-            echo "MIGRATION FAILED. Stop and follow 'If a stage fails' in RELEASE_CHECKLIST_1.9.0.md before running anything again." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "MIGRATION FAILED. Stop and follow 'If a stage fails' in RELEASE_CHECKLIST_1.10.0.md before running anything again." | tee -a "$GITHUB_STEP_SUMMARY"
             grep -oE '[0-9]{14}_[a-z0-9_]+|P[0-9]{4}' "$RUNNER_TEMP/migrate.log" | sort -u | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
           grep -oE 'Applying migration `[0-9]{14}_[a-z0-9_]+`' "$RUNNER_TEMP/migrate.log" | tr -d '`' | sed 's/Applying migration //' | tee -a "$GITHUB_STEP_SUMMARY"
           rm -f "$RUNNER_TEMP/migrate.log"

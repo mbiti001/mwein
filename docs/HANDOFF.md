@@ -4,6 +4,19 @@ Newest entry first. Record commit SHA, what changed, the exact commands run and 
 
 ---
 
+## 2026-12-21 — Claude — The release of current `main` becomes 1.10.0
+
+**Why:** the owner tagged `mwein-v1.9.0` on 2026-12-11 at `bd670a0` (the PR 57 merge), before any retest. Then 55 more commits landed, labelled as the 1.9.0 candidate, and the live-release workflow requires the release tag to point at the commit it releases. Tags never move, so current `main` could not ship as 1.9.0. The owner chose "Release current main".
+
+**What changed:**
+- `package.json`/`package-lock.json` 1.9.0 → 1.10.0.
+- `versions.json`: 1.9.0 is now `not released`, with the tag and its source `bd670a0`. 1.10.0 is `candidate`, with the scope note the 1.9.0 entry had.
+- `.github/workflows/live-release.yml`: `RELEASE_TAG: mwein-v1.10.0`, `RELEASE_VERSION: 1.10.0`, and the checklist reference. The Neon restore point is now `pre-1.10.0-<run>`.
+- `RELEASE_CHECKLIST_1.9.0.md` renamed to `RELEASE_CHECKLIST_1.10.0.md`, version references updated, and the owner decision recorded.
+- No application code, migration or test changed. The version label is the only runtime difference.
+
+**Next:** CI and the final retest on the merge commit. Then tag `mwein-v1.10.0` at it. Then the owner sets up the `live-release` environment and its four secrets, and runs the stages: check → migrate-and-stage → promote.
+
 ## 2026-12-18 — Claude — Release 1.9.0 to the live site: candidate and release workflow
 
 **Branch:** `claude/release-1.9.0`, from main after PR 96.

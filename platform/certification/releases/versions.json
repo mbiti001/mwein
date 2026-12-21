@@ -124,9 +124,18 @@
     {
       "version": "1.9.0",
       "displayName": "1.9.0",
+      "status": "not released",
+      "branch": "main",
+      "note": "Reserved 2026-12-11 and tagged mwein-v1.9.0 at bd670a0 without the release retest; never deployed. The owner released current main as 1.10.0 instead (2026-12-21). The tag stays as it is; it is not a release.",
+      "source": "bd670a007cd4efbc8d8e28529ccbdab1399b1fcf",
+      "tag": "mwein-v1.9.0"
+    },
+    {
+      "version": "1.10.0",
+      "displayName": "1.10.0",
       "status": "candidate",
       "branch": "main",
-      "note": "Payer coverage, allergy lifecycle, follow-up and refill appointments, prescription refills, clinic registry, invoice discounts, Family Planning tariff, ANC pregnancy episodes, delivery and PNC linkage, care schedules (drafts), Child Welfare and immunization, register layouts and MOH 405 / PNC exports, monthly MOH 717 and MOH 711, and the test-site tooling. 19 schema migrations through 20261220090000_summary_reports. Released by the 'Release to the live site' workflow. Patient use remains on hold."
+      "note": "Payer coverage, allergy lifecycle, follow-up and refill appointments, prescription refills, clinic registry, invoice discounts, Family Planning tariff, ANC pregnancy episodes, delivery and PNC linkage, care schedules (drafts), Child Welfare and immunization, register layouts and MOH 405 / PNC exports, monthly MOH 717 and MOH 711, and the test-site tooling. 19 schema migrations through 20261220090000_summary_reports. To be released by the 'Release to the live site' workflow. Patient use remains on hold."
     }
   ]
 }
